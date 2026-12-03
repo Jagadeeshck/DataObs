@@ -57,7 +57,7 @@ class ElasticsearchObserverRepository:
         self.es.index(
             index="dataobs-kafka-observer-checkpoints-v1-write",
             id=self._id(provider),
-            document=self._base() | {"id": provider, **checkpoint},
+            document=self._base() | {"id": provider, "document": dict(checkpoint)},
             refresh="wait_for",
         )
 
@@ -378,7 +378,7 @@ class ElasticsearchObserverRepository:
         self.es.index(
             index="dataobs-kafka-observer-checkpoints-v1-write",
             id=self._id(provider),
-            document=base | {"id": provider, **checkpoint},
+            document=base | {"id": provider, "document": dict(checkpoint)},
             refresh="wait_for",
         )
 

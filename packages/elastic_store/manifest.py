@@ -2895,6 +2895,86 @@ QUALITY_SIGNAL_INCIDENT_MAPPING_MIGRATION = Migration(
 )
 
 
+NOTIFICATION_DELIVERY_STRICT_MAPPING_MIGRATION = Migration(
+    "0038_notification_delivery_strict_mapping_fields",
+    "Map the alert dispatcher's delivery-record fields (channel, dataset, error_type, reference) "
+    "on the strict notification_delivery data-stream template so quality alert deliveries are "
+    "recorded instead of failing strict dynamic mapping",
+    "v1",
+    dependencies=["0037_quality_signal_incident_mapping"],
+    rollback_strategy=(
+        "stop alert dispatch, snapshot state, then roll back the notification_delivery data-stream "
+        "template to the 0037 property set after human review; backing indices created after 0038 "
+        "retain the additive fields because Elasticsearch cannot remove mapped fields. First release "
+        "has no supported predecessor, so existing pre-0038 backing indices are not rolled over."
+    ),
+    operations={
+        "data_streams": ["logs-dataobs.notification_delivery-*"],
+    },
+)
+
+
+KAFKA_OBSERVER_STRICT_MAPPING_MIGRATION = Migration(
+    "0039_kafka_observer_strict_mapping_fields",
+    "Map the Kafka Observer v1 projection fields (cluster/broker/topic/partition/consumer-group "
+    "health, counts, lag and assignments) on the strict Kafka indices and the kafka_inventory "
+    "data-stream template so observer collection cycles persist instead of failing strict "
+    "dynamic mapping",
+    "v1",
+    dependencies=["0038_notification_delivery_strict_mapping_fields"],
+    rollback_strategy=(
+        "stop the Kafka Observer, snapshot state, then human-review. The fields are additive; "
+        "Elasticsearch cannot remove mapped fields, so they are retained on the indices and on "
+        "kafka_inventory backing indices created after 0039. First release has no supported "
+        "predecessor, so existing pre-0039 backing indices are not rolled over."
+    ),
+    operations={
+        "mapping_updates": {
+            "dataobs-kafka-clusters-v1": {
+                "broker_count": {"type": "integer"},
+                "consumer_group_count": {"type": "integer"},
+                "controller_id": {"type": "keyword"},
+                "health": {"type": "keyword"},
+                "source_coverage": {"type": "keyword"},
+                "topic_count": {"type": "integer"},
+            },
+            "dataobs-kafka-brokers-v1": {
+                "controller": {"type": "boolean"},
+                "health": {"type": "keyword"},
+                "host": {"type": "keyword"},
+                "port": {"type": "integer"},
+                "rack": {"type": "keyword"},
+            },
+            "dataobs-kafka-topics-v1": {
+                "cleanup_policy": {"type": "keyword"},
+                "health": {"type": "keyword"},
+                "lag_heatmap": {"type": "flattened"},
+                "maximum_lag": {"type": "long"},
+                "min_insync_replicas": {"type": "integer"},
+                "stream_id": {"type": "keyword"},
+                "topic": {"type": "keyword"},
+                "total_lag": {"type": "long"},
+            },
+            "dataobs-kafka-partitions-v1": {
+                "health": {"type": "keyword"},
+                "under_replicated": {"type": "boolean"},
+            },
+            "dataobs-kafka-consumer-groups-v1": {
+                "assignments": {"type": "flattened"},
+                "coordinator": {"type": "keyword"},
+                "group_id": {"type": "keyword"},
+                "lag_heatmap": {"type": "flattened"},
+                "maximum_lag": {"type": "long"},
+                "members": {"type": "flattened"},
+                "protocol": {"type": "keyword"},
+                "total_lag": {"type": "long"},
+            },
+        },
+        "data_streams": ["logs-dataobs.kafka_inventory-*"],
+    },
+)
+
+
 def migrations() -> List[Migration]:
     return [
         FOUNDATION_MIGRATION,
@@ -2934,6 +3014,8 @@ def migrations() -> List[Migration]:
         ASSET_SEMANTIC_SEARCH_MIGRATION,
         OPENLINEAGE_STRICT_MAPPING_FIELDS_MIGRATION,
         QUALITY_SIGNAL_INCIDENT_MAPPING_MIGRATION,
+        NOTIFICATION_DELIVERY_STRICT_MAPPING_MIGRATION,
+        KAFKA_OBSERVER_STRICT_MAPPING_MIGRATION,
     ]
 
 

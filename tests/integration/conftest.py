@@ -107,9 +107,10 @@ def _ensure_traces_index_template(es_base: str) -> None:
     """
     url = f"{es_base}/_index_template/dataobs-traces-template"
     resp = requests.put(url, json=_TRACES_INDEX_TEMPLATE, timeout=10)
-    assert resp.status_code in (200, 201), (
-        f"Failed to create dataobs-traces index template: {resp.status_code} {resp.text}"
-    )
+    assert resp.status_code in (
+        200,
+        201,
+    ), f"Failed to create dataobs-traces index template: {resp.status_code} {resp.text}"
 
 
 @pytest.fixture(scope="session")

@@ -648,6 +648,10 @@ jobs:
           CONNECT_URL: http://127.0.0.1:18083
           SCHEMA_REGISTRY_URL: http://127.0.0.1:18081
         run: |
+          # wait_for_kafka_observer.sh runs docker compose, which interpolates the
+          # Postgres secret file path; load it the same way the assertion steps do.
+          source certification/runtime-secrets/compose.env
+          export CERTIFICATION_POSTGRES_PASSWORD_FILE
           ./scripts/certification/kafka/create_topics.sh
           ./scripts/certification/kafka/register_schemas.sh
           ./scripts/certification/kafka/create_connectors.sh
@@ -749,7 +753,7 @@ jobs:
     name: Certification browser
     needs: [certification-contracts]
     if: ${{ github.event_name != 'workflow_dispatch' || inputs.certification_scope == 'all' || inputs.certification_scope == 'browser' }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4

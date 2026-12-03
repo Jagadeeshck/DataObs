@@ -13,7 +13,7 @@ permissions: {contents: read}
 jobs:
   validate:
     timeout-minutes: ${{ inputs.timeout-minutes }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     defaults: {run: {working-directory: '${{ inputs.working-directory }}'}}
     steps:
       - uses: actions/checkout@v4

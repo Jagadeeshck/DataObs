@@ -19,10 +19,12 @@ SQLAlchemy>=2.0,<3.0
 psycopg2-binary>=2.9,<3.0
 
 # OpenTelemetry instrumentation
-opentelemetry-api>=1.24,<2.0
-opentelemetry-sdk>=1.24,<2.0
-opentelemetry-exporter-otlp-proto-grpc>=1.24,<2.0
-opentelemetry-instrumentation>=0.45b0,<1.0
+# <1.46: OTel 1.46.0 made _logs.get_logger keyword-only; FastAPI's built-in telemetry
+# still calls it positionally, so every request raised TypeError. Lift once FastAPI is fixed.
+opentelemetry-api>=1.24,<1.46
+opentelemetry-sdk>=1.24,<1.46
+opentelemetry-exporter-otlp-proto-grpc>=1.24,<1.46
+opentelemetry-instrumentation>=0.45b0,<0.67b0
 
 # Retry logic
 tenacity>=8.2,<9.0

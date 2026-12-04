@@ -471,7 +471,8 @@ otelCollector:
   replicaCount: 2
   image:
     repository: otel/opentelemetry-collector-contrib
-    tag: 1.0.0
+    # Third-party image: pinned upstream version, not the DataObs release version.
+    tag: 0.139.0
     digest: ''
     pullPolicy: IfNotPresent
   resources:

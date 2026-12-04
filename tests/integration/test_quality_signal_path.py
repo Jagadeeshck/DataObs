@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 import requests
-from elasticsearch import Elasticsearch
+from elasticsearch import ApiError, Elasticsearch
 from opentelemetry import metrics, trace
 from opentelemetry.exporter.otlp.proto.grpc.metric_exporter import OTLPMetricExporter
 from opentelemetry.exporter.otlp.proto.grpc.trace_exporter import OTLPSpanExporter
@@ -33,7 +33,18 @@ HEADERS_A = {"X-DataObs-Tenant": "signal-tenant-a", "X-DataObs-Environment": "pr
 def _wait_for_trace(es: Elasticsearch, execution_id: str) -> dict:
     deadline = time.monotonic() + 45
     while time.monotonic() < deadline:
-        response = es.search(index="dataobs-traces", query={"match": {"attributes.dataobs.execution.id": execution_id}})
+        try:
+            response = es.search(
+                index="dataobs-traces",
+                ignore_unavailable=True,
+                query={"match": {"attributes.dataobs.execution.id": execution_id}},
+            )
+        except ApiError as error:
+            # The first exported span creates the data stream; its shard may still be initialising.
+            if error.meta.status != 503:
+                raise
+            time.sleep(0.5)
+            continue
         if response["hits"]["hits"]:
             return response["hits"]["hits"][0]["_source"]
         time.sleep(0.5)
@@ -45,12 +56,15 @@ def _dispatcher(es: Elasticsearch, *, slack_suffix: str = "") -> AlertDispatcher
         es,
         slack=SlackClient(SlackConfig(webhook_url=f"{WEBHOOK}/slack{slack_suffix}")),
         pagerduty=PagerDutyClient(PagerDutyConfig("integration-routing-key", events_api_url=f"{WEBHOOK}/pagerduty")),
-        servicenow=ServiceNowClient(ServiceNowConfig(WEBHOOK, "integration-user", "integration-password")),
+        servicenow=ServiceNowClient(
+            ServiceNowConfig(f"{WEBHOOK}/servicenow", "integration-user", "integration-password")
+        ),
     )
 
 
 @pytest.mark.integration
-def test_complete_quality_signal_path(api_client: str) -> None:
+def test_complete_quality_signal_path(api_client: str, es_client: str, otel_collector: str) -> None:
+    # es_client installs the dataobs-traces data-stream template before spans are exported.
     requests.delete(f"{WEBHOOK}/_requests", timeout=5)
     es = Elasticsearch("http://localhost:9200")
     resource = Resource.create({"service.name": "dataobs-quality"})

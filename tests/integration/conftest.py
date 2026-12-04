@@ -29,6 +29,8 @@ OTEL_COLLECTOR_HEALTH = "http://localhost:13133"
 # ---------------------------------------------------------------------------
 _TRACES_INDEX_TEMPLATE = {
     "index_patterns": ["dataobs-traces*"],
+    # The exporter's otel mapping mode bulk-writes with require_data_stream=true.
+    "data_stream": {},
     "template": {
         "settings": {
             "number_of_shards": 1,
@@ -42,7 +44,8 @@ _TRACES_INDEX_TEMPLATE = {
                 "span_id": {"type": "keyword"},
                 "parent_span_id": {"type": "keyword"},
                 "name": {"type": "keyword"},
-                "kind": {"type": "integer"},
+                # otel mode writes span kind as a name (e.g. "Internal"), not an enum number.
+                "kind": {"type": "keyword"},
                 "start_time_unix_nano": {"type": "long"},
                 "end_time_unix_nano": {"type": "long"},
                 "duration_nano": {"type": "long"},
@@ -107,9 +110,10 @@ def _ensure_traces_index_template(es_base: str) -> None:
     """
     url = f"{es_base}/_index_template/dataobs-traces-template"
     resp = requests.put(url, json=_TRACES_INDEX_TEMPLATE, timeout=10)
-    assert resp.status_code in (200, 201), (
-        f"Failed to create dataobs-traces index template: {resp.status_code} {resp.text}"
-    )
+    assert resp.status_code in (
+        200,
+        201,
+    ), f"Failed to create dataobs-traces index template: {resp.status_code} {resp.text}"
 
 
 @pytest.fixture(scope="session")

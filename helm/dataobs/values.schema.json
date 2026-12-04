@@ -1201,7 +1201,7 @@
           }
         },
         "terminalMigration": {
-          "const": "0037_quality_signal_incident_mapping"
+          "const": "0039_kafka_observer_strict_mapping_fields"
         }
       }
     },

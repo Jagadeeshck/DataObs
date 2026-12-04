@@ -450,7 +450,8 @@ otelCollector:
   replicaCount: 2
   image:
     repository: otel/opentelemetry-collector-contrib
-    tag: 1.0.0
+    # Third-party image: pinned upstream version, not the DataObs release version.
+    tag: 0.139.0
     digest: sha256:1111111111111111111111111111111111111111111111111111111111111111
     pullPolicy: IfNotPresent
   resources:
@@ -500,7 +501,7 @@ migrationJob:
   - packages.elastic_store.cli
   - apply
   # Kept in sync with packages.elastic_store.registry by render_helm_values.py/CI.
-  terminalMigration: 0037_quality_signal_incident_mapping
+  terminalMigration: 0039_kafka_observer_strict_mapping_fields
   activeDeadlineSeconds: 900
   backoffLimit: 2
   ttlSecondsAfterFinished: 86400

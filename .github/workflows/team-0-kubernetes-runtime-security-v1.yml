@@ -42,7 +42,7 @@ jobs:
       - name: Exact-SHA evidence, redaction and independent verification
         run: |
           python scripts/security/build_kubernetes_security_evidence.py --sha "$GITHUB_SHA" --input kubernetes-security-report.json --input image-policy-report.json --input contract-report.json --input kind-functional-report.json
-          if rg -i '(password|token|secret)[=:][^ ]+' team-0-kubernetes-runtime-security-v1-evidence; then exit 1; else result=$?; test "$result" -eq 1; fi
+          if grep -rEi '(password|token|secret)[=:][^ ]+' team-0-kubernetes-runtime-security-v1-evidence; then exit 1; else result=$?; test "$result" -eq 1; fi
           python scripts/security/validate_kubernetes_contracts.py evidence team-0-kubernetes-runtime-security-v1-evidence --sha "$GITHUB_SHA"
       - uses: actions/upload-artifact@v4
         with: {name: team-0-kubernetes-runtime-security-v1-evidence, path: team-0-kubernetes-runtime-security-v1-evidence}

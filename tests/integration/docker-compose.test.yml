@@ -14,7 +14,7 @@ services:
       retries: 18
 
   otel-collector:
-    image: otel/opentelemetry-collector-contrib:0.103.0
+    image: otel/opentelemetry-collector-contrib:0.139.0
     command: ["--config=/etc/otelcol/config.yaml"]
     volumes:
       - ./otel-collector-test.yaml:/etc/otelcol/config.yaml:ro
@@ -35,6 +35,10 @@ services:
       - ELASTICSEARCH_URL=http://elasticsearch:9200
       - API_PORT=8000
       - DATAOBS_ALLOW_UNAUTHENTICATED_DEV=true
+      # The unauthenticated dev principal is scoped to exactly one tenant/environment;
+      # test_quality_signal_path reads as signal-tenant-a and asserts tenant-b is denied.
+      - DATAOBS_DEVELOPMENT_TENANT_ID=signal-tenant-a
+      - DATAOBS_DEVELOPMENT_ENVIRONMENT=production
     ports:
       - "8000:8000"
     depends_on:

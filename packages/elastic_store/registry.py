@@ -350,6 +350,34 @@ OPENLINEAGE_PROPERTIES: Dict[str, Any] = {
 }
 
 
+# The alert dispatcher (src/alerting/dispatcher.py) writes one record per channel
+# to logs-dataobs.notification_delivery-*: the finding correlation fields plus the
+# DeliveryResult (channel, status, reference, error_type). The shared strict
+# data-stream template did not map channel/dataset/error_type/reference, so every
+# delivery record was rejected with strict_dynamic_mapping_exception. Migration
+# 0038 adds them additively. All are short identifiers, so keyword.
+NOTIFICATION_DELIVERY_PROPERTIES: Dict[str, Any] = {
+    key: {"type": "keyword"} for key in ["channel", "dataset", "error_type", "reference"]
+}
+
+
+# The Kafka Observer writes one cluster inventory record per cycle to
+# logs-dataobs.kafka_inventory-*. Migration 0039 maps its summary fields. They are
+# scoped to that pattern only: source_coverage is a list of provider names here but
+# a double ratio on other indices, so it must not join the shared template.
+_DATA_STREAM_PATTERN_PROPERTIES: Dict[str, Dict[str, Any]] = {
+    "logs-dataobs.kafka_inventory-*": {
+        "broker_count": {"type": "integer"},
+        "consumer_group_count": {"type": "integer"},
+        "controller_id": {"type": "keyword"},
+        "health": {"type": "keyword"},
+        "name": {"type": "keyword"},
+        "source_coverage": {"type": "keyword"},
+        "topic_count": {"type": "integer"},
+    },
+}
+
+
 def _ensure_mutable_index(es: Elasticsearch, index: str) -> None:
     if not es.indices.exists(index=index):
         es.indices.create(index=index, mappings=_mapping(index))
@@ -364,6 +392,7 @@ def _ensure_data_stream_template(es: Elasticsearch, pattern: str) -> None:
         | INCIDENT_AUTOMATION_PROPERTIES
         | KAFKA_PROPERTIES
         | OPENLINEAGE_PROPERTIES
+        | NOTIFICATION_DELIVERY_PROPERTIES
         | {
             **MONITORING_PROPERTIES,
             **JOB_RUN_PROPERTIES,
@@ -374,6 +403,7 @@ def _ensure_data_stream_template(es: Elasticsearch, pattern: str) -> None:
             "metricset": {"type": "keyword"},
             "value": {"type": "double"},
         }
+        | _DATA_STREAM_PATTERN_PROPERTIES.get(pattern, {})
     )
     es.indices.put_index_template(
         name=name,

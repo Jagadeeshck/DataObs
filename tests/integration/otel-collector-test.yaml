@@ -18,8 +18,10 @@ exporters:
   elasticsearch:
     endpoints: ["http://elasticsearch:9200"]
     traces_index: dataobs-traces
+    # otel mode keeps OTel field names (trace_id, name, attributes.<dotted key>) that the
+    # integration assertions and the dataobs-traces test template expect.
     mapping:
-      mode: none
+      mode: otel
   debug:
     verbosity: basic
 

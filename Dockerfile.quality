@@ -22,6 +22,10 @@ WORKDIR /app
 # Upgrade base-image bundled setuptools/wheel/jaraco.context in place to remediate
 # Trivy CVE-2026-23949 (jaraco.context) and CVE-2026-24049 (wheel).
 RUN pip install --no-cache-dir --upgrade "setuptools>=70.0.0" "wheel>=0.46.2" "jaraco.context>=6.1.0"
+# Apply Debian security updates for packages in the base image (e.g. zlib1g
+# CVE-2026-76844) so the CRITICAL/HIGH image gate does not fail on fixed OS CVEs.
+RUN apt-get update && apt-get upgrade -y --no-install-recommends && \
+    rm -rf /var/lib/apt/lists/*
 
 COPY --from=builder /install /usr/local
 

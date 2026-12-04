@@ -12,11 +12,11 @@ ROOT = Path(__file__).parents[2]
 
 def test_terminal_migration_comes_from_ordered_registry():
     report = migration_report()
-    assert report["terminal_migration"] == "0037_quality_signal_incident_mapping"
-    assert report["migration_count"] == 37
+    assert report["terminal_migration"] == "0039_kafka_observer_strict_mapping_fields"
+    assert report["migration_count"] == 39
     assert report["ordered_migration_ids"][-2:] == [
-        "0036_openlineage_strict_mapping_fields",
-        "0037_quality_signal_incident_mapping",
+        "0038_notification_delivery_strict_mapping_fields",
+        "0039_kafka_observer_strict_mapping_fields",
     ]
     assert len(report["registry_checksum"]) == 64
 

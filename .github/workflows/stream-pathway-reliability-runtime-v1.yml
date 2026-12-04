@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
 jobs:
   exact-commit-evidence:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     services:
       elasticsearch:
         image: docker.elastic.co/elasticsearch/elasticsearch:9.5.5

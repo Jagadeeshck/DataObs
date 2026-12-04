@@ -55,15 +55,17 @@ services:
     build: {context: ., dockerfile: Dockerfile.api}
     environment:
       DATAOBS_STORE_BACKEND: elasticsearch
-      DATAOBS_ELASTICSEARCH_URL: http://elasticsearch:9200
-      DATAOBS_AUTH_ALLOW_UNAUTHENTICATED_DEV: "true"
+      ELASTICSEARCH_URL: http://elasticsearch:9200
+      DATAOBS_ALLOW_UNAUTHENTICATED_DEV: "true"
+      API_PORT: "8000"
       OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4317
     ports: ["8000:8000"]
     depends_on:
       elasticsearch: {condition: service_healthy}
       otel-collector: {condition: service_healthy}
     healthcheck:
-      test: ["CMD-SHELL", "curl -fsS http://localhost:8000/health >/dev/null"]
+      # The API image has no curl; probe with its own Python (same as the certification stack).
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health', timeout=3)"]
       interval: 10s
       timeout: 5s
       retries: 30

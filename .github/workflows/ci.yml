@@ -593,7 +593,7 @@ jobs:
         run: source certification/runtime-secrets/compose.env; export CERTIFICATION_POSTGRES_PASSWORD_FILE; mkdir -p artifacts/migrations-incidents && python -m pytest tests/certification/test_migrations.py tests/certification/test_incidents.py -q --junitxml=artifacts/migrations-incidents/results.xml
       - name: Diagnostics and memory
         if: always()
-        run: docker stats --no-stream > artifacts/migrations-incidents/container-memory.txt || true; docker compose -f docker-compose.certification.yml --profile cert-migrations logs --no-color > artifacts/migrations-incidents/redacted.log || true
+        run: source certification/runtime-secrets/compose.env || true; export CERTIFICATION_POSTGRES_PASSWORD_FILE; mkdir -p artifacts/migrations-incidents; docker stats --no-stream > artifacts/migrations-incidents/container-memory.txt || true; docker compose -f docker-compose.certification.yml --profile cert-migrations logs --no-color > artifacts/migrations-incidents/redacted.log || true
       - uses: actions/upload-artifact@v4
         if: always()
         with: {name: migrations-incidents, path: artifacts/migrations-incidents, retention-days: 30}
@@ -629,7 +629,7 @@ jobs:
         run: source certification/runtime-secrets/compose.env; export CERTIFICATION_POSTGRES_PASSWORD_FILE; mkdir -p artifacts/postgres && python -m pytest tests/certification/test_postgres.py -q --junitxml=artifacts/postgres/results.xml
       - name: Diagnostics and memory
         if: always()
-        run: docker stats --no-stream > artifacts/postgres/container-memory.txt || true; docker compose -f docker-compose.certification.yml --profile cert-postgres logs --no-color > artifacts/postgres/redacted.log || true
+        run: source certification/runtime-secrets/compose.env || true; export CERTIFICATION_POSTGRES_PASSWORD_FILE; mkdir -p artifacts/postgres; docker stats --no-stream > artifacts/postgres/container-memory.txt || true; docker compose -f docker-compose.certification.yml --profile cert-postgres logs --no-color > artifacts/postgres/redacted.log || true
       - uses: actions/upload-artifact@v4
         if: always()
         with: {name: postgres, path: artifacts/postgres, retention-days: 30}
@@ -719,7 +719,7 @@ jobs:
         run: source certification/runtime-secrets/compose.env; export CERTIFICATION_POSTGRES_PASSWORD_FILE; mkdir -p artifacts/openlineage-product && python -m pytest tests/certification/test_openlineage.py tests/certification/test_product_queries.py -q --junitxml=artifacts/openlineage-product/results.xml
       - name: Diagnostics and memory
         if: always()
-        run: docker stats --no-stream > artifacts/openlineage-product/container-memory.txt || true; docker compose -f docker-compose.certification.yml --profile cert-product logs --no-color > artifacts/openlineage-product/redacted.log || true
+        run: source certification/runtime-secrets/compose.env || true; export CERTIFICATION_POSTGRES_PASSWORD_FILE; mkdir -p artifacts/openlineage-product; docker stats --no-stream > artifacts/openlineage-product/container-memory.txt || true; docker compose -f docker-compose.certification.yml --profile cert-product logs --no-color > artifacts/openlineage-product/redacted.log || true
       - uses: actions/upload-artifact@v4
         if: always()
         with: {name: openlineage-product, path: artifacts/openlineage-product, retention-days: 30}
@@ -755,7 +755,7 @@ jobs:
         run: source certification/runtime-secrets/compose.env; export CERTIFICATION_POSTGRES_PASSWORD_FILE; mkdir -p artifacts/security && python -m pytest tests/certification/test_security.py -q --junitxml=artifacts/security/results.xml
       - name: Diagnostics and memory
         if: always()
-        run: docker stats --no-stream > artifacts/security/container-memory.txt || true; docker compose -f docker-compose.certification.yml --profile cert-security logs --no-color > artifacts/security/redacted.log || true
+        run: source certification/runtime-secrets/compose.env || true; export CERTIFICATION_POSTGRES_PASSWORD_FILE; mkdir -p artifacts/security; docker stats --no-stream > artifacts/security/container-memory.txt || true; docker compose -f docker-compose.certification.yml --profile cert-security logs --no-color > artifacts/security/redacted.log || true
       - uses: actions/upload-artifact@v4
         if: always()
         with: {name: security, path: artifacts/security, retention-days: 30}

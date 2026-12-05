@@ -24,6 +24,12 @@ For the bounded local evaluation target, see the
 The associated hosted-failure inventory is in the
 [October MVP pipeline recovery audit](development/october-2026-mvp-pipeline-recovery.md).
 
+## Wiki (run / verify / certify / operate)
+See the [DataObs Wiki](wiki/README.md) for operator- and reviewer-facing guides:
+the [v1.0.0-rc.1 release candidate](wiki/release-candidate-v1.0.0.md),
+[certification and the local pipeline runner](wiki/certification-and-local-pipeline.md),
+and the [operations wiki](wiki/operations-wiki.md).
+
 ## Operations
 See [operations](operations/incident-response.md).
 

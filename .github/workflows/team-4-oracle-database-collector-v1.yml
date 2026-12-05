@@ -26,5 +26,5 @@ jobs:
       - name: Forbidden Oracle SQL guard
         run: |
           rc=0
-          rg -n "V\\$SQL|V\\$SESSION|DBA_HIST|ACTIVE_SESSION_HISTORY|DBMS_VECTOR|SELECT \\*" integrations/databases/oracle || rc=$?
+          rg -n 'V\$SQL|V\$SESSION|DBA_HIST|ACTIVE_SESSION_HISTORY|DBMS_VECTOR|SELECT \*' integrations/databases/oracle || rc=$?
           test "$rc" -eq 1

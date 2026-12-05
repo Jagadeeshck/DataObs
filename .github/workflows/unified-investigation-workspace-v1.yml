@@ -29,12 +29,16 @@ jobs:
       - run: python scripts/check_docs_links.py
       - run: python scripts/validate_capability_ledger.py
       - run: python scripts/check_migration_immutability.py --base-ref "$(python scripts/resolve_ci_base.py)"
+      - name: Install ripgrep
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq ripgrep
       - name: Investigation privacy, isolation and bounds
         working-directory: ui/dataobs-console
         run: |
           pnpm test -- src/investigation/investigation.test.ts
           pnpm performance:check
-          ! rg 'localStorage|sessionStorage|elasticsearch' src/investigation src/features/investigation
+          rc=0
+          rg 'localStorage|sessionStorage|elasticsearch' src/investigation src/features/investigation || rc=$?
+          test "$rc" -eq 1
       - name: Exact-commit evidence manifest
         run: |
           mkdir -p unified-investigation-workspace-v1-evidence

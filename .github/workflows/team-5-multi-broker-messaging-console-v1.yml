@@ -51,8 +51,13 @@ jobs:
           python scripts/validate_capability_ledger.py
           python scripts/check_migration_immutability.py --base-ref "$(python scripts/resolve_ci_base.py)"
           python scripts/release/current_terminal_migration.py
+      - name: Install ripgrep
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq ripgrep
       - name: Secret-field scan
-        run: '! rg -i "(sasl_password|aws_secret_access_key|client_secret|rabbitmq_password|pulsar_token|message_payload)" src/messaging src/features/streams/MessagingOverview.tsx'
+        run: |
+          rc=0
+          rg -i "(sasl_password|aws_secret_access_key|client_secret|rabbitmq_password|pulsar_token|message_payload)" src/messaging src/features/streams/MessagingOverview.tsx || rc=$?
+          test "$rc" -eq 1
       - name: Exact-commit evidence
         working-directory: .
         run: |

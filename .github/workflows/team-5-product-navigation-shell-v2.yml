@@ -50,6 +50,8 @@ jobs:
       - name: Playwright axe narrow context and Quick Find journeys
         working-directory: ui/dataobs-console
         run: pnpm playwright
+      - name: Install ripgrep
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq ripgrep
       - name: Repository policy migration and privacy gates
         run: |
           python scripts/check_merge_conflict_markers.py
@@ -60,7 +62,9 @@ jobs:
           python scripts/validate_capability_ledger.py
           python scripts/check_migration_immutability.py --base-ref "$(python scripts/resolve_ci_base.py)"
           python scripts/release/current_terminal_migration.py
-          ! rg -n 'tenant(Id|_id)|environment(Id|_id)|search.term|user.email' ui/dataobs-console/src/observability/navigation.tsx
+          rc=0
+          rg -n 'tenant(Id|_id)|environment(Id|_id)|search.term|user.email' ui/dataobs-console/src/observability/navigation.tsx || rc=$?
+          test "$rc" -eq 1
       - name: Produce Team 5 exact-commit evidence envelope
         env:
           REPOSITORY: ${{ github.repository }}

@@ -30,12 +30,16 @@ jobs:
         with: { node-version: 22, cache: pnpm, cache-dependency-path: ui/dataobs-console/pnpm-lock.yaml }
       - working-directory: ui/dataobs-console
         run: pnpm install --frozen-lockfile
+      - name: Install ripgrep
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq ripgrep
       - name: Activity privacy, isolation, no-mutation and performance contracts
         working-directory: ui/dataobs-console
         run: |
           pnpm test -- src/activity/activity.test.ts
           pnpm performance:check
-          ! rg 'includeInput=true|includeOutput=true|acknowledge|approve|/mutations' src/activity src/features/activity
+          rc=0
+          rg 'includeInput=true|includeOutput=true|acknowledge|approve|/mutations' src/activity src/features/activity || rc=$?
+          test "$rc" -eq 1
       - name: Exact-commit evidence manifest
         run: |
           terminal_migration="$(python scripts/release/current_terminal_migration.py)"

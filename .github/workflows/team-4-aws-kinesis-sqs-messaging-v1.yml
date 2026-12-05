@@ -30,6 +30,8 @@ jobs:
         run: pytest -q tests/integrations/test_aws_provider.py tests/integrations/test_aws_provider_v2.py tests/integrations/test_aws_messaging.py
       - name: Team 4 provider regressions
         run: pytest -q tests/integrations
+      - name: Install ripgrep
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq ripgrep
       - name: No payload read, mutation, policies, KMS identities, or secrets
         run: |
           if rg -n '\.(get_records|get_shard_iterator|subscribe_to_shard|put_record|put_records|receive_message|send_message|delete_message|purge_queue|set_queue_attributes)\(' integrations/aws; then exit 1; else result=$?; test "$result" -eq 1; fi

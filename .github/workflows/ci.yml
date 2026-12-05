@@ -301,6 +301,8 @@ jobs:
         run: ./scripts/demo_postgres_vertical_slice.sh
       - name: Run PostgreSQL integration tests
         run: RUN_INTEGRATION_TESTS=1 python -m pytest tests/integration/postgres_vertical_slice -q --junitxml=postgres-vertical-slice.xml
+      - name: Install ripgrep
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq ripgrep
       - name: Validate Kibana saved objects and sentinel secrets
         run: |
           python -m json.tool /tmp/dataobs-connection.json >/dev/null
@@ -309,7 +311,9 @@ jobs:
           for line in pathlib.Path('kibana/saved_objects/postgres_vertical_slice.ndjson').read_text().splitlines():
               if line.strip(): json.loads(line)
           PY
-          ! rg -n 'DATAOBS_SENTINEL_PASSWORD_DO_NOT_PERSIST' /tmp/dataobs-*.json
+          rc=0
+          rg -n 'DATAOBS_SENTINEL_PASSWORD_DO_NOT_PERSIST' /tmp/dataobs-*.json || rc=$?
+          test "$rc" -eq 1
       - name: Trivy scanner image
         uses: aquasecurity/trivy-action@0.35.0
         with:
@@ -432,8 +436,13 @@ jobs:
         run: python -m pytest -q --ignore=tests/integration
       - name: Validate compose
         run: docker compose -f docker-compose.incident-automation-demo.yml config
+      - name: Install ripgrep
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq ripgrep
       - name: Sentinel secret scan
-        run: 'rg "DATAOBS_SENTINEL_SECRET_DO_NOT_LEAK" --glob "!scripts/demo_incident_automation.sh" && exit 1; exit 0'
+        run: |
+          rc=0
+          rg "DATAOBS_SENTINEL_SECRET_DO_NOT_LEAK" --glob "!scripts/demo_incident_automation.sh" || rc=$?
+          test "$rc" -eq 1
   console-quality:
     name: Console type, test, build and contract drift
     runs-on: ubuntu-latest
@@ -458,9 +467,13 @@ jobs:
         run: pnpm audit --audit-level high
       - name: Build production image
         run: docker build -t dataobs/console:${{ github.sha }} ui/dataobs-console
+      - name: Install ripgrep
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq ripgrep
       - name: Bundle secret and source-map policy
         run: |
-          if rg -n 'DATAOBS_SENTINEL_PASSWORD_DO_NOT_PERSIST' ui/dataobs-console/dist; then exit 1; fi
+          rc=0
+          rg -n 'DATAOBS_SENTINEL_PASSWORD_DO_NOT_PERSIST' ui/dataobs-console/dist || rc=$?
+          test "$rc" -eq 1
           if find ui/dataobs-console/dist -name '*.map' | grep -q .; then exit 1; fi
   console-backend-contract:
     name: Console backend contract gate

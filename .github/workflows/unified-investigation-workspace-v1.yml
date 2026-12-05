@@ -33,6 +33,12 @@ jobs:
       - run: python scripts/check_docs_links.py
       - run: python scripts/validate_capability_ledger.py
       - run: python scripts/check_migration_immutability.py --base-ref "$(python scripts/resolve_ci_base.py)"
+      - uses: pnpm/action-setup@v4
+        with: { version: 10.28.1 }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: pnpm, cache-dependency-path: ui/dataobs-console/pnpm-lock.yaml }
+      - working-directory: ui/dataobs-console
+        run: pnpm install --frozen-lockfile
       - name: Install ripgrep
         run: sudo apt-get update -qq && sudo apt-get install -y -qq ripgrep
       - name: Investigation privacy, isolation and bounds

@@ -111,7 +111,7 @@ export function ActivityCenter() {
           <h1 id="activity-heading">Activity Center</h1>
           <p>
             Bounded operational activity. Seen state is local only and never
-            acknowledges or changes operational state.
+            changes operational state.
           </p>
         </div>
         <button onClick={requestRefresh}>Refresh activity</button>

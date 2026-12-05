@@ -88,9 +88,15 @@ class PostgresConnector:
                 query_tag(self.scanner_id, self.task_context.get("task_id", "startup"), "configure")
                 + "SET default_transaction_read_only = on"
             )
-            cur.execute("SET statement_timeout = %s", (self.timeout,))
-            cur.execute("SET idle_in_transaction_session_timeout = %s", (self.timeout * 2,))
-            cur.execute("SET application_name = %s", (self.application_name,))
+            # psycopg 3 binds parameters server-side ($1) and PostgreSQL rejects parameters in
+            # SET, so every connection failed. set_config(name, value, false) is the session-level
+            # equivalent that accepts bound parameters (values stay parameters, not interpolated).
+            for name, value in (
+                ("statement_timeout", self.timeout),
+                ("idle_in_transaction_session_timeout", self.timeout * 2),
+                ("application_name", self.application_name),
+            ):
+                cur.execute("SELECT set_config(%s, %s, false)", (name, str(value)))
         try:
             conn.commit()
         except Exception:

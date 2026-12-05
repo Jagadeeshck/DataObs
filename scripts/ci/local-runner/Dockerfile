@@ -1,0 +1,70 @@
+# Local CI runner image for scripts/ci/local_ci.py.
+#
+# Mirrors the GitHub-hosted ubuntu runner closely enough that .github/workflows/ci.yml
+# steps behave the same locally: Ubuntu 24.04, bash, GNU coreutils (timeout), psql,
+# Docker CLI + compose/buildx (talking to the host daemon through the mounted socket),
+# Python 3.11/3.12, Node 24.15.0 + pnpm 10.28.1, Helm, Terraform, Trivy and actionlint.
+#
+# ripgrep is deliberately NOT installed: hosted ubuntu-latest does not ship it, and
+# steps that silently depended on it passed or failed for the wrong reason.
+FROM ubuntu:24.04
+
+ARG NODE_VERSION=24.15.0
+ARG PNPM_VERSION=10.28.1
+ARG HELM_VERSION=v3.19.0
+ARG TERRAFORM_VERSION=1.13.4
+# Same default as aquasecurity/trivy-action@0.35.0 (the version ci.yml uses).
+ARG TRIVY_VERSION=0.69.3
+ARG ACTIONLINT_VERSION=1.7.8
+ARG UV_VERSION=0.9.5
+
+ENV DEBIAN_FRONTEND=noninteractive \
+    LANG=C.UTF-8 \
+    PIP_DISABLE_PIP_VERSION_CHECK=1 \
+    UV_PYTHON_INSTALL_DIR=/opt/python
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends \
+        bash ca-certificates curl git gnupg jq unzip xz-utils make gcc g++ libc6-dev \
+        postgresql-client openssl sudo tzdata shellcheck \
+    && install -m 0755 -d /etc/apt/keyrings \
+    && curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc \
+    && echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu noble stable" \
+        > /etc/apt/sources.list.d/docker.list \
+    && apt-get update \
+    && apt-get install -y --no-install-recommends docker-ce-cli docker-compose-plugin docker-buildx-plugin \
+    && rm -rf /var/lib/apt/lists/*
+
+# Python 3.11 and 3.12 (actions/setup-python versions used by ci.yml), managed by uv.
+RUN curl -fsSL "https://github.com/astral-sh/uv/releases/download/${UV_VERSION}/uv-x86_64-unknown-linux-gnu.tar.gz" \
+        | tar -xz -C /usr/local/bin --strip-components=1 \
+    && uv python install 3.11 3.12 \
+    && ln -sf "$(uv python find 3.11)" /usr/local/bin/python3.11 \
+    && ln -sf "$(uv python find 3.12)" /usr/local/bin/python3.12
+
+# Hosted ubuntu-24.04 has a default `python`/`pip` (3.12) on PATH even in jobs without
+# actions/setup-python; a venv from the real interpreter path provides the same.
+RUN "$(readlink -f "$(uv python find 3.12)")" -m venv /opt/hostedtoolcache/Python/default \
+    && /opt/hostedtoolcache/Python/default/bin/python --version
+ENV PATH=/opt/hostedtoolcache/Python/default/bin:$PATH
+
+# Node + pnpm (actions/setup-node + pnpm/action-setup versions used by ci.yml).
+RUN curl -fsSL "https://nodejs.org/dist/v${NODE_VERSION}/node-v${NODE_VERSION}-linux-x64.tar.xz" \
+        | tar -xJ -C /usr/local --strip-components=1 \
+    && npm install -g "pnpm@${PNPM_VERSION}" \
+    && node --version && pnpm --version
+
+RUN curl -fsSL "https://get.helm.sh/helm-${HELM_VERSION}-linux-amd64.tar.gz" \
+        | tar -xz -C /usr/local/bin --strip-components=1 linux-amd64/helm \
+    && curl -fsSL -o /tmp/tf.zip "https://releases.hashicorp.com/terraform/${TERRAFORM_VERSION}/terraform_${TERRAFORM_VERSION}_linux_amd64.zip" \
+    && unzip -q /tmp/tf.zip -d /usr/local/bin terraform && rm /tmp/tf.zip \
+    && curl -fsSL "https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}/trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz" \
+        | tar -xz -C /usr/local/bin trivy \
+    && curl -fsSL "https://github.com/rhysd/actionlint/releases/download/v${ACTIONLINT_VERSION}/actionlint_${ACTIONLINT_VERSION}_linux_amd64.tar.gz" \
+        | tar -xz -C /usr/local/bin actionlint \
+    && helm version --short && terraform version && trivy --version | head -1 && actionlint --version | head -1
+
+# Hosted runners do not have ripgrep; fail loudly if a base-image change adds it.
+RUN ! command -v rg
+
+WORKDIR /workspace

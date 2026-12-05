@@ -1,0 +1,76 @@
+"""Local CI executor: expression semantics and full ci.yml coverage (no Docker needed)."""
+
+import importlib.util
+import re
+from pathlib import Path
+
+import pytest
+import yaml
+
+ROOT = Path(__file__).resolve().parents[2]
+spec = importlib.util.spec_from_file_location("local_ci", ROOT / "scripts/ci/local_ci.py")
+local_ci = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(local_ci)
+
+CTX = {
+    "github": {"sha": "abc", "event_name": "pull_request"},
+    "inputs": {},
+    "steps": {"docs-base": {"outputs": {"base": "def"}}},
+    "needs": {"a": {"result": "success"}, "b": {"result": "failure"}},
+    "env": {},
+    "runner": {},
+}
+OK = {"failed": False}
+FAILED = {"failed": True}
+
+
+@pytest.mark.parametrize(
+    "expr, expected",
+    [
+        ("github.sha", "abc"),
+        ("steps.docs-base.outputs.base", "def"),
+        ("needs.b.result", "failure"),
+        ("github.event_name != 'workflow_dispatch' || inputs.certification_scope == 'all'", True),
+        ("github.event_name == 'workflow_dispatch' && inputs.certification_scope || 'all'", "all"),
+        ("github.event_name == 'PULL_REQUEST'", True),  # GitHub string comparison is case-insensitive
+        ("inputs.missing", None),
+    ],
+)
+def test_expression_values(expr, expected):
+    assert local_ci.Expr(expr, CTX, OK).evaluate() == expected
+
+
+def test_implicit_success_and_status_functions():
+    assert local_ci.condition(None, CTX, OK) is True
+    assert local_ci.condition(None, CTX, FAILED) is False
+    assert local_ci.condition("${{ github.sha == 'abc' }}", CTX, FAILED) is False  # implicit success()
+    assert local_ci.condition("always()", CTX, FAILED) is True
+    assert local_ci.condition("failure()", CTX, FAILED) is True
+    assert local_ci.condition(True, CTX, OK) is True
+
+
+@pytest.mark.parametrize("expr", ["secrets.TOKEN", "matrix.python", "hashFiles('x')", "a < b"])
+def test_unmodelled_features_fail_closed(expr):
+    with pytest.raises(local_ci.Unsupported):
+        local_ci.Expr(expr, CTX, OK).evaluate()
+
+
+def test_github_output_parsing_supports_heredoc():
+    assert local_ci._parse_kv("base=abc\nbody<<EOF\nline1\nline2\nEOF\n") == {"base": "abc", "body": "line1\nline2"}
+
+
+def test_every_ci_yml_job_step_and_expression_is_modelled():
+    workflow = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text())
+    handled = {
+        "actions/checkout", "actions/setup-python", "actions/setup-node", "pnpm/action-setup", "azure/setup-helm",
+        "hashicorp/setup-terraform", "docker/setup-buildx-action", "aquasecurity/trivy-action",
+        "raven-actions/actionlint", "actions/upload-artifact", "actions/download-artifact",
+    }  # fmt: skip
+    for job_id, job in workflow["jobs"].items():
+        assert not set(job) - local_ci.JOB_KEYS, job_id
+        for step in job.get("steps", []):
+            assert not set(step) - local_ci.STEP_KEYS, (job_id, step.get("name"))
+            if "uses" in step:
+                assert step["uses"].split("@")[0] in handled, (job_id, step["uses"])
+        for expr in re.findall(r"\$\{\{(.*?)\}\}", yaml.safe_dump(job), flags=re.S):
+            local_ci.Expr(expr, CTX, OK).evaluate()  # raises Unsupported if not modelled

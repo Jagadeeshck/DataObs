@@ -10,7 +10,7 @@ jobs:
         with: {fetch-depth: 0}
       - uses: actions/setup-python@v5
         with: {python-version: '3.12'}
-      - run: pip install -r requirements-oracle.txt pytest ruff black mypy
+      - run: pip install -r requirements.txt -r requirements-oracle.txt pytest ruff black mypy
       - run: python -m compileall integrations/databases/oracle
       - run: ruff check integrations/databases/oracle tests/unit/oracle_provider
       - run: black --check integrations/databases/oracle tests/unit/oracle_provider

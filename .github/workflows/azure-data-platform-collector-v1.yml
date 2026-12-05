@@ -23,7 +23,13 @@ jobs:
       - run: python scripts/release/check_release_metadata.py
       - run: python scripts/validate_capability_ledger.py
       - run: pip-audit -r requirements-azure-data-platform.txt
-      - run: '! rg -n "(download_file|list_keys|generate_.*sas|create_run|cancel_pipeline_run)\\(" integrations/azure'
+      - name: Install ripgrep
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq ripgrep
+      - name: Forbidden Azure API guard
+        run: |
+          rc=0
+          rg -n "(download_file|list_keys|generate_.*sas|create_run|cancel_pipeline_run)\\(" integrations/azure || rc=$?
+          test "$rc" -eq 1
       - name: Build exact-commit evidence
         run: |
           mkdir -p artifacts

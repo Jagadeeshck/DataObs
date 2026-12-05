@@ -21,4 +21,10 @@ jobs:
       - run: python scripts/release/check_release_metadata.py
       - run: python scripts/validate_capability_ledger.py
       - run: python scripts/check_generated_artifacts.py
-      - run: '! rg -n "V\\$SQL|V\\$SESSION|DBA_HIST|ACTIVE_SESSION_HISTORY|DBMS_VECTOR|SELECT \\*" integrations/databases/oracle'
+      - name: Install ripgrep
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq ripgrep
+      - name: Forbidden Oracle SQL guard
+        run: |
+          rc=0
+          rg -n "V\\$SQL|V\\$SESSION|DBA_HIST|ACTIVE_SESSION_HISTORY|DBMS_VECTOR|SELECT \\*" integrations/databases/oracle || rc=$?
+          test "$rc" -eq 1

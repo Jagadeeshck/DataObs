@@ -510,6 +510,7 @@ class Job:
         self.emit(f"--- {outcome} [{index}] {name} (exit {code})")
         if code != 0:
             self.status["failed"] = True
+            self.dump_container_logs(index)
         outputs = _parse_kv(output_file.read_text())
         self.extra_env.update(_parse_kv(env_file.read_text()))
         if step_id:
@@ -596,6 +597,22 @@ class Job:
             shutil.copytree(source, dest if with_.get("name") else dest / name, dirs_exist_ok=True)
         self.emit(f"  download: {len(names)} artifact(s) -> {dest}")
         return 0
+
+    def dump_container_logs(self, index: int) -> None:
+        """Save logs of this job's compose containers before later always() steps remove them."""
+        rows = sh(
+            ["docker", "ps", "-a", "--format", '{{.Names}}\t{{.Label "com.docker.compose.project.working_dir"}}'],
+            capture_output=True,
+        ).stdout.splitlines()
+        names = [r.split("\t")[0] for r in rows if str(self.ws) in r]
+        if not names:
+            return
+        target = self.run.logs / f"{self.id}-step{index}-containers.log"
+        with target.open("w") as out:
+            for name in names:
+                logs = sh(["docker", "logs", "--tail", "300", name], capture_output=True)
+                out.write(f"===== {name}\n{logs.stdout}{logs.stderr}\n")
+        self.emit(f"  container logs saved: {target.relative_to(ROOT)}")
 
     # ------------------------------------------------------------------ teardown
     def teardown(self) -> None:

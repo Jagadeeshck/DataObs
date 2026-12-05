@@ -242,8 +242,6 @@ def condition(raw: Any, ctx: dict[str, Any], status: dict[str, bool]) -> bool:
 class Run:
     def __init__(self, args: argparse.Namespace):
         self.args = args
-        self.workflow_path = ROOT / args.workflow
-        self.workflow = yaml.safe_load(self.workflow_path.read_text())
         stamp = dt.datetime.now().strftime("%Y%m%d-%H%M%S")
         self.run_id = f"local-{stamp}"
         # Hosted run IDs are integers and some evidence code parses them. Local runs stay
@@ -255,6 +253,8 @@ class Run:
         for path in (self.artifacts, self.logs, self.dir / "ws", self.dir / "tmp"):
             path.mkdir(parents=True, exist_ok=True)
         self.sha, self.sha_source = self._resolve_sha()
+        # Steps come from the workflow file AT the commit under test, not the host checkout.
+        self.workflow = yaml.safe_load(git("show", f"{self.sha}:{args.workflow}"))
         self.event_name = args.event
         self.base = git("rev-parse", args.base) if args.base else git("merge-base", self.sha, "origin/main")
         self.event_path = self.dir / "event.json"

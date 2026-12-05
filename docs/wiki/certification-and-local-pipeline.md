@@ -147,7 +147,7 @@ fresh git worktree of one exact commit. Unmodelled workflow features fail closed
 | `ci --sha <sha>` | All jobs on one exact commit |
 | `ci <job>` | One job plus the jobs it needs |
 | `ci --no-needs <job>` | One job only; `needs` assumed green |
-| `ci --cold-cache ...` | Run without reusing cached state |
+| `ci --cold-cache ...` | Prune the Docker build cache first (hosted parity for image scans) |
 | `ci --list` / `ci --help` | List jobs / show usage |
 
 - Results land in `.local-ci/<run>/` (logs, artifacts, `summary.json`).

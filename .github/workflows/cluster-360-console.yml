@@ -50,7 +50,7 @@ jobs:
         run: python -m pytest tests/stream_360/test_cluster_360_console.py tests/security --ignore=tests/security/data_products -q --junitxml=evidence/api-security.xml
       - name: Build and test Console
         working-directory: ui/dataobs-console
-        run: pnpm install --frozen-lockfile && pnpm api:generate && git diff --exit-code src/api/generated/schema.ts && pnpm typecheck && pnpm lint && pnpm format:check && pnpm test -- --reporter=junit --outputFile=../../evidence/console-junit.xml && pnpm build && pnpm bundle:check
+        run: pnpm install --frozen-lockfile && pnpm api:generate && git diff --exit-code src/api/generated/schema.ts && pnpm typecheck && pnpm lint && pnpm format:check && pnpm test --reporter=junit --outputFile=../../evidence/console-junit.xml && pnpm build && pnpm bundle:check
       - name: Playwright and accessibility
         working-directory: ui/dataobs-console
         run: pnpm exec playwright install --with-deps chromium firefox webkit && pnpm playwright

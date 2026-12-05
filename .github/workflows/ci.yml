@@ -272,7 +272,8 @@ jobs:
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install -r requirements.txt
+          # The scanner uses psycopg 3 (requirements-postgres.txt); requirements.txt only has psycopg2.
+          pip install -r requirements.txt -r requirements-postgres.txt
           pip install pytest requests ruff black mypy pip-audit types-requests
       - name: Focused PostgreSQL and scanner checks
         run: |

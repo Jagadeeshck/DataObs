@@ -59,7 +59,8 @@ def resolve(
                 return verified_commit("HEAD", "bootstrap HEAD")
             candidate, source = first_parent(), "verified first parent"
     elif event_name == "workflow_dispatch":
-        raw_candidate = event.get("inputs", {}).get("base_ref")
+        # GitHub sends "inputs": null when a workflow is dispatched without inputs.
+        raw_candidate = (event.get("inputs") or {}).get("base_ref")
         candidate = str(raw_candidate) if raw_candidate else None
         source = "workflow_dispatch base_ref"
         if not candidate:

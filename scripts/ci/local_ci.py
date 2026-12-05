@@ -447,6 +447,9 @@ class Job:
             "GITHUB_STEP_SUMMARY": str(self.tmp / "step-summary.md"),
             "RUNNER_TEMP": str(self.tmp),
             "RUNNER_OS": "Linux",
+            # pnpm defaults its store to the project's filesystem (the macOS bind mount here),
+            # where writing every tarball crawls; use the runner's named volume instead.
+            "npm_config_store_dir": "/root/.local/share/pnpm/store",
             "PATH": ":".join(self.path_prefix + [self.base_path]),
             **{k: str(v) for k, v in (self.run.workflow.get("env") or {}).items()},
             **{k: str(v) for k, v in (self.spec.get("env") or {}).items()},

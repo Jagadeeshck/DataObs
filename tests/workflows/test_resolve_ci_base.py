@@ -53,6 +53,14 @@ def test_dispatch_falls_back_to_verified_first_parent(history: tuple[str, str, s
     assert resolve_ci_base.resolve({}, "workflow_dispatch", None, "HEAD") == parent
 
 
+def test_dispatch_with_null_inputs_falls_back_like_missing_inputs(history: tuple[str, str, str]) -> None:
+    # The integrated-certification orchestrator dispatches children without inputs; GitHub's
+    # event payload then carries "inputs": null (previously AttributeError in every child).
+    assert resolve_ci_base.resolve({"inputs": None}, "workflow_dispatch", None, "HEAD") == resolve_ci_base.resolve(
+        {}, "workflow_dispatch", None, "HEAD"
+    )
+
+
 def test_zero_push_falls_back_to_parent_but_bootstrap_is_explicit(history: tuple[str, str, str]) -> None:
     _, parent, head = history
     assert resolve_ci_base.resolve({"before": ZERO_SHA}, "push", None, "main") == parent

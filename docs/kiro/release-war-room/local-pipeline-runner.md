@@ -59,7 +59,7 @@ Backend profiles mirror the `ci.yml` certification jobs:
 ## Ports (when a stack is up)
 
 - Elasticsearch: `http://127.0.0.1:19200`
-- API: `http://127.0.0.1:18000`  (auth: `Authorization: Bearer dataobs-certification-token`,
+- API: `http://127.0.0.1:18000`  (auth: `Authorization: Bearer $DATAOBS_CERT_API_TOKEN`, the certification compose token,
   headers `X-DataObs-Tenant: tenant-alpha`, `X-DataObs-Environment: staging`)
 - Kibana/Console (browser profile): `http://127.0.0.1:18080`
 - Kafka Connect / Schema Registry (kafka profile): `18083` / `18081`
@@ -71,7 +71,7 @@ scripts/ci/run_local_pipeline.sh up migrations      # pristine stack
 # ... make the fix ...
 docker compose -f docker-compose.certification.yml --profile cert-migrations up -d --build api
 curl -s -o /dev/null -w '%{http_code}\n' \
-  -H 'Authorization: Bearer dataobs-certification-token' \
+  -H "Authorization: Bearer $DATAOBS_CERT_API_TOKEN" \
   -H 'X-DataObs-Tenant: tenant-alpha' -H 'X-DataObs-Environment: staging' \
   http://127.0.0.1:18000/api/v1/<endpoint>            # expect 200, not 500
 scripts/ci/run_local_pipeline.sh cert migrations     # full profile assertions

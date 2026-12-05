@@ -31,7 +31,32 @@ def gh(*args: str, retries: int = 3) -> Mapping[str, Any]:
             return value
         if attempt + 1 < retries:
             time.sleep(2**attempt)
-    raise RuntimeError(f"GitHub API failed after {retries} attempts: {args[-1]}")
+    detail = (result.stderr or result.stdout or "").strip()[:500]
+    raise RuntimeError(f"GitHub API failed after {retries} attempts: {args[-1]}: {detail}")
+
+
+def branch_name(ref: str) -> str:
+    """Return the bare branch name; the git/ref/heads API path must not repeat refs/heads/."""
+    name = ref.removeprefix("refs/heads/")
+    if name.startswith("refs/") or not name:
+        raise SystemExit("release ref must be a branch")
+    return name
+
+
+def dispatch_args(repository: str, workflow: str, branch: str, workflow_file: Path, target_sha: str) -> list[str]:
+    """Build the dispatch call; send target_sha only if the child declares it (else the API returns 422).
+
+    Binding to the exact SHA is kept by verifying the branch head equals target_sha before dispatch and by
+    filtering polled runs on head_sha.
+    """
+    doc = yaml.safe_load(workflow_file.read_text())
+    trigger = doc.get(True) or doc.get("on") or {}
+    dispatch = trigger.get("workflow_dispatch") if isinstance(trigger, dict) else None
+    declared = set((dispatch or {}).get("inputs") or {})
+    args = ["--method", "POST", f"repos/{repository}/actions/workflows/{workflow}/dispatches", "-f", f"ref={branch}"]
+    if "target_sha" in declared:
+        args += ["-f", f"inputs[target_sha]={target_sha}"]
+    return args
 
 
 def main() -> int:
@@ -49,6 +74,7 @@ def main() -> int:
         p.error("--target-sha must be an exact lowercase 40-character SHA")
     if not 1 <= a.poll_seconds <= 300 or not 1 <= a.timeout_minutes <= 1440:
         p.error("poll and timeout must be bounded")
+    a.ref = branch_name(a.ref)
     manifest = yaml.safe_load(a.manifest.read_text())
     if manifest["repository"] != a.repository:
         p.error("repository does not match manifest")
@@ -76,15 +102,7 @@ def main() -> int:
             raise SystemExit("target SHA is not reachable from main")
         dispatch_epoch = time.time()
         for workflow in workflows:
-            gh(
-                "--method",
-                "POST",
-                f"repos/{a.repository}/actions/workflows/{workflow}/dispatches",
-                "-f",
-                f"ref={a.ref}",
-                "-f",
-                f"inputs[target_sha]={a.target_sha}",
-            )
+            gh(*dispatch_args(a.repository, workflow, a.ref, Path(".github/workflows") / workflow, a.target_sha))
             report["workflows"].append(
                 {
                     "workflow": workflow,

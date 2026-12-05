@@ -301,7 +301,8 @@ jobs:
       - name: Run PostgreSQL vertical slice demo
         run: ./scripts/demo_postgres_vertical_slice.sh
       - name: Run PostgreSQL integration tests
-        run: RUN_INTEGRATION_TESTS=1 python -m pytest tests/integration/postgres_vertical_slice -q --junitxml=postgres-vertical-slice.xml
+        # Same password file the demo stack's postgres secret uses (a non-secret sentinel fixture).
+        run: POSTGRES_PASSWORD="$(cat config/postgres-demo-password.txt)" RUN_INTEGRATION_TESTS=1 python -m pytest tests/integration/postgres_vertical_slice -q --junitxml=postgres-vertical-slice.xml
       - name: Install ripgrep
         run: sudo apt-get update -qq && sudo apt-get install -y -qq ripgrep
       - name: Validate Kibana saved objects and sentinel secrets

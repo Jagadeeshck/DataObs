@@ -19,6 +19,17 @@
 #   scripts/ci/run_local_pipeline.sh cert all             # every backend certification profile, in order
 #   scripts/ci/run_local_pipeline.sh up <profile>         # bring up a profile stack and leave it running
 #   scripts/ci/run_local_pipeline.sh down                 # tear everything down
+#   scripts/ci/run_local_pipeline.sh ci [job...] [flags]  # run .github/workflows/ci.yml itself in local Docker
+#
+# `ci` executes the real workflow steps (scripts/ci/local_ci.py) job by job in a fresh
+# runner container (scripts/ci/local-runner/Dockerfile, hosted toolchain) on a fresh
+# worktree of one exact commit. Run it before every push:
+#   ci --working-tree             # all 21 jobs on HEAD + tracked uncommitted changes
+#   ci integration-tests          # one job plus the jobs it needs
+#   ci --no-needs <job>           # one job only; needs assumed green
+#   ci --list | ci --help
+# Results land in .local-ci/<run>/ (logs, artifacts, summary.json). They are LOCAL
+# evidence only and never substitute for hosted exact-SHA certification.
 #
 # Backend certification profiles (match ci.yml jobs):
 #   migrations | postgres | kafka | product | security
@@ -220,6 +231,9 @@ case "$cmd" in
       "${COMPOSE[@]}" --profile "$p" down -v 2>/dev/null || true
     done
     log "All certification stacks torn down." ;;
+  ci)
+    shift; require_docker
+    exec python "$ROOT/scripts/ci/local_ci.py" "$@" ;;
   help|*)
-    sed -n '2,40p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' ;;
+    sed -n '2,52p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' ;;
 esac

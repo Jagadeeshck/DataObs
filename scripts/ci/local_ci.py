@@ -42,7 +42,7 @@ ROOT = Path(__file__).resolve().parents[2]
 IMAGE = os.environ.get("DATAOBS_LOCAL_CI_IMAGE", "dataobs/local-ci-runner:dev")
 RUNNER_DOCKERFILE = ROOT / "scripts/ci/local-runner"
 REPOSITORY = "Jagadeeshck/DataObs"
-JOB_KEYS = {"name", "runs-on", "needs", "if", "steps", "timeout-minutes", "services", "permissions", "env"}
+JOB_KEYS = {"name", "runs-on", "needs", "if", "steps", "timeout-minutes", "services", "permissions", "env", "outputs"}
 STEP_KEYS = {"name", "uses", "with", "run", "env", "if", "working-directory", "id"}
 DEFAULT_TIMEOUT_MINUTES = 360
 
@@ -302,7 +302,10 @@ class Run:
             "inputs": inputs,
             "steps": steps,
             "needs": {
-                n: {"result": self.results.get(n, {}).get("result", "skipped"), "outputs": {}}
+                n: {
+                    "result": self.results.get(n, {}).get("result", "skipped"),
+                    "outputs": self.results.get(n, {}).get("outputs", {}),
+                }
                 for n in self.needs(job_id)
             },
             "env": {},
@@ -358,6 +361,7 @@ class Job:
         self.extra_env: dict[str, str] = {}
         self.steps_ctx: dict[str, Any] = {}
         self.status = {"failed": False}
+        self.outputs: dict[str, str] = {}
         self.deadline = time.monotonic() + 60 * int(self.spec.get("timeout-minutes", DEFAULT_TIMEOUT_MINUTES))
 
     def emit(self, text: str) -> None:
@@ -386,6 +390,10 @@ class Job:
             self.start_container()
             for index, step in enumerate(self.spec.get("steps", [])):
                 self.step(index, step)
+            ctx = self.run.context(self.id, self.steps_ctx)
+            self.outputs = {
+                k: _to_text(render(v, ctx, self.status)) for k, v in (self.spec.get("outputs") or {}).items()
+            }
             return "failure" if self.status["failed"] else "success"
         finally:
             self.teardown()
@@ -736,8 +744,10 @@ def main() -> int:
     for job_id in order:
         started = time.monotonic()
         print(f"  ... {job_id}", end="", flush=True)
+        job = None
         try:
-            result = Job(run, job_id).execute()
+            job = Job(run, job_id)
+            result = job.execute()
         except Unsupported as error:
             result = "failure"
             print(f"\n      unsupported: {error}", end="")
@@ -745,6 +755,8 @@ def main() -> int:
             result = "failure"
             print(f"\n      error: {type(error).__name__}: {error}", end="")
         run.results[job_id] = {"result": result, "seconds": round(time.monotonic() - started)}
+        if job is not None and job.outputs:
+            run.results[job_id]["outputs"] = job.outputs
         print(f"\r  {result:8s} {job_id} ({run.results[job_id]['seconds']}s)")
     summary = {
         "evidence_kind": "local",

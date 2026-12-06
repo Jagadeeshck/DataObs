@@ -91,3 +91,9 @@ def test_every_ci_yml_job_step_and_expression_is_modelled():
 )
 def test_node_version_matches(actual, wanted, ok):
     assert local_ci.node_version_matches(actual, wanted) is ok
+
+
+def test_job_outputs_are_modelled_and_rendered_from_step_outputs():
+    assert "outputs" in local_ci.JOB_KEYS
+    ctx = {**CTX, "steps": {"identity": {"outputs": {"sha": "abc123"}}}}
+    assert local_ci.render("${{ steps.identity.outputs.sha }}", ctx, OK) == "abc123"

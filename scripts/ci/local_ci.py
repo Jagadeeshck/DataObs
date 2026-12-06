@@ -464,6 +464,15 @@ class Job:
             ["docker", "exec", self.container, "printenv", "PATH"], capture_output=True, check=True
         ).stdout.strip()
 
+    def declared_env(self) -> dict[str, str]:
+        """Workflow then job ``env:``, with ``${{ }}`` expressions rendered as GitHub does."""
+        ctx = self.run.context(self.id, self.steps_ctx)
+        declared: dict[str, str] = {}
+        for env in (self.run.workflow.get("env"), self.spec.get("env")):
+            for key, value in (env or {}).items():
+                declared[key] = _to_text(render(value, {**ctx, "env": dict(declared)}, self.status))
+        return declared
+
     def env(self, step_env: dict[str, str], output_file: Path, env_file: Path) -> dict[str, str]:
         return {
             "CI": "true",
@@ -486,8 +495,7 @@ class Job:
             # where writing every tarball crawls; use the runner's named volume instead.
             "npm_config_store_dir": "/root/.local/share/pnpm/store",
             "PATH": ":".join(self.path_prefix + [self.base_path]),
-            **{k: str(v) for k, v in (self.run.workflow.get("env") or {}).items()},
-            **{k: str(v) for k, v in (self.spec.get("env") or {}).items()},
+            **self.declared_env(),
             **self.extra_env,
             **step_env,
         }

@@ -118,3 +118,17 @@ def test_defaults_run_working_directory_job_overrides_workflow():
 def test_unmodelled_defaults_fail_closed():
     with pytest.raises(local_ci.Unsupported):
         _job_with({"run": {"shell": "sh"}}).default_working_directory()
+
+
+def test_job_env_expressions_are_rendered():
+    job = local_ci.Job.__new__(local_ci.Job)
+    job.id, job.steps_ctx, job.status = "validate", {}, {"failed": False}
+    job.spec = {
+        "env": {
+            "CERT_SHA": "${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.sha }}",
+            "COPY": "${{ env.WF }}",
+        }
+    }
+    pr_ctx = {**CTX, "github": {**CTX["github"], "event": {"pull_request": {"head": {"sha": "head1"}}}}}
+    job.run = type("R", (), {"workflow": {"env": {"WF": "w"}}, "context": lambda self, *_: pr_ctx})()
+    assert job.declared_env() == {"WF": "w", "CERT_SHA": "head1", "COPY": "w"}

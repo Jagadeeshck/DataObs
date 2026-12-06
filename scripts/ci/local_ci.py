@@ -42,6 +42,10 @@ ROOT = Path(__file__).resolve().parents[2]
 IMAGE = os.environ.get("DATAOBS_LOCAL_CI_IMAGE", "dataobs/local-ci-runner:dev")
 RUNNER_DOCKERFILE = ROOT / "scripts/ci/local-runner"
 REPOSITORY = "Jagadeeshck/DataObs"
+# Written heavily by the job and read back by upload-artifact: kept on per-job container
+# volumes (the macOS bind mount makes Playwright trace/screenshot writes stall context
+# teardown past the 30 s test timeout) and copied to the host before uploads/teardown.
+CONTAINER_LOCAL_OUTPUT_DIRS = ("ui/dataobs-console/test-results",)
 JOB_KEYS = {
     "name",
     "runs-on",
@@ -451,6 +455,8 @@ class Job:
             # Fresh per-job volume for Console dependencies: thousands of small files over the
             # macOS bind mount make pnpm install crawl or hang.
             "-v", f"{self.container}-node-modules:{self.ws}/ui/dataobs-console/node_modules",
+            *[arg for i, d in enumerate(CONTAINER_LOCAL_OUTPUT_DIRS)
+              for arg in ("-v", f"{self.container}-out{i}:{self.ws}/{d}")],
             "-w", str(self.ws), IMAGE, "sleep", "infinity",
         ]  # fmt: skip
         sh(cmd, check=True, capture_output=True)
@@ -621,7 +627,15 @@ class Job:
         self.emit(f"  {cmd[0]} {actual} (workflow wants {expected})")
         return 0 if actual == expected else 1
 
+    def sync_container_local_outputs(self) -> None:
+        """Copy container-volume output dirs to the host worktree so uploads and --keep see them."""
+        for d in CONTAINER_LOCAL_OUTPUT_DIRS:
+            host = self.ws / d
+            host.mkdir(parents=True, exist_ok=True)
+            sh(["docker", "cp", f"{self.container}:{self.ws / d}/.", str(host)], capture_output=True)
+
     def upload(self, with_: dict[str, str]) -> int:
+        self.sync_container_local_outputs()
         name = with_.get("name", "artifact")
         files: list[Path] = []
         for pattern in [p.strip() for p in with_.get("path", "").splitlines() if p.strip()]:
@@ -687,8 +701,11 @@ class Job:
                     sh(["docker", kind, "rm", "-f", *names] if kind == "volume" else ["docker", kind, "rm", *names],
                        capture_output=True)  # fmt: skip
             self.emit(f"teardown: removed compose project {project}")
+        self.sync_container_local_outputs()
         sh(["docker", "rm", "-f", self.container, *self.services], capture_output=True)
         sh(["docker", "volume", "rm", "-f", f"{self.container}-node-modules"], capture_output=True)
+        for i in range(len(CONTAINER_LOCAL_OUTPUT_DIRS)):
+            sh(["docker", "volume", "rm", "-f", f"{self.container}-out{i}"], capture_output=True)
         if not self.run.args.keep:
             sh(["git", "worktree", "remove", "--force", str(self.ws)], cwd=ROOT, capture_output=True)
         self.log.close()

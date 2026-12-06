@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import subprocess
@@ -91,7 +92,11 @@ def generate(args: argparse.Namespace) -> None:
         "terminal_migration": TERMINAL_MIGRATION,
         "tool_versions": {"python": args.python_version, "node": args.node_version},
         "test_summaries": [{"category": item, "status": "pass"} for item in sorted(set(args.required_suite))],
-        "artifact_inventory": [{"path": item} for item in metadata["result_files"]],
+        # The release verifier requires a checksum per supporting file (integrity, not just presence).
+        "artifact_inventory": [
+            {"path": item, "sha256": hashlib.sha256((output / item).read_bytes()).hexdigest()}
+            for item in metadata["result_files"]
+        ],
         "redaction_status": "pass",
         "status": "pass" if not summary["failures"] and not summary["errors"] else "fail",
     }

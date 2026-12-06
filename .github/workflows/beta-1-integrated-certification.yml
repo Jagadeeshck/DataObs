@@ -32,8 +32,9 @@ jobs:
       - name: Dispatch and poll exact-commit producers
         env: {GH_TOKEN: "${{ github.token }}"}
         run: python scripts/release/dispatch_beta_certification.py --manifest docs/release/beta-1-certification-manifest.yaml --repository "$GITHUB_REPOSITORY" --target-sha "${{ inputs.target_sha }}" --ref "${{ inputs.release_ref }}" --output orchestration-report.json --timeout-minutes 120 --poll-seconds 20
-      - uses: actions/upload-artifact@v4
-        with: {name: beta-1-orchestration-report, path: orchestration-report.json}
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: {name: beta-1-orchestration-report, path: orchestration-report.json, if-no-files-found: warn}
   verify-capability-evidence:
     needs: dispatch-capability-evidence
     runs-on: ubuntu-latest
@@ -44,6 +45,10 @@ jobs:
       - name: Verify producer evidence
         env: {GH_TOKEN: "${{ github.token }}"}
         run: python scripts/release/verify_beta_candidate.py --manifest docs/release/beta-1-certification-manifest.yaml --repository "$GITHUB_REPOSITORY" --target-sha "${{ inputs.target_sha }}" --output capability-evidence-report.json
+      # Keep the per-capability reasons even when verification fails (the report is the evidence).
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with: {name: beta-1-capability-evidence-report, path: capability-evidence-report.json, if-no-files-found: warn}
   platform-certification:
     needs: verify-capability-evidence
     runs-on: ubuntu-latest

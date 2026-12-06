@@ -74,3 +74,20 @@ def test_every_ci_yml_job_step_and_expression_is_modelled():
                 assert step["uses"].split("@")[0] in handled, (job_id, step["uses"])
         for expr in re.findall(r"\$\{\{(.*?)\}\}", yaml.safe_dump(job), flags=re.S):
             local_ci.Expr(expr, CTX, OK).evaluate()  # raises Unsupported if not modelled
+
+
+@pytest.mark.parametrize(
+    "actual, wanted, ok",
+    [
+        ("v24.15.0", "24.15.0", True),
+        ("v24.15.0", "24", True),
+        ("v22.23.5", "22", True),
+        ("v22.23.5", "22.23.5", True),
+        ("v24.15.0", "22", False),
+        ("v22.23.5", "24.15.0", False),
+        ("v22.23.5", "2", False),
+        ("v22.23.5", "", False),
+    ],
+)
+def test_node_version_matches(actual, wanted, ok):
+    assert local_ci.node_version_matches(actual, wanted) is ok

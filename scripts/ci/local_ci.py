@@ -56,6 +56,15 @@ def git(*args: str) -> str:
     return sh(["git", *args], cwd=ROOT, check=True, capture_output=True).stdout.strip()
 
 
+def node_version_matches(actual: str, wanted: str) -> bool:
+    """``v22.23.5`` satisfies ``22`` and ``22.23.5``; a bare major never matches another major."""
+    actual = actual.removeprefix("v")
+    wanted = wanted.removeprefix("v")
+    if not wanted:
+        return False
+    return actual == wanted or ("." not in wanted and actual.split(".")[0] == wanted)
+
+
 class Unsupported(Exception):
     """A workflow feature this executor does not model. Fails the job closed."""
 
@@ -541,7 +550,7 @@ class Job:
             self.path_prefix.insert(0, str(venv / "bin"))
             return code
         if uses == "actions/setup-node":
-            return self.require_version(["node", "--version"], "v" + with_.get("node-version", ""), env)
+            return self.setup_node(str(with_.get("node-version", "")), env)
         if uses == "pnpm/action-setup":
             return self.require_version(["pnpm", "--version"], with_.get("version", ""), env)
         if uses == "aquasecurity/trivy-action":
@@ -560,6 +569,20 @@ class Job:
         if uses == "actions/download-artifact":
             return self.download(with_, workdir)
         raise Unsupported(f"action {uses} is not modelled")
+
+    def setup_node(self, wanted: str, env: dict[str, str]) -> int:
+        """Default Node is the image's exact 24.x; ``22`` selects the toolcache Node 22.
+
+        A bare major (``22``/``24``) matches any release of that major, as hosted setup-node
+        resolves it to the latest; a full version must match exactly.
+        """
+        if wanted.split(".")[0] == "22":
+            self.path_prefix.insert(0, "/opt/hostedtoolcache/node/22/bin")
+        path = ":".join(self.path_prefix + [self.base_path])
+        actual = sh(["docker", "exec", "-e", f"PATH={path}", self.container, "node", "--version"],
+                    capture_output=True).stdout.strip()  # fmt: skip
+        self.emit(f"  node {actual} (workflow wants v{wanted})")
+        return 0 if node_version_matches(actual, wanted) else 1
 
     def require_version(self, cmd: list[str], expected: str, env: dict[str, str]) -> int:
         actual = sh(["docker", "exec", self.container, *cmd], capture_output=True).stdout.strip()

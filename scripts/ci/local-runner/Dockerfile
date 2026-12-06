@@ -3,13 +3,15 @@
 # Mirrors the GitHub-hosted ubuntu runner closely enough that .github/workflows/ci.yml
 # steps behave the same locally: Ubuntu 24.04, bash, GNU coreutils (timeout), psql,
 # Docker CLI + compose/buildx (talking to the host daemon through the mounted socket),
-# Python 3.11/3.12, Node 24.15.0 + pnpm 10.28.1, Helm, Terraform, Trivy and actionlint.
+# Python 3.11/3.12, Node 24.15.0 (default) and 22 + pnpm 10.28.1, Helm, Terraform, Trivy and actionlint.
 #
 # ripgrep is deliberately NOT installed: hosted ubuntu-latest does not ship it, and
 # steps that silently depended on it passed or failed for the wrong reason.
 FROM ubuntu:24.04
 
 ARG NODE_VERSION=24.15.0
+# Console workflows request node-version 22; hosted setup-node resolves the latest 22.x.
+ARG NODE22_VERSION=22.23.5
 ARG PNPM_VERSION=10.28.1
 ARG HELM_VERSION=v3.19.0
 ARG TERRAFORM_VERSION=1.13.4
@@ -53,6 +55,11 @@ RUN curl -fsSL "https://nodejs.org/dist/v${NODE_VERSION}/node-v${NODE_VERSION}-l
         | tar -xJ -C /usr/local --strip-components=1 \
     && npm install -g "pnpm@${PNPM_VERSION}" \
     && node --version && pnpm --version
+# Node 22 in a toolcache directory; local_ci.py puts it first on PATH for setup-node 22.
+RUN mkdir -p /opt/hostedtoolcache/node/22 \
+    && curl -fsSL "https://nodejs.org/dist/v${NODE22_VERSION}/node-v${NODE22_VERSION}-linux-x64.tar.xz" \
+        | tar -xJ -C /opt/hostedtoolcache/node/22 --strip-components=1 \
+    && /opt/hostedtoolcache/node/22/bin/node --version
 
 RUN curl -fsSL "https://get.helm.sh/helm-${HELM_VERSION}-linux-amd64.tar.gz" \
         | tar -xz -C /usr/local/bin --strip-components=1 linux-amd64/helm \

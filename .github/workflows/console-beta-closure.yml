@@ -102,7 +102,8 @@ jobs:
             assert browser in playwright, f'missing browser evidence: {browser}'
           for width in ('320','375','768','1024','1440'):
             assert f'shared release shell is accessible at {width}px' in playwright, f'missing responsive evidence: {width}px'
-          assert 'JavaScript bundle:' in (root/'bundle.log').read_text()
+          # Matches scripts/bundle-check.mjs output ('JavaScript bundle (gzip): <n> KiB').
+          assert 'JavaScript bundle (gzip):' in (root/'bundle.log').read_text()
           payload='\n'.join(p.read_text(errors='ignore') for p in root.rglob('*') if p.is_file())
           assert not re.search(r'(?i)(authorization:\s*bearer\s+\S+|-----BEGIN (?:RSA |EC )?PRIVATE KEY-----|aws_secret_access_key\s*[=:])',payload)
           print('exact-commit evidence verified')

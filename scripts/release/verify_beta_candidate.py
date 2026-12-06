@@ -22,11 +22,20 @@ SHA = re.compile(r"^[0-9a-f]{40}$")
 SUPPORTED_EVIDENCE_SCHEMAS = {"1.0"}
 
 
+def github_request(url: str, token: str, *, accept: str | None = None) -> urllib.request.Request:
+    """Build a GitHub API request whose token is never forwarded on redirect.
+
+    Artifact downloads answer 302 to a pre-signed blob-storage URL. urllib copies normal
+    headers onto the redirected request, so the GitHub token reached the blob host, which
+    rejects any Authorization header (HTTP 401). Unredirected headers stay on the first hop.
+    """
+    request = urllib.request.Request(url, headers={"Accept": accept} if accept else {})
+    request.add_unredirected_header("Authorization", f"Bearer {token}")
+    return request
+
+
 def _get_json(url: str, token: str) -> Mapping[str, Any]:
-    request = urllib.request.Request(
-        url,
-        headers={"Accept": "application/vnd.github+json", "Authorization": f"Bearer {token}"},
-    )
+    request = github_request(url, token, accept="application/vnd.github+json")
     with urllib.request.urlopen(request, timeout=30) as response:  # noqa: S310
         value = json.load(response)
     if not isinstance(value, dict):
@@ -35,7 +44,7 @@ def _get_json(url: str, token: str) -> Mapping[str, Any]:
 
 
 def _download_evidence(url: str, token: str) -> Mapping[str, Any]:
-    request = urllib.request.Request(url, headers={"Authorization": f"Bearer {token}"})
+    request = github_request(url, token)
     with urllib.request.urlopen(request, timeout=60) as response:  # noqa: S310
         payload = response.read(50_000_001)
         if len(payload) > 50_000_000:

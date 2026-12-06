@@ -129,3 +129,24 @@ def test_required_category_with_pass_status_succeeds():
         verify(entry=entry, payload=evidence(test_summaries=[{"category": "browser", "status": "pass"}]))["status"]
         == "pass"
     )
+
+
+def test_invalid_evidence_reports_bounded_detail_without_payload():
+    """The generic reason code stays stable; error_detail names the real cause, never payload."""
+
+    def bad_archive(_artifact):
+        raise ValueError("invalid supporting artifact inventory")
+
+    result = verify_entry(
+        ENTRY,
+        repository="owner/repo",
+        target_sha=SHA,
+        terminal="0021_lineage_analysis_explorer",
+        runs=[run()],
+        artifacts=[{"name": "team-0-evidence", "workflow_run": {"id": 7}}],
+        load_evidence=bad_archive,
+    )
+    assert result["status"] == "fail"
+    assert result["reason_codes"] == ["invalid_evidence_json"]
+    assert result["error_detail"] == "ValueError: invalid supporting artifact inventory"
+    assert verify()["error_detail"] is None

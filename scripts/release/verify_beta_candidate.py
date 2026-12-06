@@ -208,12 +208,16 @@ def verify_entry(
                     matching_artifacts = canonical
         if len(matching_artifacts) != 1:
             errors.append("required artifact is missing or ambiguous")
+    error_detail = None
     if len(matching_artifacts) == 1:
         try:
             evidence = load_evidence(matching_artifacts[0])
             errors.extend(validate_evidence(entry, evidence, target_sha, terminal, selected))
-        except (ValueError, KeyError, json.JSONDecodeError, zipfile.BadZipFile):
+        except (ValueError, KeyError, json.JSONDecodeError, zipfile.BadZipFile) as error:
             errors.append("invalid evidence JSON")
+            # Exception type plus the verifier's own message (fixed strings, JSON parse position or
+            # a missing key name), bounded; never payload content or credentials.
+            error_detail = f"{type(error).__name__}: {str(error)[:200]}"
     mandatory = bool(entry["mandatory_for_beta"])
     status = "pass" if not errors else ("fail" if mandatory else "optional_failed")
     return {
@@ -223,6 +227,7 @@ def verify_entry(
         "status": status,
         "errors": errors,
         "reason_codes": [error.lower().replace(" ", "_") for error in errors],
+        "error_detail": error_detail,
         "workflow_run_id": selected.get("id") if selected else None,
         "workflow_run_attempt": selected.get("run_attempt", 1) if selected else None,
         "workflow_run_url": selected.get("html_url") if selected else None,

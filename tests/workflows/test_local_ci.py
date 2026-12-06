@@ -97,3 +97,24 @@ def test_job_outputs_are_modelled_and_rendered_from_step_outputs():
     assert "outputs" in local_ci.JOB_KEYS
     ctx = {**CTX, "steps": {"identity": {"outputs": {"sha": "abc123"}}}}
     assert local_ci.render("${{ steps.identity.outputs.sha }}", ctx, OK) == "abc123"
+
+
+def _job_with(defaults_job, defaults_workflow=None):
+    job = local_ci.Job.__new__(local_ci.Job)
+    job.spec = {"defaults": defaults_job} if defaults_job is not None else {}
+    job.run = type("R", (), {"workflow": {"defaults": defaults_workflow} if defaults_workflow else {}})()
+    return job
+
+
+def test_defaults_run_working_directory_job_overrides_workflow():
+    assert _job_with(None).default_working_directory() == "."
+    assert _job_with(None, {"run": {"working-directory": "a"}}).default_working_directory() == "a"
+    assert (
+        _job_with({"run": {"working-directory": "ui"}}, {"run": {"working-directory": "a"}}).default_working_directory()
+        == "ui"
+    )
+
+
+def test_unmodelled_defaults_fail_closed():
+    with pytest.raises(local_ci.Unsupported):
+        _job_with({"run": {"shell": "sh"}}).default_working_directory()

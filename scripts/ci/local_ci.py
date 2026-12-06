@@ -42,7 +42,19 @@ ROOT = Path(__file__).resolve().parents[2]
 IMAGE = os.environ.get("DATAOBS_LOCAL_CI_IMAGE", "dataobs/local-ci-runner:dev")
 RUNNER_DOCKERFILE = ROOT / "scripts/ci/local-runner"
 REPOSITORY = "Jagadeeshck/DataObs"
-JOB_KEYS = {"name", "runs-on", "needs", "if", "steps", "timeout-minutes", "services", "permissions", "env", "outputs"}
+JOB_KEYS = {
+    "name",
+    "runs-on",
+    "needs",
+    "if",
+    "steps",
+    "timeout-minutes",
+    "services",
+    "permissions",
+    "env",
+    "outputs",
+    "defaults",
+}
 STEP_KEYS = {"name", "uses", "with", "run", "env", "if", "working-directory", "id"}
 DEFAULT_TIMEOUT_MINUTES = 360
 
@@ -496,6 +508,17 @@ class Job:
             return 124
 
     # ------------------------------------------------------------------ steps
+    def default_working_directory(self) -> str:
+        """``defaults.run.working-directory`` (job overrides workflow); applies to ``run:`` steps only."""
+        directory = "."
+        for defaults in (self.run.workflow.get("defaults"), self.spec.get("defaults")):
+            run_defaults = (defaults or {}).get("run") or {}
+            extra = set(defaults or {}) - {"run"} | set(run_defaults) - {"working-directory"}
+            if extra:
+                raise Unsupported(f"defaults not modelled: {sorted(extra)}")
+            directory = run_defaults.get("working-directory", directory)
+        return directory
+
     def step(self, index: int, step: dict[str, Any]) -> None:
         name = step.get("name") or step.get("uses") or (step.get("run") or "").splitlines()[0][:60]
         extra = set(step) - STEP_KEYS
@@ -512,7 +535,8 @@ class Job:
         output_file.write_text("")
         env_file.write_text("")
         step_env = {k: _to_text(render(v, ctx, self.status)) for k, v in (step.get("env") or {}).items()}
-        workdir = self.ws / render(step.get("working-directory", "."), ctx, self.status)
+        default_dir = self.default_working_directory() if "run" in step else "."
+        workdir = self.ws / render(step.get("working-directory", default_dir), ctx, self.status)
         try:
             if "run" in step:
                 script = self.tmp / f"step-{index}.sh"

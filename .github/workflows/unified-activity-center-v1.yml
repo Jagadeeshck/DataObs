@@ -40,6 +40,7 @@ jobs:
         working-directory: ui/dataobs-console
         run: |
           pnpm test -- src/activity/activity.test.ts
+          pnpm build
           pnpm performance:check
           rc=0
           rg 'includeInput=true|includeOutput=true|acknowledge|approve|/mutations' src/activity src/features/activity || rc=$?

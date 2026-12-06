@@ -45,6 +45,7 @@ jobs:
         working-directory: ui/dataobs-console
         run: |
           pnpm test -- src/investigation/investigation.test.ts
+          pnpm build
           pnpm performance:check
           rc=0
           rg 'localStorage|sessionStorage|elasticsearch' src/investigation src/features/investigation || rc=$?

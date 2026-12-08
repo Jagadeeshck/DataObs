@@ -42,7 +42,23 @@ ROOT = Path(__file__).resolve().parents[2]
 IMAGE = os.environ.get("DATAOBS_LOCAL_CI_IMAGE", "dataobs/local-ci-runner:dev")
 RUNNER_DOCKERFILE = ROOT / "scripts/ci/local-runner"
 REPOSITORY = "Jagadeeshck/DataObs"
-JOB_KEYS = {"name", "runs-on", "needs", "if", "steps", "timeout-minutes", "services", "permissions", "env"}
+# Written heavily by the job and read back by upload-artifact: kept on per-job container
+# volumes (the macOS bind mount makes Playwright trace/screenshot writes stall context
+# teardown past the 30 s test timeout) and copied to the host before uploads/teardown.
+CONTAINER_LOCAL_OUTPUT_DIRS = ("ui/dataobs-console/test-results",)
+JOB_KEYS = {
+    "name",
+    "runs-on",
+    "needs",
+    "if",
+    "steps",
+    "timeout-minutes",
+    "services",
+    "permissions",
+    "env",
+    "outputs",
+    "defaults",
+}
 STEP_KEYS = {"name", "uses", "with", "run", "env", "if", "working-directory", "id"}
 DEFAULT_TIMEOUT_MINUTES = 360
 
@@ -54,6 +70,15 @@ def sh(args: list[str], **kwargs: Any) -> subprocess.CompletedProcess[str]:
 
 def git(*args: str) -> str:
     return sh(["git", *args], cwd=ROOT, check=True, capture_output=True).stdout.strip()
+
+
+def node_version_matches(actual: str, wanted: str) -> bool:
+    """``v22.23.5`` satisfies ``22`` and ``22.23.5``; a bare major never matches another major."""
+    actual = actual.removeprefix("v")
+    wanted = wanted.removeprefix("v")
+    if not wanted:
+        return False
+    return actual == wanted or ("." not in wanted and actual.split(".")[0] == wanted)
 
 
 class Unsupported(Exception):
@@ -293,7 +318,10 @@ class Run:
             "inputs": inputs,
             "steps": steps,
             "needs": {
-                n: {"result": self.results.get(n, {}).get("result", "skipped"), "outputs": {}}
+                n: {
+                    "result": self.results.get(n, {}).get("result", "skipped"),
+                    "outputs": self.results.get(n, {}).get("outputs", {}),
+                }
                 for n in self.needs(job_id)
             },
             "env": {},
@@ -349,6 +377,7 @@ class Job:
         self.extra_env: dict[str, str] = {}
         self.steps_ctx: dict[str, Any] = {}
         self.status = {"failed": False}
+        self.outputs: dict[str, str] = {}
         self.deadline = time.monotonic() + 60 * int(self.spec.get("timeout-minutes", DEFAULT_TIMEOUT_MINUTES))
 
     def emit(self, text: str) -> None:
@@ -377,6 +406,10 @@ class Job:
             self.start_container()
             for index, step in enumerate(self.spec.get("steps", [])):
                 self.step(index, step)
+            ctx = self.run.context(self.id, self.steps_ctx)
+            self.outputs = {
+                k: _to_text(render(v, ctx, self.status)) for k, v in (self.spec.get("outputs") or {}).items()
+            }
             return "failure" if self.status["failed"] else "success"
         finally:
             self.teardown()
@@ -416,18 +449,36 @@ class Job:
             "docker", "run", "-d", "--name", self.container, "--network", "host",
             "-v", "/var/run/docker.sock:/var/run/docker.sock",
             "-v", f"{ROOT}:{ROOT}",
+            *self.git_common_mount(),
             "-v", "dataobs-localci-pip:/root/.cache/pip",
             "-v", "dataobs-localci-pnpm:/root/.local/share/pnpm",
             "-v", "dataobs-localci-trivy:/root/.cache/trivy",
             # Fresh per-job volume for Console dependencies: thousands of small files over the
             # macOS bind mount make pnpm install crawl or hang.
             "-v", f"{self.container}-node-modules:{self.ws}/ui/dataobs-console/node_modules",
+            *[arg for i, d in enumerate(CONTAINER_LOCAL_OUTPUT_DIRS)
+              for arg in ("-v", f"{self.container}-out{i}:{self.ws}/{d}")],
             "-w", str(self.ws), IMAGE, "sleep", "infinity",
         ]  # fmt: skip
         sh(cmd, check=True, capture_output=True)
         self.base_path = sh(
             ["docker", "exec", self.container, "printenv", "PATH"], capture_output=True, check=True
         ).stdout.strip()
+
+    def declared_env(self) -> dict[str, str]:
+        """Workflow then job ``env:``, with ``${{ }}`` expressions rendered as GitHub does."""
+        ctx = self.run.context(self.id, self.steps_ctx)
+        declared: dict[str, str] = {}
+        for env in (self.run.workflow.get("env"), self.spec.get("env")):
+            for key, value in (env or {}).items():
+                declared[key] = _to_text(render(value, {**ctx, "env": dict(declared)}, self.status))
+        return declared
+
+    @staticmethod
+    def git_common_mount() -> list[str]:
+        """Job worktrees point at git's common dir; mount it too when ROOT is itself a worktree."""
+        common = Path(git("rev-parse", "--path-format=absolute", "--git-common-dir"))
+        return [] if common.is_relative_to(ROOT) else ["-v", f"{common}:{common}"]
 
     def env(self, step_env: dict[str, str], output_file: Path, env_file: Path) -> dict[str, str]:
         return {
@@ -451,8 +502,7 @@ class Job:
             # where writing every tarball crawls; use the runner's named volume instead.
             "npm_config_store_dir": "/root/.local/share/pnpm/store",
             "PATH": ":".join(self.path_prefix + [self.base_path]),
-            **{k: str(v) for k, v in (self.run.workflow.get("env") or {}).items()},
-            **{k: str(v) for k, v in (self.spec.get("env") or {}).items()},
+            **self.declared_env(),
             **self.extra_env,
             **step_env,
         }
@@ -479,6 +529,17 @@ class Job:
             return 124
 
     # ------------------------------------------------------------------ steps
+    def default_working_directory(self) -> str:
+        """``defaults.run.working-directory`` (job overrides workflow); applies to ``run:`` steps only."""
+        directory = "."
+        for defaults in (self.run.workflow.get("defaults"), self.spec.get("defaults")):
+            run_defaults = (defaults or {}).get("run") or {}
+            extra = set(defaults or {}) - {"run"} | set(run_defaults) - {"working-directory"}
+            if extra:
+                raise Unsupported(f"defaults not modelled: {sorted(extra)}")
+            directory = run_defaults.get("working-directory", directory)
+        return directory
+
     def step(self, index: int, step: dict[str, Any]) -> None:
         name = step.get("name") or step.get("uses") or (step.get("run") or "").splitlines()[0][:60]
         extra = set(step) - STEP_KEYS
@@ -495,7 +556,8 @@ class Job:
         output_file.write_text("")
         env_file.write_text("")
         step_env = {k: _to_text(render(v, ctx, self.status)) for k, v in (step.get("env") or {}).items()}
-        workdir = self.ws / render(step.get("working-directory", "."), ctx, self.status)
+        default_dir = self.default_working_directory() if "run" in step else "."
+        workdir = self.ws / render(step.get("working-directory", default_dir), ctx, self.status)
         try:
             if "run" in step:
                 script = self.tmp / f"step-{index}.sh"
@@ -541,7 +603,7 @@ class Job:
             self.path_prefix.insert(0, str(venv / "bin"))
             return code
         if uses == "actions/setup-node":
-            return self.require_version(["node", "--version"], "v" + with_.get("node-version", ""), env)
+            return self.setup_node(str(with_.get("node-version", "")), env)
         if uses == "pnpm/action-setup":
             return self.require_version(["pnpm", "--version"], with_.get("version", ""), env)
         if uses == "aquasecurity/trivy-action":
@@ -561,12 +623,34 @@ class Job:
             return self.download(with_, workdir)
         raise Unsupported(f"action {uses} is not modelled")
 
+    def setup_node(self, wanted: str, env: dict[str, str]) -> int:
+        """Default Node is the image's exact 24.x; ``22`` selects the toolcache Node 22.
+
+        A bare major (``22``/``24``) matches any release of that major, as hosted setup-node
+        resolves it to the latest; a full version must match exactly.
+        """
+        if wanted.split(".")[0] == "22":
+            self.path_prefix.insert(0, "/opt/hostedtoolcache/node/22/bin")
+        path = ":".join(self.path_prefix + [self.base_path])
+        actual = sh(["docker", "exec", "-e", f"PATH={path}", self.container, "node", "--version"],
+                    capture_output=True).stdout.strip()  # fmt: skip
+        self.emit(f"  node {actual} (workflow wants v{wanted})")
+        return 0 if node_version_matches(actual, wanted) else 1
+
     def require_version(self, cmd: list[str], expected: str, env: dict[str, str]) -> int:
         actual = sh(["docker", "exec", self.container, *cmd], capture_output=True).stdout.strip()
         self.emit(f"  {cmd[0]} {actual} (workflow wants {expected})")
         return 0 if actual == expected else 1
 
+    def sync_container_local_outputs(self) -> None:
+        """Copy container-volume output dirs to the host worktree so uploads and --keep see them."""
+        for d in CONTAINER_LOCAL_OUTPUT_DIRS:
+            host = self.ws / d
+            host.mkdir(parents=True, exist_ok=True)
+            sh(["docker", "cp", f"{self.container}:{self.ws / d}/.", str(host)], capture_output=True)
+
     def upload(self, with_: dict[str, str]) -> int:
+        self.sync_container_local_outputs()
         name = with_.get("name", "artifact")
         files: list[Path] = []
         for pattern in [p.strip() for p in with_.get("path", "").splitlines() if p.strip()]:
@@ -632,8 +716,11 @@ class Job:
                     sh(["docker", kind, "rm", "-f", *names] if kind == "volume" else ["docker", kind, "rm", *names],
                        capture_output=True)  # fmt: skip
             self.emit(f"teardown: removed compose project {project}")
+        self.sync_container_local_outputs()
         sh(["docker", "rm", "-f", self.container, *self.services], capture_output=True)
         sh(["docker", "volume", "rm", "-f", f"{self.container}-node-modules"], capture_output=True)
+        for i in range(len(CONTAINER_LOCAL_OUTPUT_DIRS)):
+            sh(["docker", "volume", "rm", "-f", f"{self.container}-out{i}"], capture_output=True)
         if not self.run.args.keep:
             sh(["git", "worktree", "remove", "--force", str(self.ws)], cwd=ROOT, capture_output=True)
         self.log.close()
@@ -713,8 +800,10 @@ def main() -> int:
     for job_id in order:
         started = time.monotonic()
         print(f"  ... {job_id}", end="", flush=True)
+        job = None
         try:
-            result = Job(run, job_id).execute()
+            job = Job(run, job_id)
+            result = job.execute()
         except Unsupported as error:
             result = "failure"
             print(f"\n      unsupported: {error}", end="")
@@ -722,6 +811,8 @@ def main() -> int:
             result = "failure"
             print(f"\n      error: {type(error).__name__}: {error}", end="")
         run.results[job_id] = {"result": result, "seconds": round(time.monotonic() - started)}
+        if job is not None and job.outputs:
+            run.results[job_id]["outputs"] = job.outputs
         print(f"\r  {result:8s} {job_id} ({run.results[job_id]['seconds']}s)")
     summary = {
         "evidence_kind": "local",

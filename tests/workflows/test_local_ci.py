@@ -74,3 +74,61 @@ def test_every_ci_yml_job_step_and_expression_is_modelled():
                 assert step["uses"].split("@")[0] in handled, (job_id, step["uses"])
         for expr in re.findall(r"\$\{\{(.*?)\}\}", yaml.safe_dump(job), flags=re.S):
             local_ci.Expr(expr, CTX, OK).evaluate()  # raises Unsupported if not modelled
+
+
+@pytest.mark.parametrize(
+    "actual, wanted, ok",
+    [
+        ("v24.15.0", "24.15.0", True),
+        ("v24.15.0", "24", True),
+        ("v22.23.5", "22", True),
+        ("v22.23.5", "22.23.5", True),
+        ("v24.15.0", "22", False),
+        ("v22.23.5", "24.15.0", False),
+        ("v22.23.5", "2", False),
+        ("v22.23.5", "", False),
+    ],
+)
+def test_node_version_matches(actual, wanted, ok):
+    assert local_ci.node_version_matches(actual, wanted) is ok
+
+
+def test_job_outputs_are_modelled_and_rendered_from_step_outputs():
+    assert "outputs" in local_ci.JOB_KEYS
+    ctx = {**CTX, "steps": {"identity": {"outputs": {"sha": "abc123"}}}}
+    assert local_ci.render("${{ steps.identity.outputs.sha }}", ctx, OK) == "abc123"
+
+
+def _job_with(defaults_job, defaults_workflow=None):
+    job = local_ci.Job.__new__(local_ci.Job)
+    job.spec = {"defaults": defaults_job} if defaults_job is not None else {}
+    job.run = type("R", (), {"workflow": {"defaults": defaults_workflow} if defaults_workflow else {}})()
+    return job
+
+
+def test_defaults_run_working_directory_job_overrides_workflow():
+    assert _job_with(None).default_working_directory() == "."
+    assert _job_with(None, {"run": {"working-directory": "a"}}).default_working_directory() == "a"
+    assert (
+        _job_with({"run": {"working-directory": "ui"}}, {"run": {"working-directory": "a"}}).default_working_directory()
+        == "ui"
+    )
+
+
+def test_unmodelled_defaults_fail_closed():
+    with pytest.raises(local_ci.Unsupported):
+        _job_with({"run": {"shell": "sh"}}).default_working_directory()
+
+
+def test_job_env_expressions_are_rendered():
+    job = local_ci.Job.__new__(local_ci.Job)
+    job.id, job.steps_ctx, job.status = "validate", {}, {"failed": False}
+    job.spec = {
+        "env": {
+            "CERT_SHA": "${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.sha }}",
+            "COPY": "${{ env.WF }}",
+        }
+    }
+    pr_ctx = {**CTX, "github": {**CTX["github"], "event": {"pull_request": {"head": {"sha": "head1"}}}}}
+    job.run = type("R", (), {"workflow": {"env": {"WF": "w"}}, "context": lambda self, *_: pr_ctx})()
+    assert job.declared_env() == {"WF": "w", "CERT_SHA": "head1", "COPY": "w"}

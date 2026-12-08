@@ -449,6 +449,7 @@ class Job:
             "docker", "run", "-d", "--name", self.container, "--network", "host",
             "-v", "/var/run/docker.sock:/var/run/docker.sock",
             "-v", f"{ROOT}:{ROOT}",
+            *self.git_common_mount(),
             "-v", "dataobs-localci-pip:/root/.cache/pip",
             "-v", "dataobs-localci-pnpm:/root/.local/share/pnpm",
             "-v", "dataobs-localci-trivy:/root/.cache/trivy",
@@ -472,6 +473,12 @@ class Job:
             for key, value in (env or {}).items():
                 declared[key] = _to_text(render(value, {**ctx, "env": dict(declared)}, self.status))
         return declared
+
+    @staticmethod
+    def git_common_mount() -> list[str]:
+        """Job worktrees point at git's common dir; mount it too when ROOT is itself a worktree."""
+        common = Path(git("rev-parse", "--path-format=absolute", "--git-common-dir"))
+        return [] if common.is_relative_to(ROOT) else ["-v", f"{common}:{common}"]
 
     def env(self, step_env: dict[str, str], output_file: Path, env_file: Path) -> dict[str, str]:
         return {

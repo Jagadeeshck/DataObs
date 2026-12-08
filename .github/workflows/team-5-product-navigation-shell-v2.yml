@@ -52,6 +52,10 @@ jobs:
         run: pnpm playwright
       - name: Install ripgrep
         run: sudo apt-get update -qq && sudo apt-get install -y -qq ripgrep
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - name: Install Python guard dependencies
+        run: python -m pip install -r requirements.txt pytest pyyaml
       - name: Repository policy migration and privacy gates
         run: |
           python scripts/check_merge_conflict_markers.py

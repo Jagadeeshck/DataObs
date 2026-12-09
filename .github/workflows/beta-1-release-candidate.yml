@@ -131,7 +131,10 @@ jobs:
       - name: Helm security assertions
         run: |
           helm lint helm/dataobs --kube-version 1.30.0
-          helm template dataobs helm/dataobs -f helm/dataobs/values-production.yaml > "$EVIDENCE_DIR/helm-rendered-production.yaml"
+          # Same render contract as beta-deployment-packaging.yml: certified Kubernetes target and
+          # structural (non-placeholder) digests; real digests are bound at publication.
+          python scripts/deployment/write_structural_digest_values.py --output /tmp/structural-digests.yaml
+          helm template dataobs helm/dataobs --kube-version 1.30.0 -f helm/dataobs/values-production.yaml -f /tmp/structural-digests.yaml > "$EVIDENCE_DIR/helm-rendered-production.yaml"
           bash scripts/deployment/chart_assertions.sh
           python -c "import json; json.dump({'status':'pass','render':'helm-rendered-production.yaml','redaction_status':'pass'},open('$EVIDENCE_DIR/helm-render-report.json','w'),indent=2)"
       - name: Bounded restart, smoke, upgrade and rollback harnesses

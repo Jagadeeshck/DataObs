@@ -22,6 +22,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with: { ref: "${{ env.CERT_SHA }}", fetch-depth: 0 }
+      - name: Select run-scoped evidence directory
+        # Only outputs written here are uploaded; committed historical evidence/ is never shipped.
+        run: echo "CONSOLE_EVIDENCE_DIR=$GITHUB_WORKSPACE/console-evidence-run" >> "$GITHUB_ENV"
       - uses: actions/setup-python@v5
         with: { python-version: "3.12" }
       - uses: pnpm/action-setup@v4
@@ -38,48 +41,78 @@ jobs:
         run: pnpm install --frozen-lockfile && pnpm api:generate && git diff --exit-code src/api/generated/schema.ts
       - name: Static and route-manifest validation
         working-directory: ui/dataobs-console
-        run: mkdir -p ../../evidence && pnpm typecheck && pnpm lint && pnpm format:check && pnpm exec vitest run --reporter=junit --outputFile=../../evidence/console-junit.xml
+        run: |
+          mkdir -p "$CONSOLE_EVIDENCE_DIR"
+          R="$GITHUB_WORKSPACE/scripts/certification/record_step_result.sh"
+          "$R" typecheck pnpm typecheck
+          "$R" lint pnpm lint
+          "$R" format pnpm format:check
+          pnpm exec vitest run --reporter=junit --outputFile="$CONSOLE_EVIDENCE_DIR/console-junit.xml"
       - name: Production build and bundle report
         working-directory: ui/dataobs-console
-        run: pnpm build && pnpm bundle:check | tee ../../evidence/bundle-report.txt && find dist -type f -printf '%s %p\n' | sort -nr > ../../evidence/production-assets.txt
+        run: |
+          set -o pipefail
+          R="$GITHUB_WORKSPACE/scripts/certification/record_step_result.sh"
+          "$R" build pnpm build
+          "$R" bundle pnpm bundle:check | tee "$CONSOLE_EVIDENCE_DIR/bundle-report.txt"
+          find dist -type f -printf '%s %p\n' | sort -nr > "$CONSOLE_EVIDENCE_DIR/production-assets.txt"
       - name: Official browser installation
         working-directory: ui/dataobs-console
-        run: pnpm exec playwright install --with-deps chromium firefox webkit && pnpm exec playwright --version | tee ../../evidence/browser-version.txt
+        run: pnpm exec playwright install --with-deps chromium firefox webkit && pnpm exec playwright --version | tee "$CONSOLE_EVIDENCE_DIR/browser-version.txt"
       - name: Playwright, axe, and cross-capability smoke
         working-directory: ui/dataobs-console
-        run: pnpm playwright --reporter=html,junit && cp -R playwright-report ../../evidence/playwright-report
+        run: |
+          PLAYWRIGHT_JUNIT_OUTPUT_FILE="$CONSOLE_EVIDENCE_DIR/playwright.xml" pnpm playwright --reporter=html,junit
+          cp -R playwright-report "$CONSOLE_EVIDENCE_DIR/playwright-report"
         env:
-          PLAYWRIGHT_JUNIT_OUTPUT_FILE: ../../evidence/playwright.xml
           DATAOBS_PLAYWRIGHT_MATRIX: "all"
       - name: Install Python guard dependencies
         run: python -m pip install -r requirements.txt pytest pyyaml
       - name: Repository policy gates
         run: |
-          python scripts/check_team_boundaries.py | tee evidence/team-boundaries.txt
-          python scripts/check_generated_artifacts.py | tee evidence/generated-artifacts.txt
-          python scripts/check_docs_links.py | tee evidence/documentation-links.txt
-          python scripts/validate_capability_ledger.py | tee evidence/capability-ledger.txt
-          python scripts/check_migration_immutability.py --base-ref "$(python scripts/resolve_ci_base.py)" | tee evidence/migration-immutability.txt
+          set -o pipefail
+          R=scripts/certification/record_step_result.sh
+          "$R" policy-team-boundaries python scripts/check_team_boundaries.py | tee "$CONSOLE_EVIDENCE_DIR/team-boundaries.txt"
+          "$R" policy-generated-artifacts python scripts/check_generated_artifacts.py | tee "$CONSOLE_EVIDENCE_DIR/generated-artifacts.txt"
+          "$R" policy-docs-links python scripts/check_docs_links.py | tee "$CONSOLE_EVIDENCE_DIR/documentation-links.txt"
+          "$R" policy-capability-ledger python scripts/validate_capability_ledger.py | tee "$CONSOLE_EVIDENCE_DIR/capability-ledger.txt"
+          "$R" policy-migration-immutability python scripts/check_migration_immutability.py --base-ref "$(python scripts/resolve_ci_base.py)" | tee "$CONSOLE_EVIDENCE_DIR/migration-immutability.txt"
       - name: Exact-commit evidence envelope
+        if: always()
         env:
-          REPOSITORY: ${{ github.repository }}
           RUN_ID: ${{ github.run_id }}
+          RUN_ATTEMPT: ${{ github.run_attempt }}
           EVENT: ${{ github.event_name }}
-          JOB_ID: exact-commit-evidence
         run: |
-          node --version > evidence/node-version.txt
-          pnpm --version > evidence/pnpm-version.txt
-          python - <<'PY'
-          import datetime, json, os, pathlib
-          routes=pathlib.Path('ui/dataobs-console/src/app/routes.ts').read_text().count('route({')
-          evidence={"schema_version":"1.0","repository":os.environ["REPOSITORY"],"commit_sha":os.environ["CERT_SHA"],"workflow":"Console Product Experience v1","workflow_run_id":os.environ["RUN_ID"],"job_id":os.environ["JOB_ID"],"event":os.environ["EVENT"],"route_count":routes,"route_manifest_validation":"passed","test_summaries":{"typecheck":"passed","lint":"passed","format":"passed","unit":"passed","playwright":"passed","axe":"passed","bundle_budget":"passed"},"reports":{"playwright":"playwright-report/","axe":"Playwright @axe results","bundle":"bundle-report.txt","screenshots":"playwright-report/","console_errors":"Playwright assertions"},"policy":{"team_boundary":"passed","migration_immutability":"passed","generated_artifact":"passed","documentation":"passed"},"known_warnings":[],"skipped_gates":[],"timestamp":datetime.datetime.now(datetime.UTC).isoformat()}
-          pathlib.Path('evidence/console-evidence.json').write_text(json.dumps(evidence,indent=2)+'\n')
-          PY
-      - uses: actions/upload-artifact@v4
+          mkdir -p "$CONSOLE_EVIDENCE_DIR"
+          node --version > "$CONSOLE_EVIDENCE_DIR/node-version.txt"
+          pnpm --version > "$CONSOLE_EVIDENCE_DIR/pnpm-version.txt"
+          python scripts/certification/console_envelope_results.py --run-dir "$CONSOLE_EVIDENCE_DIR" > "$CONSOLE_EVIDENCE_DIR/category-results.txt"
+          args=()
+          status=pass
+          while IFS= read -r line; do
+            args+=(--test-result "$line")
+            if [ "${line#*=}" != pass ]; then status=fail; fi
+          done < "$CONSOLE_EVIDENCE_DIR/category-results.txt"
+          files=()
+          for f in console-junit.xml playwright.xml bundle-report.txt production-assets.txt browser-version.txt node-version.txt pnpm-version.txt category-results.txt; do
+            # Inventory paths are relative to the artifact root, as the release verifier requires.
+            if [ -f "$CONSOLE_EVIDENCE_DIR/$f" ]; then files+=(--supporting-file "$f"); fi
+          done
+          cd "$CONSOLE_EVIDENCE_DIR"
+          python "$GITHUB_WORKSPACE/scripts/certification/write_evidence_envelope.py" --output evidence.json \
+            --repository "$GITHUB_REPOSITORY" --producer-sha "$CERT_SHA" --workflow-file console-product-experience.yml \
+            --workflow-run-id "$RUN_ID" --workflow-run-attempt "$RUN_ATTEMPT" --event "$EVENT" \
+            --status "$status" "${args[@]}" "${files[@]}" \
+            --tool-version "node=$(node --version)" --tool-version "pnpm=$(pnpm --version)" \
+            --tool-version "playwright=$(cat "$CONSOLE_EVIDENCE_DIR/browser-version.txt" 2>/dev/null || echo unavailable)"
+          [ "$status" = pass ] || { echo "Console evidence status is $status"; exit 1; }
+      - if: always()
+        uses: actions/upload-artifact@v4
         with:
           {
             name: console-beta-integration-v1-evidence,
-            path: evidence/,
+            path: console-evidence-run/,
             retention-days: 30,
             if-no-files-found: error,
           }
@@ -91,20 +124,31 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with: { ref: "${{ env.EXPECTED_HOSTED_SHA }}" , fetch-depth: 0}
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: python -m pip install pyyaml
       - uses: actions/download-artifact@v4
         with: { name: console-beta-integration-v1-evidence, path: retained }
       - name: Verify independently selected exact commit and evidence contract
         run: |
           python - <<'PY'
-          import json, os, pathlib, xml.etree.ElementTree as ET
+          import io, os, pathlib, zipfile, xml.etree.ElementTree as ET
+          import yaml
           from scripts.certification.provenance import expected_certification_sha
+          from scripts.release.release_metadata import terminal_migration
+          from scripts.release.verify_beta_candidate import read_evidence_archive, validate_evidence
           root=pathlib.Path('retained')
-          body=json.loads((root/'console-evidence.json').read_text())
           expected=expected_certification_sha()
-          required={'schema_version','repository','commit_sha','workflow','workflow_run_id','job_id','event','test_summaries','route_count','timestamp','known_warnings','skipped_gates'}
-          if expected is None or body['commit_sha'] != expected: raise SystemExit('producer commit does not match independently selected SHA')
-          if required-body.keys(): raise SystemExit(f'missing evidence fields: {sorted(required-body.keys())}')
-          if any(value != 'passed' for value in body['test_summaries'].values()): raise SystemExit('a Console gate did not pass')
+          if expected is None: raise SystemExit('no independently selected SHA')
+          buffer=io.BytesIO()
+          with zipfile.ZipFile(buffer,'w') as archive:
+              for path in sorted(root.rglob('*')):
+                  if path.is_file(): archive.write(path, path.relative_to(root).as_posix())
+          body=read_evidence_archive(buffer.getvalue(), require_inventory=True)
+          manifest=yaml.safe_load(pathlib.Path('docs/release/beta-1-certification-manifest.yaml').read_text())
+          entry=next(e for e in manifest['capabilities'] if e['capability_id']=='team5.console-experience')
+          errors=validate_evidence(entry, body, expected, terminal_migration())
+          if errors: raise SystemExit(f'evidence envelope invalid: {errors}')
           for name in ('console-junit.xml','playwright.xml'):
               path=root/name
               if not path.is_file(): raise SystemExit(f'missing retained report: {name}')

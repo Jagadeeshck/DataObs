@@ -8,7 +8,7 @@ on:
         required: true
         type: string
       candidate_version:
-        description: SemVer Beta candidate version
+        description: SemVer candidate version (X.Y.Z-beta.N or X.Y.Z-rc.N)
         required: true
         type: string
       dry_run:
@@ -94,7 +94,7 @@ jobs:
           test "$(git rev-parse HEAD)" = "$TARGET_SHA"
           [[ '${{ inputs.release_base_sha }}' =~ ^[0-9a-f]{40}$ ]]
           git merge-base --is-ancestor '${{ inputs.release_base_sha }}' "$TARGET_SHA"
-          [[ '${{ inputs.candidate_version }}' =~ ^[0-9]+\.[0-9]+\.[0-9]+-beta\.[0-9]+$ ]]
+          [[ '${{ inputs.candidate_version }}' =~ ^[0-9]+\.[0-9]+\.[0-9]+-(beta|rc)\.[0-9]+$ ]]
           retention='${{ inputs.evidence_retention_days }}'
           test "$retention" -ge 7 && test "$retention" -le 90
       - uses: actions/setup-python@v5
@@ -292,6 +292,7 @@ jobs:
         env:
           TARGET_SHA: ${{ inputs.target_sha }}
           CANDIDATE_VERSION: ${{ inputs.candidate_version }}
+          DRY_RUN: ${{ inputs.dry_run }}
         run: |
           # The security compliance producer must supply this file; reporting
           # INCOMPLETE may succeed elsewhere, but authorization enforces PASS.
@@ -303,7 +304,7 @@ jobs:
           platform=json.load(open('evidence/supported-platform.json'))
           assert gate['state']=='PASS' and gate['release_authorized'] is True
           assert platform.get('status')=='pass' and platform.get('platform')
-          auth={'schema_version':'1.0','repository':os.environ['GITHUB_REPOSITORY'],'producer_sha':os.environ['TARGET_SHA'],'candidate_version':os.environ['CANDIDATE_VERSION'],'terminal_migration':__import__('scripts.release.release_metadata',fromlist=['terminal_migration']).terminal_migration(),'security_gate':'PASS','beta_certification':'PASS','supported_platform':platform['platform'],'workflow_run_id':os.environ['GITHUB_RUN_ID'],'run_attempt':os.environ['GITHUB_RUN_ATTEMPT'],'release_authorized':True}
+          auth={'schema_version':'1.0','repository':os.environ['GITHUB_REPOSITORY'],'producer_sha':os.environ['TARGET_SHA'],'candidate_version':os.environ['CANDIDATE_VERSION'],'dry_run':os.environ['DRY_RUN']=='true','terminal_migration':__import__('scripts.release.release_metadata',fromlist=['terminal_migration']).terminal_migration(),'security_gate':'PASS','beta_certification':'PASS','supported_platform':platform['platform'],'workflow_run_id':os.environ['GITHUB_RUN_ID'],'run_attempt':os.environ['GITHUB_RUN_ATTEMPT'],'release_authorized':True}
           pathlib.Path('dataobs-release-authorization.json').write_text(json.dumps(auth,sort_keys=True,indent=2)+'\n')
           PY
       - uses: actions/upload-artifact@v4

@@ -10,12 +10,29 @@ from pathlib import Path
 
 from scripts.release.release_metadata import REPOSITORY, terminal_migration
 
-TAG = re.compile(r"^v\d+\.\d+\.\d+(?:(?:-beta\.\d+)|(?:-rc\.\d+))?$")
+TAG = re.compile(r"^v(\d+\.\d+\.\d+)(?:-((?:beta|rc)\.\d+))?$")
+CANDIDATE = re.compile(r"^(\d+\.\d+\.\d+)-(beta|rc)\.\d+$")
+AUTHORIZATION_FILE = "dataobs-release-authorization.json"
+
+
+def candidate_matches_tag(candidate: object, tag: str) -> bool:
+    """Tag-to-candidate binding: GA vX.Y.Z needs X.Y.Z-rc.N; pre-release tags need the identical candidate."""
+    match = TAG.fullmatch(tag)
+    if not match or not isinstance(candidate, str) or not CANDIDATE.fullmatch(candidate):
+        return False
+    core, prerelease = match.groups()
+    if prerelease:
+        return candidate == f"{core}-{prerelease}"
+    return candidate.startswith(f"{core}-rc.")
 
 
 def validate(document: dict, *, repository: str, sha: str, tag: str, run_id: str) -> None:
     if not TAG.fullmatch(tag):
         raise ValueError("tag must be a production, beta, or RC semantic version")
+    if document.get("dry_run") is not False:
+        raise ValueError("authorization dry_run must be false; dry runs never authorize publishing")
+    if not candidate_matches_tag(document.get("candidate_version"), tag):
+        raise ValueError("authorization candidate_version does not authorize this tag")
     required = {
         "repository": repository,
         "producer_sha": sha,
@@ -31,6 +48,37 @@ def validate(document: dict, *, repository: str, sha: str, tag: str, run_id: str
     platform = document.get("supported_platform")
     if not isinstance(platform, str) or not platform.strip():
         raise ValueError("a certified supported platform is required")
+
+
+def select(documents: dict[str, dict], *, repository: str, sha: str, tag: str) -> str:
+    """Return the id of the single run whose authorization is valid for the tag; fail closed otherwise."""
+    qualifying = []
+    for run_id, document in documents.items():
+        try:
+            validate(document, repository=repository, sha=sha, tag=tag, run_id=run_id)
+        except (ValueError, TypeError, AttributeError):
+            continue
+        qualifying.append(run_id)
+    if len(qualifying) != 1:
+        raise ValueError(f"expected exactly one qualifying non-dry-run authorization; found {len(qualifying)}")
+    return qualifying[0]
+
+
+def select_main() -> int:
+    parser = argparse.ArgumentParser(description="Select the unique authorizing run from downloaded artifacts")
+    parser.add_argument("directory", type=Path, help="directory containing <run-id>/" + AUTHORIZATION_FILE)
+    parser.add_argument("--repository", default=REPOSITORY)
+    parser.add_argument("--sha", required=True)
+    parser.add_argument("--tag", required=True)
+    args = parser.parse_args()
+    documents = {}
+    for path in sorted(args.directory.glob(f"*/{AUTHORIZATION_FILE}")):
+        try:
+            documents[path.parent.name] = json.loads(path.read_text())
+        except ValueError:
+            continue
+    print(select(documents, repository=args.repository, sha=args.sha, tag=args.tag))
+    return 0
 
 
 def main() -> int:
@@ -52,4 +100,9 @@ def main() -> int:
 
 
 if __name__ == "__main__":
+    import sys
+
+    if sys.argv[1:2] == ["select"]:
+        del sys.argv[1]
+        raise SystemExit(select_main())
     raise SystemExit(main())

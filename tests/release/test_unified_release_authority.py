@@ -3,7 +3,7 @@ from pathlib import Path
 import pytest
 
 from scripts.release.release_metadata import terminal_migration
-from scripts.release.verify_release_authorization import validate
+from scripts.release.verify_release_authorization import select, validate
 
 ROOT = Path(__file__).parents[2]
 SHA = "a" * 40
@@ -19,14 +19,101 @@ def authorization(**updates):
         "beta_certification": "PASS",
         "supported_platform": "kubernetes-1.34",
         "release_authorized": True,
+        "candidate_version": "0.2.0-rc.1",
+        "dry_run": False,
     }
     value.update(updates)
     return value
 
 
-@pytest.mark.parametrize("tag", ["v0.2.0", "v0.2.0-beta.1", "v0.2.0-rc.1"])
-def test_authorization_accepts_defined_tag_classes(tag):
-    validate(authorization(), repository="Jagadeeshck/DataObs", sha=SHA, tag=tag, run_id="42")
+@pytest.mark.parametrize(
+    ("tag", "candidate"),
+    [("v0.2.0", "0.2.0-rc.1"), ("v0.2.0", "0.2.0-rc.7"), ("v0.2.0-beta.1", "0.2.0-beta.1"), ("v0.2.0-rc.1", "0.2.0-rc.1")],
+)
+def test_authorization_accepts_defined_tag_classes(tag, candidate):
+    validate(authorization(candidate_version=candidate), repository="Jagadeeshck/DataObs", sha=SHA, tag=tag, run_id="42")
+
+
+@pytest.mark.parametrize(
+    ("tag", "candidate"),
+    [
+        ("v0.2.0", "0.2.0-beta.1"),  # beta never authorizes GA
+        ("v0.2.0-rc.1", "0.2.0-beta.1"),  # beta never authorizes rc
+        ("v0.2.0-beta.1", "0.2.0-rc.1"),
+        ("v0.2.0-rc.1", "0.2.0-rc.2"),
+        ("v0.2.0-beta.1", "0.2.0-beta.2"),
+        ("v1.0.0", "0.2.0-rc.1"),  # different X.Y.Z
+        ("v0.2.0", "0.2.0"),
+        ("v0.2.0", "0.2.0-rc.1+x"),
+        ("v0.2.0", ""),
+        ("v0.2.0", None),
+    ],
+)
+def test_candidate_must_bind_to_tag(tag, candidate):
+    with pytest.raises(ValueError, match="candidate_version"):
+        validate(authorization(candidate_version=candidate), repository="Jagadeeshck/DataObs", sha=SHA, tag=tag, run_id="42")
+
+
+def test_missing_candidate_version_rejected():
+    doc = authorization()
+    del doc["candidate_version"]
+    with pytest.raises(ValueError, match="candidate_version"):
+        validate(doc, repository="Jagadeeshck/DataObs", sha=SHA, tag="v0.2.0", run_id="42")
+
+
+@pytest.mark.parametrize("value", [True, "false", "true", 0, None])
+def test_dry_run_or_non_boolean_false_never_authorizes(value):
+    with pytest.raises(ValueError, match="dry_run"):
+        validate(authorization(dry_run=value), repository="Jagadeeshck/DataObs", sha=SHA, tag="v0.2.0", run_id="42")
+
+
+def test_missing_dry_run_field_rejected():
+    doc = authorization()
+    del doc["dry_run"]
+    with pytest.raises(ValueError, match="dry_run"):
+        validate(doc, repository="Jagadeeshck/DataObs", sha=SHA, tag="v0.2.0", run_id="42")
+
+
+def _docs(**runs):
+    return {rid: authorization(workflow_run_id=rid, **change) for rid, change in runs.items()}
+
+
+def _select(docs, tag="v0.2.0", sha=SHA):
+    return select(docs, repository="Jagadeeshck/DataObs", sha=sha, tag=tag)
+
+
+def test_ga_selects_the_unique_non_dry_rc_run():
+    docs = _docs(**{"1": {"dry_run": True}, "2": {}, "3": {"candidate_version": "0.2.0-beta.1"}})
+    assert _select(docs) == "2"
+
+
+def test_ga_with_two_rc_runs_is_ambiguous():
+    docs = _docs(**{"1": {}, "2": {"candidate_version": "0.2.0-rc.2"}})
+    with pytest.raises(ValueError, match="found 2"):
+        _select(docs)
+
+
+@pytest.mark.parametrize("tag", ["v0.2.0", "v0.2.0-rc.1"])
+def test_beta_or_dry_only_runs_never_authorize(tag):
+    docs = _docs(**{"1": {"candidate_version": "0.2.0-beta.1"}, "2": {"dry_run": True}})
+    with pytest.raises(ValueError, match="found 0"):
+        _select(docs, tag=tag)
+
+
+def test_select_rejects_sha_mismatch_and_empty_and_wrong_run_id():
+    with pytest.raises(ValueError, match="found 0"):
+        _select(_docs(**{"1": {}}), sha="b" * 40)
+    with pytest.raises(ValueError, match="found 0"):
+        _select({})
+    with pytest.raises(ValueError, match="found 0"):
+        _select({"9": authorization(workflow_run_id="1")})
+
+
+def test_select_ignores_malformed_documents():
+    docs = _docs(**{"1": {}})
+    docs["2"] = {"dry_run": False}
+    docs["3"] = "not-a-dict"
+    assert _select(docs) == "1"
 
 
 @pytest.mark.parametrize(
@@ -65,7 +152,7 @@ def test_invalid_and_ambiguous_authority_are_rejected_by_contract():
     with pytest.raises(ValueError):
         validate(authorization(), repository="Jagadeeshck/DataObs", sha=SHA, tag="latest", run_id="42")
     release = (ROOT / ".github/workflows/release.yml").read_text()
-    assert "runs.length !== 1" in release
+    assert "verify_release_authorization.py select" in release and "runs.length" not in release
 
 
 def test_beta_candidate_installs_pnpm_before_node_cache_and_matches_package_manager():
@@ -76,3 +163,10 @@ def test_beta_candidate_installs_pnpm_before_node_cache_and_matches_package_mana
     assert pm.startswith("pnpm@")
     assert f"version: {pm.removeprefix('pnpm@')}" in text
     assert text.index("pnpm/action-setup") < text.index("actions/setup-node")
+
+
+def test_candidate_workflow_accepts_rc_and_records_dry_run_and_version():
+    candidate = (ROOT / ".github/workflows/beta-1-release-candidate.yml").read_text()
+    assert "-(beta|rc)\\.[0-9]+$" in candidate
+    assert "'dry_run':os.environ['DRY_RUN']=='true'" in candidate
+    assert "'candidate_version':os.environ['CANDIDATE_VERSION']" in candidate

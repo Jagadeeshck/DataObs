@@ -17,6 +17,14 @@
 
 Build, lint, render, SBOM, provenance and critical-vulnerability enforcement precede authentication. Images and charts use immutable digests. The protected job publishes Helm OCI, keylessly signs and attests the digest, then verifies the signature and provenance identity. The existing image matrix follows the same scan-before-login boundary. Dry run never reaches registry login, signing, tags, releases or environments.
 
+## Image authorization for v1.0.0 (Option A, decided for the first release)
+`release.yml` (tag push `v*.*.*`) is the only image publisher. It is authorized by `beta-1-release-candidate.yml`, which accepts `X.Y.Z-beta.N` and `X.Y.Z-rc.N` candidates and uploads `dataobs-release-authorization` recording `candidate_version` and `dry_run`.
+- `release.yml` downloads the authorization of every successful run of that workflow at the tag SHA and requires exactly one qualifying authorization (`verify_release_authorization.py select`). Zero or more than one is a failure.
+- A qualifying authorization has `dry_run` exactly `false` (a missing or non-boolean field is rejected), the tag SHA, repository, run id, current terminal migration, security PASS, certification PASS and a supported platform.
+- Tag binding: `vX.Y.Z` requires a candidate `X.Y.Z-rc.N`; `vX.Y.Z-rc.N` and `vX.Y.Z-beta.N` require exactly that candidate. A beta candidate never authorizes a GA or rc tag, and a dry run never authorizes anything.
+- Sequence for v1.0.0: run `beta-1-release-candidate.yml` with `candidate_version=1.0.0-rc.N`, `dry_run=false` (human approval through the `beta-release` environment), then push `v1.0.0`. Image build, SBOM and critical-vulnerability scan still precede registry login in `release.yml`.
+- `team-0-release-candidate.yml` remains the chart certifier/publisher with the protected `production-release` environment.
+- Known limitation kept for v1.0.0: the non-dry-run candidate publish job and `release.yml` both push images. Follow-up after 1.0 (Option B): make `team-0-release-candidate.yml` the single authority that emits the authorization and remove image publication from the candidate workflow.
 ## Current truth
 
 Implementation and local static tests are distinct from hosted certification. No hosted exact-SHA producer bundle, secured Elasticsearch/OIDC run, destructive recovery run, registry digest, signature or measured operation evidence is retained for this change. The decision is therefore **NO_GO**. Embedded Elasticsearch, an embedded identity provider, Collection Manager, demos and POCs remain excluded.

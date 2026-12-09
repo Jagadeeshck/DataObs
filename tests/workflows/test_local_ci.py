@@ -160,12 +160,13 @@ CTX_FULL = {**CTX, "inputs": {"run-playwright": True, "off": False, "d": "x"}}
 def test_hosted_only_classification_is_explicit_and_blocks_nothing_else():
     report = coverage.classify()
     assert report["blocked"] == {}
-    assert set(report["hosted_only"]) == {
-        "release.yml",
-        "team-0-release-candidate.yml",
-        "beta-1-release-candidate.yml",
-    }
+    assert set(report["hosted_only"]) == {"release.yml"}
     assert all(report["hosted_only"].values())
+    # Release-candidate workflows: certification jobs run locally, publishing jobs never do.
+    partial = report["partially_hosted_only"]
+    assert set(partial["beta-1-release-candidate.yml"]) == {"build-scan", "assemble-candidate", "publish"}
+    assert set(partial["team-0-release-candidate.yml"]) == {"publish-sign-verify"}
+    assert report["runnable_with_missing_secrets"] == ["beta-1-release-candidate.yml"]
 
 
 def test_main_refuses_hosted_only_workflow_without_docker(monkeypatch, capsys):
@@ -341,3 +342,17 @@ def test_run_all_helpers(tmp_path):
     values, missing = local_ci_all.dispatch_inputs(wf, "sha1", {"need": "v", "scope": "one"})
     assert values["scope"] == "one" and missing == []
     assert json.dumps(local_ci_all.NOTE)
+
+
+def test_secrets_fail_closed_unless_explicitly_blanked():
+    ctx = {"github": {}, "inputs": {}, "steps": {}, "needs": {}, "env": {}, "runner": {}, "job": {}, "matrix": {}}
+    with pytest.raises(local_ci.Unsupported):
+        local_ci.Expr("secrets.DATAOBS_SMOKE_VALUES", ctx, {"failed": False}).evaluate()
+    assert local_ci.Expr("secrets.DATAOBS_SMOKE_VALUES", {**ctx, "secrets": {}}, {"failed": False}).evaluate() is None
+
+
+def test_release_candidate_publish_jobs_are_hosted_only_but_certify_is_not():
+    assert "publish" in local_ci.HOSTED_ONLY_JOBS["beta-1-release-candidate.yml"]
+    assert "certify" not in local_ci.HOSTED_ONLY_JOBS["beta-1-release-candidate.yml"]
+    assert "publish-sign-verify" in local_ci.HOSTED_ONLY_JOBS["team-0-release-candidate.yml"]
+    assert "release.yml" in local_ci.HOSTED_ONLY_WORKFLOWS

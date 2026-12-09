@@ -55,9 +55,14 @@ def _call_blockers(job_id: str, job: dict, seen: tuple[str, ...]) -> list[str]:
     return found
 
 
-def workflow_blockers(wf: dict, seen: tuple[str, ...] = ()) -> list[str]:
+def workflow_blockers(
+    wf: dict, seen: tuple[str, ...] = (), skip_jobs: frozenset = frozenset(), secrets_ok: bool = False
+) -> list[str]:
     found = []
+    ctx = {**CTX, "secrets": {}} if secrets_ok else CTX
     for job_id, job in (wf.get("jobs") or {}).items():
+        if job_id in skip_jobs:
+            continue
         if "uses" in job:
             found += _call_blockers(job_id, job, seen)
             continue
@@ -89,7 +94,7 @@ def workflow_blockers(wf: dict, seen: tuple[str, ...] = ()) -> list[str]:
                 found.append(f"{job_id}: shell {step['shell']}")
         for expr in (e for value in local_ci._strings(job) for e in re.findall(r"\$\{\{(.*?)\}\}", value, flags=re.S)):
             try:
-                local_ci.Expr(expr, CTX, {"failed": False}).evaluate()
+                local_ci.Expr(expr, ctx, {"failed": False}).evaluate()
             except local_ci.Unsupported as error:
                 found.append(f"{job_id}: expression {str(error)[:80]}")
     return sorted(set(found))
@@ -100,15 +105,29 @@ def blockers(path: Path) -> list[str]:
 
 
 def classify() -> dict:
-    runnable, hosted_only, blocked = [], {}, {}
+    runnable, hosted_only, blocked, partial, needs_secret_flag = [], {}, {}, {}, []
     for path in sorted(WORKFLOWS.glob("*.yml")):
         if path.name in local_ci.HOSTED_ONLY_WORKFLOWS:
             hosted_only[path.name] = local_ci.HOSTED_ONLY_WORKFLOWS[path.name]
-        elif items := blockers(path):
+            continue
+        wf = yaml.safe_load(path.read_text())
+        skip = frozenset(local_ci.HOSTED_ONLY_JOBS.get(path.name, {}))
+        if skip:
+            partial[path.name] = local_ci.HOSTED_ONLY_JOBS[path.name]
+        items = workflow_blockers(wf, (path.name,), skip)
+        if items and not workflow_blockers(wf, (path.name,), skip, secrets_ok=True):
+            needs_secret_flag.append(path.name)  # runnable only with --allow-missing-secrets (secrets unset)
+        elif items:
             blocked[path.name] = items
         else:
             runnable.append(path.name)
-    return {"runnable": runnable, "hosted_only": hosted_only, "blocked": blocked}
+    return {
+        "runnable": runnable,
+        "runnable_with_missing_secrets": needs_secret_flag,
+        "partially_hosted_only": partial,
+        "hosted_only": hosted_only,
+        "blocked": blocked,
+    }
 
 
 def main() -> int:
@@ -119,11 +138,20 @@ def main() -> int:
     if args.json:
         print(json.dumps(report, indent=2))
     else:
-        total = sum(len(v) for v in report.values())
+        total = (
+            len(report["runnable"]) + len(report["runnable_with_missing_secrets"])
+            + len(report["hosted_only"]) + len(report["blocked"])
+        )  # fmt: skip
         print(
             f"workflows: {total}; runnable: {len(report['runnable'])}; "
+            f"runnable with --allow-missing-secrets: {len(report['runnable_with_missing_secrets'])}; "
             f"hosted-only: {len(report['hosted_only'])}; blocked: {len(report['blocked'])}"
         )
+        for name in report["runnable_with_missing_secrets"]:
+            print(f"  secrets-unset {name}")
+        for name, jobs in report["partially_hosted_only"].items():
+            for job, reason in jobs.items():
+                print(f"  hosted-only-job {name}::{job}: {reason}")
         for name, reason in report["hosted_only"].items():
             print(f"  hosted-only  {name}: {reason}")
         for name, items in report["blocked"].items():

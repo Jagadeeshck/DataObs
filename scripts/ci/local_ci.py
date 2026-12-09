@@ -90,12 +90,19 @@ HOSTED_ONLY_ACTIONS = {
 # scripts they call (only the 127.0.0.1 gate-0 registry push in prepare_gate0_kind.sh is local).
 HOSTED_ONLY_WORKFLOWS = {
     "release.yml": "pushes images to a registry, signs them and creates a GitHub release",
-    "team-0-release-candidate.yml": (
-        "registry login and push, cosign signing, secrets.GITHUB_TOKEN and environment production-release"
-    ),
-    "beta-1-release-candidate.yml": (
-        "registry publish, secrets.DATAOBS_SMOKE_VALUES/GITHUB_TOKEN and environment beta-release"
-    ),
+}
+# Workflows whose certification jobs are local-safe but whose publishing job is not. Only the
+# listed jobs are hosted-only; asking for one fails, and a full run reports it as hosted-only.
+HOSTED_ONLY_JOBS = {
+    "team-0-release-candidate.yml": {
+        "publish-sign-verify": "registry login and push, cosign signing and environment production-release",
+    },
+    "beta-1-release-candidate.yml": {
+        # push: false, but load + provenance attestations through buildx are not modelled faithfully.
+        "build-scan": "docker/build-push-action image build with provenance attestations is not modelled locally",
+        "assemble-candidate": "consumes build-scan image, SBOM and scan artifacts (hosted-only)",
+        "publish": "registry login and publish with secrets.GITHUB_TOKEN and environment beta-release",
+    },
 }
 STEP_KEYS = {"name", "uses", "with", "run", "env", "if", "working-directory", "id", "shell", "continue-on-error"}
 DEFAULT_TIMEOUT_MINUTES = 360
@@ -240,7 +247,7 @@ class Expr:
             return None
         if self.peek() == "(":
             return self.call(text)
-        if text not in CONTEXTS:
+        if text not in CONTEXTS and not (text == "secrets" and "secrets" in self.ctx):
             raise Unsupported(f"expression context {text!r} is not modelled")
         value: Any = self.ctx.get(text)
         while self.peek() in (".", "["):
@@ -375,6 +382,7 @@ class Run:
         self.event_path = self.dir / "event.json"
         self.event_path.write_text(json.dumps(self._event(), indent=2))
         self.results: dict[str, dict[str, Any]] = {}
+        self.blanked_secrets: dict[str, list[str]] = {}
         self.call_inputs: dict[str, Any] | None = None  # set for a called reusable workflow
         self.prefix = ""  # job-key prefix of a called workflow ("<caller>--")
 
@@ -431,6 +439,9 @@ class Run:
             },
             "env": {},
             "runner": {"os": "Linux", "arch": "X64", "temp": str(self.dir / "tmp" / key)},
+            # Only with --allow-missing-secrets: every secret is unset (empty), as on GitHub when a
+            # secret is not configured. Never real values; recorded in the summary.
+            **({"secrets": {}} if getattr(self.args, "allow_missing_secrets", False) else {}),
         }
 
     def needs(self, job_id: str) -> list[str]:
@@ -1141,6 +1152,17 @@ def run_jobs(run: Run, order: list[str], report: dict[str, dict[str, Any]], labe
         needs_failed = any(run.results.get(n, {}).get("result") != "success" for n in run.needs(job_id))
         outputs: dict[str, str] = {}
         job = None
+        hosted_only_reason = HOSTED_ONLY_JOBS.get(Path(run.args.workflow).name, {}).get(job_id)
+        if hosted_only_reason:
+            print(f"  hosted-only {name}: {hosted_only_reason}; never executed locally")
+            run.results[job_id] = {"result": "hosted-only", "seconds": 0}
+            report[name] = {"result": "hosted-only", "seconds": 0, "reason": hosted_only_reason}
+            continue
+        if getattr(run.args, "allow_missing_secrets", False):
+            blanked = sorted(set(secret_references(spec)))
+            if blanked:
+                run.blanked_secrets[name] = blanked
+                print(f"  {name}: secrets blanked (--allow-missing-secrets): {', '.join(blanked)}")
         try:
             if not condition(spec.get("if"), run.context(job_id, {}), {"failed": needs_failed}):
                 result = "skipped"
@@ -1186,6 +1208,11 @@ def main() -> int:
     parser.add_argument("--run-id", help="run id (local-<name>); default local-<timestamp>")
     parser.add_argument("--build-image", action="store_true", help="rebuild the runner image first")
     parser.add_argument("--cold-cache", action="store_true", help="prune Docker build cache first (hosted parity)")
+    parser.add_argument(
+        "--allow-missing-secrets",
+        action="store_true",
+        help="evaluate secrets.* as unset (empty), as GitHub does for unconfigured secrets; recorded in the summary",
+    )
     parser.add_argument("--list", action="store_true", help="list jobs and exit")
     parser.add_argument("-v", "--verbose", action="store_true", help="stream step output")
     args = parser.parse_args()
@@ -1216,6 +1243,9 @@ def main() -> int:
         "runner_image": IMAGE,
         "build_cache": "cold" if args.cold_cache else "warm (image scans may differ from hosted; use --cold-cache)",
         "results": report,
+        # Non-empty means secrets.* were evaluated as unset: such results never equal hosted ones.
+        "blanked_secrets": run.blanked_secrets,
+        "hosted_only_jobs": sorted(j for j, r in report.items() if r["result"] == "hosted-only"),
     }
     (run.dir / "summary.json").write_text(json.dumps(summary, indent=2))
     failed = [j for j, r in report.items() if r["result"] == "failure"]

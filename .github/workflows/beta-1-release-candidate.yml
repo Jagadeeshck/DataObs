@@ -122,6 +122,10 @@ jobs:
           python scripts/check_migration_immutability.py --base-ref '${{ inputs.release_base_sha }}' | tee "$EVIDENCE_DIR/migration-report.json"
           python scripts/security/check_route_permissions.py --output "$EVIDENCE_DIR/route-permission-report.json"
       - name: Security and release contract tests
+        env:
+          # Real-Elasticsearch security tests run against the job's service; a skip is not a pass.
+          RUN_INTEGRATION_TESTS: '1'
+          ELASTICSEARCH_URL: http://localhost:9200
         run: |
           pytest tests/security -q --junitxml="$EVIDENCE_DIR/security-tests.xml"
           pytest tests/certification -q --junitxml="$EVIDENCE_DIR/certification-tests.xml"

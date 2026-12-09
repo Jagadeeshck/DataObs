@@ -59,7 +59,7 @@ JOB_KEYS = {
     "outputs",
     "defaults",
 }
-STEP_KEYS = {"name", "uses", "with", "run", "env", "if", "working-directory", "id"}
+STEP_KEYS = {"name", "uses", "with", "run", "env", "if", "working-directory", "id", "shell", "continue-on-error"}
 DEFAULT_TIMEOUT_MINUTES = 360
 
 
@@ -562,21 +562,29 @@ class Job:
             if "run" in step:
                 script = self.tmp / f"step-{index}.sh"
                 script.write_text(render(step["run"], ctx, self.status))
-                code = self.exec(["bash", "-e", str(script)], self.env(step_env, output_file, env_file), workdir)
+                code = self.exec(
+                    shell_command(step.get("shell"), script), self.env(step_env, output_file, env_file), workdir
+                )
             else:
                 code = self.action(step, ctx, step_env, output_file, env_file, workdir)
         except Unsupported as error:
             self.emit(f"UNSUPPORTED: {error}")
             code = 3
         outcome = "success" if code == 0 else "failure"
-        self.emit(f"--- {outcome} [{index}] {name} (exit {code})")
-        if code != 0:
+        # continue-on-error: the step's outcome is failure but its conclusion is success.
+        tolerated = code != 0 and _truthy(
+            render(step.get("continue-on-error", False), ctx, self.status) in (True, "true")
+        )
+        conclusion = "success" if tolerated else outcome
+        self.emit(f"--- {outcome} [{index}] {name} (exit {code}){' (continue-on-error)' if tolerated else ''}")
+        if code != 0 and not tolerated:
             self.status["failed"] = True
+        if code != 0:
             self.dump_container_logs(index)
         outputs = _parse_kv(output_file.read_text())
         self.extra_env.update(_parse_kv(env_file.read_text()))
         if step_id:
-            self.steps_ctx[step_id] = {"outputs": outputs, "outcome": outcome, "conclusion": outcome}
+            self.steps_ctx[step_id] = {"outputs": outputs, "outcome": outcome, "conclusion": conclusion}
 
     def action(
         self, step: dict[str, Any], ctx: dict, step_env: dict, output_file: Path, env_file: Path, workdir: Path
@@ -724,6 +732,16 @@ class Job:
         if not self.run.args.keep:
             sh(["git", "worktree", "remove", "--force", str(self.ws)], cwd=ROOT, capture_output=True)
         self.log.close()
+
+
+def shell_command(shell: str | None, script: Path) -> list[str]:
+    """GitHub's Linux run-step shells: default is `bash -e {0}`; explicit `shell: bash` adds
+    --noprofile --norc and pipefail. Anything else is not modelled and fails closed."""
+    if shell is None:
+        return ["bash", "-e", str(script)]
+    if shell == "bash":
+        return ["bash", "--noprofile", "--norc", "-eo", "pipefail", str(script)]
+    raise Unsupported(f"step shell {shell!r} is not modelled")
 
 
 def _parse_kv(text: str) -> dict[str, str]:

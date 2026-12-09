@@ -132,3 +132,11 @@ def test_job_env_expressions_are_rendered():
     pr_ctx = {**CTX, "github": {**CTX["github"], "event": {"pull_request": {"head": {"sha": "head1"}}}}}
     job.run = type("R", (), {"workflow": {"env": {"WF": "w"}}, "context": lambda self, *_: pr_ctx})()
     assert job.declared_env() == {"WF": "w", "CERT_SHA": "head1", "COPY": "w"}
+
+
+def test_shell_commands_match_github_semantics(tmp_path):
+    script = tmp_path / "s.sh"
+    assert local_ci.shell_command(None, script) == ["bash", "-e", str(script)]
+    assert local_ci.shell_command("bash", script) == ["bash", "--noprofile", "--norc", "-eo", "pipefail", str(script)]
+    with pytest.raises(local_ci.Unsupported):
+        local_ci.shell_command("pwsh", script)

@@ -126,7 +126,10 @@ jobs:
           # Real-Elasticsearch security tests run against the job's service; a skip is not a pass.
           RUN_INTEGRATION_TESTS: '1'
           ELASTICSEARCH_URL: http://localhost:9200
+          DATA_PRODUCT_CERTIFICATION_PROFILE: data-product-runtime-foundation
         run: |
+          export DATA_PRODUCT_EVIDENCE_DIR="$PWD/$EVIDENCE_DIR/data-product-security"
+          mkdir -p "$DATA_PRODUCT_EVIDENCE_DIR"
           pytest tests/security -q --junitxml="$EVIDENCE_DIR/security-tests.xml"
           # Live-stack tests in tests/certification skip here (no compose stack). Failures still fail the job, but the
           # envelope does not claim a `certification` category; the exact-commit capability gate is that authority.

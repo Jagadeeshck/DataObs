@@ -111,3 +111,5 @@ def test_workflow_never_writes_to_committed_evidence_dir():
     assert "EVIDENCE_DIR: certification-evidence" in text
     assert "'evidence/" not in text and "path: evidence\n" not in text and "_close?expand_wildcards" not in text
     assert "tenant_fixture_count" not in text
+    assert "env.EVIDENCE_DIR" not in text  # artifact paths must be literal and equal EVIDENCE_DIR
+    assert text.count("path: certification-evidence") == 3

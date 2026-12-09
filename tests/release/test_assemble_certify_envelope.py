@@ -1,4 +1,5 @@
 """The certify envelope derives every status from run-scoped results and is accepted by the repo validators."""
+
 from __future__ import annotations
 
 import argparse
@@ -14,7 +15,9 @@ from scripts.release.verify_beta_candidate import read_evidence_archive, validat
 
 SHA = "a" * 40
 PASSING = '<testsuite tests="1" failures="0" errors="0" skipped="0"><testcase name="t"/></testsuite>'
-SKIPPED = '<testsuite tests="1" failures="0" errors="0" skipped="1"><testcase name="t"><skipped/></testcase></testsuite>'
+SKIPPED = (
+    '<testsuite tests="1" failures="0" errors="0" skipped="1"><testcase name="t"><skipped/></testcase></testsuite>'
+)
 
 
 def _args(directory: Path, job_status: str = "success") -> argparse.Namespace:

@@ -29,10 +29,17 @@ def authorization(**updates):
 
 @pytest.mark.parametrize(
     ("tag", "candidate"),
-    [("v0.2.0", "0.2.0-rc.1"), ("v0.2.0", "0.2.0-rc.7"), ("v0.2.0-beta.1", "0.2.0-beta.1"), ("v0.2.0-rc.1", "0.2.0-rc.1")],
+    [
+        ("v0.2.0", "0.2.0-rc.1"),
+        ("v0.2.0", "0.2.0-rc.7"),
+        ("v0.2.0-beta.1", "0.2.0-beta.1"),
+        ("v0.2.0-rc.1", "0.2.0-rc.1"),
+    ],
 )
 def test_authorization_accepts_defined_tag_classes(tag, candidate):
-    validate(authorization(candidate_version=candidate), repository="Jagadeeshck/DataObs", sha=SHA, tag=tag, run_id="42")
+    validate(
+        authorization(candidate_version=candidate), repository="Jagadeeshck/DataObs", sha=SHA, tag=tag, run_id="42"
+    )
 
 
 @pytest.mark.parametrize(
@@ -52,7 +59,9 @@ def test_authorization_accepts_defined_tag_classes(tag, candidate):
 )
 def test_candidate_must_bind_to_tag(tag, candidate):
     with pytest.raises(ValueError, match="candidate_version"):
-        validate(authorization(candidate_version=candidate), repository="Jagadeeshck/DataObs", sha=SHA, tag=tag, run_id="42")
+        validate(
+            authorization(candidate_version=candidate), repository="Jagadeeshck/DataObs", sha=SHA, tag=tag, run_id="42"
+        )
 
 
 def test_missing_candidate_version_rejected():
@@ -227,7 +236,9 @@ def test_capability_gate_binding_accepts_passing_report_and_workflow_uses_it():
     from scripts.release.verify_release_authorization import capability_gate_binding
 
     binding = capability_gate_binding(_report(), SHA)
-    validate(authorization(capability_gate=binding), repository="Jagadeeshck/DataObs", sha=SHA, tag="v0.2.0", run_id="42")
+    validate(
+        authorization(capability_gate=binding), repository="Jagadeeshck/DataObs", sha=SHA, tag="v0.2.0", run_id="42"
+    )
     text = (ROOT / ".github/workflows/beta-1-release-candidate.yml").read_text()
     assert "capability_gate_binding" in text and "'capability_gate':capability" in text
     assert text.index("capability_gate_binding") < text.index("release_authorized':True")

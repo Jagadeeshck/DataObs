@@ -6,6 +6,7 @@ Every category status is derived from the files the run actually produced. A mis
 only when the job succeeded and every required category passed. Only files inside ``--evidence-dir``
 are inventoried; the repository's committed historical ``evidence/`` tree is never read.
 """
+
 from __future__ import annotations
 
 import argparse
@@ -27,7 +28,10 @@ JUNIT_CATEGORIES = {
     "release": "release-tests.xml",
 }
 RECOVERY_CATEGORIES = ("backup", "restore", "tenant-isolation")
-HARNESS_CATEGORIES = {"deployment-smoke": "deployment-smoke-report.json", "upgrade-rollback": "upgrade-rollback-report.json"}
+HARNESS_CATEGORIES = {
+    "deployment-smoke": "deployment-smoke-report.json",
+    "upgrade-rollback": "upgrade-rollback-report.json",
+}
 REQUIRED = (*JUNIT_CATEGORIES, *RECOVERY_CATEGORIES)
 WORKFLOW_FILE = "beta-1-release-candidate.yml"
 

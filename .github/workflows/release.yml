@@ -18,7 +18,7 @@ env:
 
 jobs:
   certification-gate:
-    name: Verify exact-SHA Beta release authorization
+    name: Verify exact-SHA release authorization
     runs-on: ubuntu-latest
     outputs:
       run_id: ${{ steps.locate.outputs.result }}
@@ -34,25 +34,25 @@ jobs:
           git fetch origin main --no-tags
           git merge-base --is-ancestor "$tagged_sha" origin/main
           test "$(git show "$tagged_sha:.github/workflows/release.yml" | sha256sum | cut -d' ' -f1)" = "$(sha256sum .github/workflows/release.yml | cut -d' ' -f1)"
-      - name: Locate unique successful authoritative workflow run
+      - name: Download authorization artifacts of successful candidate runs at this SHA
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p authorization
+          gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/beta-1-release-candidate.yml/runs?head_sha=${GITHUB_SHA}&status=success&per_page=100" \
+            --jq '.workflow_runs[] | select(.head_sha == env.GITHUB_SHA and .conclusion == "success") | .id' > run-ids.txt
+          while read -r run_id; do
+            # Runs without the artifact (expired, failed upload) simply do not qualify.
+            gh run download "$run_id" --repo "$GITHUB_REPOSITORY" -n dataobs-release-authorization -D "authorization/$run_id" || true
+          done < run-ids.txt
+      - name: Select unique non-dry-run authorization bound to this tag
         id: locate
-        uses: actions/github-script@v8
-        with:
-          result-encoding: string
-          script: |
-            const response = await github.rest.actions.listWorkflowRuns({owner: context.repo.owner, repo: context.repo.repo, workflow_id: 'beta-1-release-candidate.yml', head_sha: context.sha, status: 'success', per_page: 100});
-            const runs = response.data.workflow_runs.filter(r => r.head_sha === context.sha && r.conclusion === 'success');
-            if (runs.length !== 1) core.setFailed(`expected exactly one successful authorization run; found ${runs.length}`);
-            return String(runs[0]?.id || '');
-      - uses: actions/download-artifact@v4
-        with:
-          name: dataobs-release-authorization
-          path: authorization
-          run-id: ${{ steps.locate.outputs.result }}
-          github-token: ${{ github.token }}
+        run: |
+          python scripts/release/verify_release_authorization.py select authorization --repository "$GITHUB_REPOSITORY" --sha "$GITHUB_SHA" --tag "$GITHUB_REF_NAME" > run-id.txt
+          echo "result=$(cat run-id.txt)" >> "$GITHUB_OUTPUT"
       - name: Validate immutable authorization before build or registry access
         run: |
-          python scripts/release/verify_release_authorization.py authorization/dataobs-release-authorization.json \
+          python scripts/release/verify_release_authorization.py "authorization/${{ steps.locate.outputs.result }}/dataobs-release-authorization.json" \
             --repository "$GITHUB_REPOSITORY" --sha "$GITHUB_SHA" --tag "$GITHUB_REF_NAME" \
             --workflow-run-id '${{ steps.locate.outputs.result }}'
           python scripts/release/current_terminal_migration.py --json > terminal-migration.json

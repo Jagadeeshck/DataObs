@@ -351,6 +351,18 @@ class Run:
         # distinguishable: GITHUB_ACTIONS is unset, DATAOBS_LOCAL_CI=1, summary.json says local.
         self.numeric_run_id = stamp.replace("-", "")
         self.dir = ROOT / ".local-ci" / self.run_id
+        # Runs started in the same second must not share job worktrees and logs: claim the
+        # default directory atomically and suffix it on collision.
+        (ROOT / ".local-ci").mkdir(exist_ok=True)
+        for attempt in itertools.count(2):
+            if args.run_id:
+                break
+            try:
+                self.dir.mkdir()
+                break
+            except FileExistsError:
+                self.run_id = f"local-{stamp}-{attempt}"
+                self.dir = ROOT / ".local-ci" / self.run_id
         self.artifacts = self.dir / "artifacts"
         self.logs = self.dir / "logs"
         for path in (self.artifacts, self.logs, self.dir / "ws", self.dir / "tmp"):

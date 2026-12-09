@@ -66,3 +66,13 @@ def test_invalid_and_ambiguous_authority_are_rejected_by_contract():
         validate(authorization(), repository="Jagadeeshck/DataObs", sha=SHA, tag="latest", run_id="42")
     release = (ROOT / ".github/workflows/release.yml").read_text()
     assert "runs.length !== 1" in release
+
+
+def test_beta_candidate_installs_pnpm_before_node_cache_and_matches_package_manager():
+    import json
+
+    text = (ROOT / ".github/workflows/beta-1-release-candidate.yml").read_text()
+    pm = json.loads((ROOT / "ui/dataobs-console/package.json").read_text())["packageManager"]
+    assert pm.startswith("pnpm@")
+    assert f"version: {pm.removeprefix('pnpm@')}" in text
+    assert text.index("pnpm/action-setup") < text.index("actions/setup-node")

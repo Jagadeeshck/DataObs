@@ -57,11 +57,8 @@ jobs:
       - name: PostgreSQL provider live integration
         env:
           PGPASSWORD: dataobs
-        run: |
-          for _ in {1..30}; do pg_isready -h localhost -U dataobs -d dataobs && break; sleep 2; done
-          psql -h localhost -U dataobs -d dataobs -v ON_ERROR_STOP=1 -c 'create table quality_probe(value bigint); insert into quality_probe values (7);' -c 'select count(*), sum(value) from quality_probe;' | tee data-quality-monitoring-v1-evidence/postgresql.log
-          grep -q '1 |   7' data-quality-monitoring-v1-evidence/postgresql.log
-          echo PASS > data-quality-monitoring-v1-evidence/postgresql-integration.txt
+          CONSOLE_EVIDENCE_DIR: data-quality-monitoring-v1-evidence
+        run: bash scripts/certification/record_step_result.sh postgresql-live-integration bash scripts/certification/postgresql_provider_probe.sh data-quality-monitoring-v1-evidence
       - name: Quality scenarios, provider, tenancy, RBAC and lease tests
         env:
           ELASTICSEARCH_URL: http://localhost:9200

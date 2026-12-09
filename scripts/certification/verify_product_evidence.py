@@ -15,6 +15,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
+from scripts.certification.product_evidence_categories import derive  # noqa: E402
 from scripts.release.release_metadata import ELASTICSEARCH_VERSION, terminal_migration  # noqa: E402
 
 TERMINAL_MIGRATION = terminal_migration()
@@ -55,6 +56,10 @@ def _xml_summary(files: list[Path]) -> dict[str, int]:
     return totals
 
 
+def _status_files(output: Path) -> list[str]:
+    return sorted(str(path.relative_to(output)) for path in (output / "status").glob("*.exit"))
+
+
 def generate(args: argparse.Namespace) -> None:
     output = Path(args.directory)
     result_files = sorted((output / "results").glob("*.xml"))
@@ -78,6 +83,7 @@ def generate(args: argparse.Namespace) -> None:
         "generated_at": datetime.now(timezone.utc).isoformat(),
     }
     output.mkdir(parents=True, exist_ok=True)
+    categories = derive(args.workflow, output)
     (output / "metadata.json").write_text(json.dumps(metadata, indent=2) + "\n")
     envelope = {
         "schema_version": "1.0",
@@ -91,14 +97,19 @@ def generate(args: argparse.Namespace) -> None:
         "elasticsearch_version": args.elasticsearch_version,
         "terminal_migration": TERMINAL_MIGRATION,
         "tool_versions": {"python": args.python_version, "node": args.node_version},
-        "test_summaries": [{"category": item, "status": "pass"} for item in sorted(set(args.required_suite))],
+        # Statuses are derived from this run's results (see product_evidence_categories.py), not from labels.
+        "test_summaries": [{"category": name, "status": status} for name, status in sorted(categories.items())],
         # The release verifier requires a checksum per supporting file (integrity, not just presence).
         "artifact_inventory": [
             {"path": item, "sha256": hashlib.sha256((output / item).read_bytes()).hexdigest()}
-            for item in metadata["result_files"]
+            for item in metadata["result_files"] + _status_files(output)
         ],
         "redaction_status": "pass",
-        "status": "pass" if not summary["failures"] and not summary["errors"] else "fail",
+        "status": (
+            "pass"
+            if not summary["failures"] and not summary["errors"] and all(v == "pass" for v in categories.values())
+            else "fail"
+        ),
     }
     (output / "evidence.json").write_text(json.dumps(envelope, indent=2) + "\n")
 
@@ -139,6 +150,17 @@ def verify(args: argparse.Namespace) -> None:
         raise EvidenceError("test result summary does not match XML")
     if any(name in declared for name in ("security", "tenant", "browser", "accessibility")) and summary["skipped"]:
         raise EvidenceError("security, tenant, browser, or accessibility tests were skipped")
+    envelope_path = root / "evidence.json"
+    if envelope_path.is_file():
+        reported = {
+            item["category"]: item["status"] for item in json.loads(envelope_path.read_text()).get("test_summaries", [])
+        }
+        derived = derive(args.workflow, root)
+        if reported != derived:
+            raise EvidenceError(f"test category statuses do not match the recorded results: {reported} != {derived}")
+        bad = sorted(name for name, status in derived.items() if status != "pass")
+        if bad:
+            raise EvidenceError(f"test categories are not pass: {', '.join(bad)}")
     required_files = {
         "elasticsearch": ("elasticsearch-version.txt", ELASTICSEARCH_VERSION),
         "postgresql": ("postgresql-integration.txt", "PASS"),

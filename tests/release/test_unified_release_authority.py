@@ -19,6 +19,7 @@ def authorization(**updates):
         "beta_certification": "PASS",
         "supported_platform": "kubernetes-1.34",
         "release_authorized": True,
+        "capability_gate": {"release_decision": "assemble", "target_sha": SHA, "capabilities": 18},
         "candidate_version": "0.2.0-rc.1",
         "dry_run": False,
     }
@@ -170,3 +171,63 @@ def test_candidate_workflow_accepts_rc_and_records_dry_run_and_version():
     assert "-(beta|rc)\\.[0-9]+$" in candidate
     assert "'dry_run':os.environ['DRY_RUN']=='true'" in candidate
     assert "'candidate_version':os.environ['CANDIDATE_VERSION']" in candidate
+
+
+def _report(**updates):
+    value = {
+        "target_sha": SHA,
+        "release_decision": "assemble",
+        "status": "pass",
+        "results": [{"capability_id": "x", "mandatory": True, "status": "pass"}],
+    }
+    value.update(updates)
+    return value
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"capability_gate": None},
+        {"capability_gate": {"release_decision": "block", "target_sha": SHA, "capabilities": 18}},
+        {"capability_gate": {"release_decision": "assemble", "target_sha": "b" * 40, "capabilities": 18}},
+        {"capability_gate": {"release_decision": "assemble", "target_sha": SHA, "capabilities": 0}},
+    ],
+)
+def test_authorization_rejects_missing_failed_or_foreign_capability_gate(change):
+    with pytest.raises(ValueError, match="capability evidence gate"):
+        validate(authorization(**change), repository="Jagadeeshck/DataObs", sha=SHA, tag="v0.2.0", run_id="42")
+
+
+def test_authorization_without_capability_gate_key_is_rejected():
+    document = authorization()
+    del document["capability_gate"]
+    with pytest.raises(ValueError, match="capability evidence gate"):
+        validate(document, repository="Jagadeeshck/DataObs", sha=SHA, tag="v0.2.0", run_id="42")
+
+
+@pytest.mark.parametrize(
+    "report",
+    [
+        None,
+        _report(target_sha="b" * 40),
+        _report(release_decision="block"),
+        _report(status="fail"),
+        _report(results=[]),
+        _report(results=[{"mandatory": True, "status": "fail"}]),
+    ],
+)
+def test_capability_gate_binding_rejects_bad_reports(report):
+    from scripts.release.verify_release_authorization import capability_gate_binding
+
+    with pytest.raises(ValueError):
+        capability_gate_binding(report, SHA)
+
+
+def test_capability_gate_binding_accepts_passing_report_and_workflow_uses_it():
+    from scripts.release.verify_release_authorization import capability_gate_binding
+
+    binding = capability_gate_binding(_report(), SHA)
+    validate(authorization(capability_gate=binding), repository="Jagadeeshck/DataObs", sha=SHA, tag="v0.2.0", run_id="42")
+    text = (ROOT / ".github/workflows/beta-1-release-candidate.yml").read_text()
+    assert "capability_gate_binding" in text and "'capability_gate':capability" in text
+    assert text.index("capability_gate_binding") < text.index("release_authorized':True")

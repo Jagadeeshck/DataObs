@@ -24,7 +24,6 @@ from scripts.certification.write_evidence_envelope import build_envelope  # noqa
 
 JUNIT_CATEGORIES = {
     "security": "security-tests.xml",
-    "certification": "certification-tests.xml",
     "release": "release-tests.xml",
 }
 RECOVERY_CATEGORIES = ("backup", "restore", "tenant-isolation")

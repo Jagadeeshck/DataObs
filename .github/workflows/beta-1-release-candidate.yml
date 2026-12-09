@@ -128,6 +128,8 @@ jobs:
           ELASTICSEARCH_URL: http://localhost:9200
         run: |
           pytest tests/security -q --junitxml="$EVIDENCE_DIR/security-tests.xml"
+          # Live-stack tests in tests/certification skip here (no compose stack). Failures still fail the job, but the
+          # envelope does not claim a `certification` category; the exact-commit capability gate is that authority.
           pytest tests/certification -q --junitxml="$EVIDENCE_DIR/certification-tests.xml"
           pytest tests/release -q --junitxml="$EVIDENCE_DIR/release-tests.xml"
       - name: Console generated contract
@@ -306,8 +308,11 @@ jobs:
           gate=json.load(open('certification-evidence/security-release-gate.json'))
           platform=json.load(open('certification-evidence/supported-platform.json'))
           assert gate['state']=='PASS' and gate['release_authorized'] is True
+          # Fail closed unless the exact-commit capability evidence gate passed for this very SHA.
+          from scripts.release.verify_release_authorization import capability_gate_binding
+          capability=capability_gate_binding(json.load(open('certification-evidence/capability-evidence-report.json')),os.environ['TARGET_SHA'])
           assert platform.get('status')=='pass' and platform.get('platform')
-          auth={'schema_version':'1.0','repository':os.environ['GITHUB_REPOSITORY'],'producer_sha':os.environ['TARGET_SHA'],'candidate_version':os.environ['CANDIDATE_VERSION'],'dry_run':os.environ['DRY_RUN']=='true','terminal_migration':__import__('scripts.release.release_metadata',fromlist=['terminal_migration']).terminal_migration(),'security_gate':'PASS','beta_certification':'PASS','supported_platform':platform['platform'],'workflow_run_id':os.environ['GITHUB_RUN_ID'],'run_attempt':os.environ['GITHUB_RUN_ATTEMPT'],'release_authorized':True}
+          auth={'schema_version':'1.0','repository':os.environ['GITHUB_REPOSITORY'],'producer_sha':os.environ['TARGET_SHA'],'candidate_version':os.environ['CANDIDATE_VERSION'],'dry_run':os.environ['DRY_RUN']=='true','terminal_migration':__import__('scripts.release.release_metadata',fromlist=['terminal_migration']).terminal_migration(),'security_gate':'PASS','beta_certification':'PASS','capability_gate':capability,'supported_platform':platform['platform'],'workflow_run_id':os.environ['GITHUB_RUN_ID'],'run_attempt':os.environ['GITHUB_RUN_ATTEMPT'],'release_authorized':True}
           pathlib.Path('dataobs-release-authorization.json').write_text(json.dumps(auth,sort_keys=True,indent=2)+'\n')
           PY
       - uses: actions/upload-artifact@v4

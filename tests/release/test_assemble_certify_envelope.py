@@ -37,7 +37,7 @@ def recovery_ok(monkeypatch):
 
 def _seed(directory: Path, junit: str = PASSING) -> None:
     directory.mkdir(parents=True, exist_ok=True)
-    for name in ("security-tests.xml", "certification-tests.xml", "release-tests.xml", "backup-restore.xml"):
+    for name in ("security-tests.xml", "release-tests.xml", "backup-restore.xml"):
         (directory / name).write_text(junit)
     (directory / "backup-restore.json").write_text("{}")
     (directory / "deployment-smoke-report.json").write_text('{"status":"pending"}')
@@ -113,3 +113,11 @@ def test_workflow_never_writes_to_committed_evidence_dir():
     assert "tenant_fixture_count" not in text
     assert "env.EVIDENCE_DIR" not in text  # artifact paths must be literal and equal EVIDENCE_DIR
     assert text.count("path: certification-evidence") == 3
+
+
+def test_envelope_never_claims_certification_category(tmp_path, recovery_ok):
+    _seed(tmp_path)
+    (tmp_path / "certification-tests.xml").write_text(SKIPPED)  # skipped live-stack suite must not matter or be claimed
+    envelope = asm.assemble(_args(tmp_path))
+    assert "certification" not in {i["category"] for i in envelope["test_summaries"]}
+    assert envelope["status"] == "pass"

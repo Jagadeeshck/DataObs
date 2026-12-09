@@ -26,6 +26,27 @@ def candidate_matches_tag(candidate: object, tag: str) -> bool:
     return candidate.startswith(f"{core}-rc.")
 
 
+def capability_gate_binding(report: object, sha: str) -> dict:
+    """Bind an authorization to a passing exact-commit capability evidence report for ``sha``.
+
+    Raises unless the report is for the same SHA, decided ``assemble``, passed overall and every mandatory
+    capability result passed. A missing/failed/foreign-SHA report can never produce a binding.
+    """
+    if not isinstance(report, dict):
+        raise ValueError("capability evidence report is missing or malformed")
+    if report.get("target_sha") != sha:
+        raise ValueError("capability evidence report is for a different target SHA")
+    if report.get("release_decision") != "assemble" or report.get("status") != "pass":
+        raise ValueError("capability evidence gate did not pass")
+    results = report.get("results")
+    if not isinstance(results, list) or not results:
+        raise ValueError("capability evidence report has no results")
+    for item in results:
+        if not isinstance(item, dict) or (item.get("mandatory") and item.get("status") != "pass"):
+            raise ValueError("a mandatory capability did not pass")
+    return {"release_decision": "assemble", "target_sha": sha, "capabilities": len(results)}
+
+
 def validate(document: dict, *, repository: str, sha: str, tag: str, run_id: str) -> None:
     if not TAG.fullmatch(tag):
         raise ValueError("tag must be a production, beta, or RC semantic version")
@@ -45,6 +66,15 @@ def validate(document: dict, *, repository: str, sha: str, tag: str, run_id: str
     for key, expected in required.items():
         if document.get(key) != expected:
             raise ValueError(f"authorization {key} must equal {expected!r}")
+    gate = document.get("capability_gate")
+    if (
+        not isinstance(gate, dict)
+        or gate.get("release_decision") != "assemble"
+        or gate.get("target_sha") != sha
+        or not isinstance(gate.get("capabilities"), int)
+        or gate["capabilities"] < 1
+    ):
+        raise ValueError("authorization requires a passing exact-commit capability evidence gate for this SHA")
     platform = document.get("supported_platform")
     if not isinstance(platform, str) or not platform.strip():
         raise ValueError("a certified supported platform is required")

@@ -26,6 +26,7 @@ import argparse
 import copy
 import datetime as dt
 import glob
+import hashlib
 import itertools
 import json
 import os
@@ -43,6 +44,7 @@ import yaml
 ROOT = Path(__file__).resolve().parents[2]
 IMAGE = os.environ.get("DATAOBS_LOCAL_CI_IMAGE", "dataobs/local-ci-runner:dev")
 RUNNER_DOCKERFILE = ROOT / "scripts/ci/local-runner"
+CONTEXT_LABEL = "dataobs.local-ci.context-sha256"
 REPOSITORY = "Jagadeeshck/DataObs"
 # Written heavily by the job and read back by upload-artifact: kept on per-job container
 # volumes (the macOS bind mount makes Playwright trace/screenshot writes stall context
@@ -960,9 +962,24 @@ def preflight(args: argparse.Namespace) -> None:
         # `apt-get upgrade` layers and make image scans disagree with hosted results.
         print("pruning Docker build cache (--cold-cache) ...", flush=True)
         sh(["docker", "builder", "prune", "-af"], check=True, capture_output=True)
-    if args.build_image or sh(["docker", "image", "inspect", IMAGE], capture_output=True).returncode != 0:
+    context = runner_context_digest()
+    inspected = sh(
+        ["docker", "image", "inspect", "-f", '{{index .Config.Labels "' + CONTEXT_LABEL + '"}}', IMAGE],
+        capture_output=True,
+    )
+    if args.build_image or inspected.returncode != 0 or inspected.stdout.strip() != context:
+        # An image built from an older Dockerfile lacks tools the workflows now need.
         print(f"building runner image {IMAGE} ...", flush=True)
-        sh(["docker", "build", "-q", "-t", IMAGE, str(RUNNER_DOCKERFILE)], check=True, capture_output=True)
+        build = ["docker", "build", "-q", "--label", f"{CONTEXT_LABEL}={context}", "-t", IMAGE, str(RUNNER_DOCKERFILE)]
+        sh(build, check=True, capture_output=True)
+
+
+def runner_context_digest() -> str:
+    """sha256 over the runner image build context, so a changed Dockerfile forces a rebuild."""
+    digest = hashlib.sha256()
+    for path in sorted(p for p in RUNNER_DOCKERFILE.rglob("*") if p.is_file()):
+        digest.update(path.relative_to(RUNNER_DOCKERFILE).as_posix().encode() + b"\0" + path.read_bytes() + b"\0")
+    return digest.hexdigest()
 
 
 def expand_matrix(strategy: dict[str, Any], ctx: dict[str, Any], status: dict[str, bool]) -> list[dict[str, Any]]:

@@ -132,6 +132,7 @@ def build(*, output_dir: Path, target_sha: str, run_id: str, run_attempt: str) -
         "elasticsearch_version": "9.5.5",
         "chart_digest": chart_digest,
         "image_digests": images,
+        "images": [{"component": name, "digest": images[name]} for name in sorted(images)],
         "phases": phases,
         "failure_reasons": reasons,
         "checksums": {name: digest for name, digest in checksums.items() if name != OUTPUT_FILE},

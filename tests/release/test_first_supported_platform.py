@@ -262,6 +262,8 @@ def test_passing_run_satisfies_load_platform(tmp_path):
     assert document["status"] == "pass" and document["infrastructure_class"] == "ephemeral-ci"
     loaded = load_platform(as_zip(out, document), target_sha=SHA, run={"id": int(RUN_ID)})
     assert loaded["status"] == "pass" and loaded["independently_verified"] is True
+    # Consumer contract for release authorization: images[] of {component, digest}, derived from image_digests.
+    assert loaded["images"] == [{"component": n, "digest": d} for n, d in sorted(loaded["image_digests"].items())]
 
 
 def test_skipped_phase_never_passes(tmp_path):

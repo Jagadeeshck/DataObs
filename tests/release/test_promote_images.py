@@ -1,0 +1,174 @@
+"""Promotion of staged signed digests: every ineligible digest is rejected before any registry write."""
+
+import json
+import subprocess
+from pathlib import Path
+
+import pytest
+
+from scripts.release.promote_images import PromotionError, promote, release_tags, signer_identity_regexp
+from scripts.release.verify_release_authorization import staged_images_binding
+from tests.release.test_unified_release_authority import SHA, STAGED, authorization
+
+ROOT = Path(__file__).parents[2]
+REPO = "Jagadeeshck/DataObs"
+WRITES = ("copy", "create")
+
+
+class FakeRegistry:
+    """Records commands; behaves like cosign/imagetools against an in-memory registry."""
+
+    def __init__(self, *, unsigned=(), signed_as=None, wrong_signer=(), drift_after_copy=()):
+        self.commands = []
+        self.unsigned, self.signed_as = set(unsigned), signed_as or {}
+        self.wrong_signer, self.drift = set(wrong_signer), set(drift_after_copy)
+        self.copied = {}
+
+    def writes(self):
+        return [
+            c
+            for c in self.commands
+            if c[0] == "cosign" and c[1] == "copy" or c[:3] == ["docker", "buildx", "imagetools"] and c[3] == "create"
+        ]
+
+    def __call__(self, cmd):
+        cmd = list(cmd)
+        self.commands.append(cmd)
+        if cmd[:2] == ["cosign", "verify"]:
+            ref = cmd[2]
+            component = ref.split("@")[0].split("/")[-1].removeprefix("dataobs-")
+            digest = ref.split("@")[1]
+            if component in self.unsigned:
+                raise subprocess.CalledProcessError(1, cmd)
+            if component in self.wrong_signer or cmd[
+                cmd.index("--certificate-identity-regexp") + 1
+            ] != signer_identity_regexp(REPO):
+                raise subprocess.CalledProcessError(1, cmd)
+            digest = self.signed_as.get(component, digest)
+            return json.dumps([{"critical": {"image": {"docker-manifest-digest": digest}}}])
+        if cmd[:2] == ["cosign", "copy"]:
+            self.copied[cmd[3]] = cmd[2].split("@")[1]
+            return ""
+        if cmd[:4] == ["docker", "buildx", "imagetools", "create"]:
+            self.copied[cmd[5]] = None
+            return ""
+        if cmd[:4] == ["docker", "buildx", "imagetools", "inspect"]:
+            ref = cmd[4]
+            component = ref.split(":")[0].split("/")[-1].removeprefix("dataobs-")
+            digest = next(i["digest"] for i in STAGED if i["component"] == component)
+            return json.dumps("sha256:" + "f" * 64 if component in self.drift else digest)
+        raise AssertionError(cmd)
+
+
+def _run(auth=None, fake=None, **kw):
+    fake = fake or FakeRegistry()
+    result = promote(auth or authorization(), repository=REPO, sha=SHA, ref_name="v1.0.0", run=fake, **kw)
+    return result, fake
+
+
+def test_authorized_digests_are_verified_then_copied_and_reverified():
+    result, fake = _run()
+    assert [r["digest"] for r in result] == [i["digest"] for i in STAGED]
+    first_write = next(i for i, c in enumerate(fake.commands) if c[1] in WRITES)
+    assert all(c[:2] == ["cosign", "verify"] for c in fake.commands[:first_write]) and first_write == 7
+    assert not any("build" == c[1] or c[:3] == ["docker", "buildx", "build"] for c in fake.commands)
+    assert result[0]["tags"] == ["1.0.0", "1.0", "1", f"sha-{SHA}"]
+
+
+@pytest.mark.parametrize(
+    "fake",
+    [
+        FakeRegistry(unsigned=["console"]),  # unsigned digest
+        FakeRegistry(signed_as={"api": "sha256:" + "e" * 64}),  # rebuilt: signature covers another digest
+        FakeRegistry(wrong_signer=["pathway-worker"]),  # signer identity/issuer mismatch
+    ],
+    ids=["unsigned", "rebuilt", "wrong-signer"],
+)
+def test_unsigned_rebuilt_or_wrong_signer_digest_rejected_before_any_write(fake):
+    with pytest.raises(PromotionError):
+        _run(fake=fake)
+    assert fake.writes() == []
+
+
+def test_digest_not_in_authorization_rejected_before_any_registry_call():
+    requested = {i["component"]: i["digest"] for i in STAGED}
+    requested["api"] = "sha256:" + "9" * 64
+    fake = FakeRegistry()
+    with pytest.raises(PromotionError, match="authorized"):
+        _run(fake=fake, requested=requested)
+    assert fake.commands == []
+
+
+@pytest.mark.parametrize("drop", [0, 3, 6])
+def test_missing_component_rejected_before_any_registry_call(drop):
+    auth = authorization(staged_images=[i for n, i in enumerate(STAGED) if n != drop])
+    fake = FakeRegistry()
+    with pytest.raises(ValueError, match="missing components"):
+        _run(auth=auth, fake=fake)
+    assert fake.commands == []
+    requested = {i["component"]: i["digest"] for i in STAGED}
+    del requested["console"]
+    with pytest.raises(PromotionError, match="requested components"):
+        _run(fake=fake, requested=requested)
+    assert fake.commands == []
+
+
+@pytest.mark.parametrize(
+    "images",
+    [
+        None,
+        "x",
+        [*STAGED, {"component": "extra", "digest": STAGED[0]["digest"]}],
+        [*STAGED, STAGED[0]],
+        [{**STAGED[0], "digest": "sha256:short"}, *STAGED[1:]],
+        [{**STAGED[0], "digest": "latest"}, *STAGED[1:]],
+        [{"component": "api"}, *STAGED[1:]],
+    ],
+)
+def test_malformed_staged_images_never_bind(images):
+    with pytest.raises(ValueError):
+        staged_images_binding(images)
+
+
+def test_authorization_without_staged_images_is_rejected():
+    from scripts.release.verify_release_authorization import validate
+
+    doc = authorization()
+    del doc["staged_images"]
+    with pytest.raises(ValueError, match="staged images"):
+        validate(doc, repository=REPO, sha=SHA, tag="v0.2.0", run_id="42")
+
+
+def test_digest_drift_after_copy_is_detected():
+    with pytest.raises(PromotionError, match="after copy"):
+        _run(fake=FakeRegistry(drift_after_copy=["api"]))
+
+
+def test_prerelease_tags_do_not_move_floating_tags():
+    assert release_tags("v1.0.0-rc.1", SHA) == ["1.0.0-rc.1", f"sha-{SHA}"]
+    with pytest.raises(PromotionError):
+        release_tags("latest", SHA)
+
+
+def test_release_workflow_promotes_and_never_builds():
+    text = (ROOT / ".github/workflows/release.yml").read_text()
+    for banned in ("build-push-action", "docker build", "buildx build", "build-scan-push", "docker push"):
+        assert banned not in text
+    assert "promote_images.py" in text and "sigstore/cosign-installer" in text
+    assert (
+        text.index("Validate immutable authorization")
+        < text.index("docker/login-action")
+        < text.index("promote_images.py")
+    )
+    assert "needs: [certification-gate, promote]" in text
+
+
+def test_candidate_records_staged_images_from_platform_evidence():
+    text = (ROOT / ".github/workflows/beta-1-release-candidate.yml").read_text()
+    assert "staged_images_binding(platform.get('images'))" in text and "'staged_images':staged" in text
+    assert text.index("staged_images_binding(platform") < text.index("release_authorized':True")
+
+
+def test_copy_without_secrets_in_source():
+    source = (ROOT / "scripts/release/promote_images.py").read_text()
+    assert "password" not in source.lower() and "secrets." not in source and "GH_TOKEN" not in source

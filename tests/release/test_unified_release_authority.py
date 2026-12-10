@@ -7,6 +7,12 @@ from scripts.release.verify_release_authorization import select, validate
 
 ROOT = Path(__file__).parents[2]
 SHA = "a" * 40
+STAGED = [
+    {"component": name, "digest": "sha256:" + f"{i:064x}"}
+    for i, name in enumerate(
+        ["api", "console", "quality-worker", "scanner-worker", "monitor-runtime", "pathway-worker", "kafka-observer"], 1
+    )
+]
 
 
 def authorization(**updates):
@@ -18,6 +24,7 @@ def authorization(**updates):
         "security_gate": "PASS",
         "beta_certification": "PASS",
         "supported_platform": "kubernetes-1.34",
+        "staged_images": STAGED,
         "release_authorized": True,
         "capability_gate": {"release_decision": "assemble", "target_sha": SHA, "capabilities": 18},
         "candidate_version": "0.2.0-rc.1",
@@ -149,7 +156,7 @@ def test_release_workflow_has_one_authority_and_safe_order():
     assert "verify_certification.py" not in release
     assert "dataobs-release-authorization" in release and "verify_release_authorization.py" in release
     assert release.index("Validate immutable authorization") < release.index("docker/login-action")
-    assert release.index("Fail on critical vulnerabilities") < release.index("docker/login-action")
+    assert "build-push-action" not in release and "docker build" not in release
     assert "current_terminal_migration.py --json" in release
     assert "name: dataobs-release-authorization" in candidate
     assert candidate.index("--enforce") < candidate.index("release_authorized':True")

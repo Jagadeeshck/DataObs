@@ -23,8 +23,11 @@ exact-SHA evidence when certifying a release.
 from __future__ import annotations
 
 import argparse
+import copy
 import datetime as dt
 import glob
+import hashlib
+import itertools
 import json
 import os
 import re
@@ -41,6 +44,7 @@ import yaml
 ROOT = Path(__file__).resolve().parents[2]
 IMAGE = os.environ.get("DATAOBS_LOCAL_CI_IMAGE", "dataobs/local-ci-runner:dev")
 RUNNER_DOCKERFILE = ROOT / "scripts/ci/local-runner"
+CONTEXT_LABEL = "dataobs.local-ci.context-sha256"
 REPOSITORY = "Jagadeeshck/DataObs"
 # Written heavily by the job and read back by upload-artifact: kept on per-job container
 # volumes (the macOS bind mount makes Playwright trace/screenshot writes stall context
@@ -58,9 +62,54 @@ JOB_KEYS = {
     "env",
     "outputs",
     "defaults",
+    "strategy",
+    "environment",
 }
-STEP_KEYS = {"name", "uses", "with", "run", "env", "if", "working-directory", "id"}
+# Keys a job that calls a local reusable workflow (jobs.<id>.uses) may carry.
+CALL_JOB_KEYS = {"name", "uses", "with", "secrets", "needs", "if", "permissions"}
+STRATEGY_KEYS = {"matrix", "fail-fast", "max-parallel"}
+MODELLED_ACTIONS = {
+    "actions/checkout", "actions/setup-python", "actions/setup-node", "pnpm/action-setup", "azure/setup-helm",
+    "hashicorp/setup-terraform", "docker/setup-buildx-action", "aquasecurity/trivy-action",
+    "raven-actions/actionlint", "actions/upload-artifact", "actions/download-artifact",
+    "helm/kind-action", "anchore/sbom-action",
+}  # fmt: skip
+PYTHON_VERSIONS = ("3.11", "3.12", "3.13", "3.14")
+# Actions that authenticate with or write to external systems. Never executed locally, so a
+# renamed or copied workflow still cannot publish, sign or release from this machine.
+HOSTED_ONLY_ACTIONS = {
+    "docker/login-action": "authenticates with a container registry (needs repository secrets)",
+    "docker/build-push-action": "pushes images to a registry",
+    "docker/metadata-action": "derives registry tags/labels for a publish",
+    "sigstore/cosign-installer": "installs cosign to sign release artifacts",
+    "softprops/action-gh-release": "creates a GitHub release (GitHub write API)",
+    "actions/github-script": "calls GitHub APIs with the repository token",
+}
+# Workflows that publish, sign, release or need repository secrets. Classified explicitly; the
+# runner refuses them before touching Docker. Verified by scanning .github/workflows and the
+# scripts they call (only the 127.0.0.1 gate-0 registry push in prepare_gate0_kind.sh is local).
+HOSTED_ONLY_WORKFLOWS = {
+    "release.yml": "pushes images to a registry, signs them and creates a GitHub release",
+}
+# Workflows whose certification jobs are local-safe but whose publishing job is not. Only the
+# listed jobs are hosted-only; asking for one fails, and a full run reports it as hosted-only.
+HOSTED_ONLY_JOBS = {
+    "team-0-release-candidate.yml": {
+        "publish-sign-verify": "registry login and push, cosign signing and environment production-release",
+    },
+    "beta-1-release-candidate.yml": {
+        # push: false, but load + provenance attestations through buildx are not modelled faithfully.
+        "build-scan": "docker/build-push-action image build with provenance attestations is not modelled locally",
+        "assemble-candidate": "consumes build-scan image, SBOM and scan artifacts (hosted-only)",
+        "publish": "registry login and publish with secrets.GITHUB_TOKEN and environment beta-release",
+    },
+}
+STEP_KEYS = {"name", "uses", "with", "run", "env", "if", "working-directory", "id", "shell", "continue-on-error"}
 DEFAULT_TIMEOUT_MINUTES = 360
+PNPM_IMAGE_VERSION = "10.28.1"  # keep in step with PNPM_VERSION in scripts/ci/local-runner/Dockerfile
+KIND_ACTION_KEYS = {"install_only", "version", "cluster_name", "node_image", "config", "wait"}
+SBOM_ACTION_KEYS = {"image", "path", "format", "output-file", "upload-artifact", "artifact-name"}
+BUSY_PORTS_EXIT = 75  # EX_TEMPFAIL: callers may wait and retry
 
 
 # --------------------------------------------------------------------------- shell utils
@@ -90,8 +139,8 @@ TOKEN = re.compile(
     r"\s*(?:(?P<str>'(?:[^']|'')*')|(?P<num>-?\d+(?:\.\d+)?)|(?P<op>==|!=|&&|\|\||<=|>=|[!()\[\],.<>])"
     r"|(?P<id>[A-Za-z_][A-Za-z0-9_-]*))"
 )
-FUNCTIONS = {"always", "success", "failure", "cancelled", "toJSON", "contains", "startsWith", "endsWith"}
-CONTEXTS = {"github", "inputs", "steps", "needs", "env", "runner", "job"}
+FUNCTIONS = {"always", "success", "failure", "cancelled", "toJSON", "fromJSON", "contains", "startsWith", "endsWith"}
+CONTEXTS = {"github", "inputs", "steps", "needs", "env", "runner", "job", "matrix"}
 
 
 def _tokens(text: str) -> list[tuple[str, str]]:
@@ -198,7 +247,7 @@ class Expr:
             return None
         if self.peek() == "(":
             return self.call(text)
-        if text not in CONTEXTS:
+        if text not in CONTEXTS and not (text == "secrets" and "secrets" in self.ctx):
             raise Unsupported(f"expression context {text!r} is not modelled")
         value: Any = self.ctx.get(text)
         while self.peek() in (".", "["):
@@ -230,10 +279,44 @@ class Expr:
             }[name]
         if name == "toJSON":
             return json.dumps(args[0], indent=2)
+        if name == "fromJSON":
+            if not isinstance(args[0], str):
+                return args[0]
+            try:
+                return json.loads(args[0])
+            except json.JSONDecodeError as error:
+                raise Unsupported(f"fromJSON() argument is not valid JSON: {error}") from error
         a, b = (str(x if x is not None else "") for x in args[:2])
         if name == "contains":
             return b.lower() in a.lower()
         return a.lower().startswith(b.lower()) if name == "startsWith" else a.lower().endswith(b.lower())
+
+
+def _strings(node: Any):
+    """Every string value (and key) in a parsed YAML node, unmodified."""
+    if isinstance(node, str):
+        yield node
+    elif isinstance(node, dict):
+        for key, value in node.items():
+            yield from _strings(key)
+            yield from _strings(value)
+    elif isinstance(node, list):
+        for value in node:
+            yield from _strings(value)
+
+
+def secret_references(node: Any) -> list[str]:
+    """``secrets.X`` / ``secrets[...]`` references inside ``${{ }}`` expressions of a YAML node."""
+    found = []
+    for text in _strings(node):
+        for body in re.findall(r"\$\{\{(.*?)\}\}", text, flags=re.S):
+            found += [m.group(0).strip() for m in re.finditer(r"\bsecrets\s*(?:\.\s*[\w-]+|\[)", body)]
+    return found
+
+
+def workflow_on(workflow: dict[str, Any]) -> Any:
+    """The ``on:`` block (PyYAML parses the bare key ``on`` as boolean True)."""
+    return workflow.get("on", workflow.get(True))
 
 
 def _to_text(value: Any) -> str:
@@ -268,11 +351,25 @@ class Run:
     def __init__(self, args: argparse.Namespace):
         self.args = args
         stamp = dt.datetime.now().strftime("%Y%m%d-%H%M%S")
-        self.run_id = f"local-{stamp}"
+        self.run_id = args.run_id or f"local-{stamp}"
+        if not re.fullmatch(r"local-[A-Za-z0-9._-]{1,80}", self.run_id):
+            raise SystemExit(f"--run-id must match local-[A-Za-z0-9._-]+ (got {self.run_id!r})")
         # Hosted run IDs are integers and some evidence code parses them. Local runs stay
         # distinguishable: GITHUB_ACTIONS is unset, DATAOBS_LOCAL_CI=1, summary.json says local.
         self.numeric_run_id = stamp.replace("-", "")
         self.dir = ROOT / ".local-ci" / self.run_id
+        # Runs started in the same second must not share job worktrees and logs: claim the
+        # default directory atomically and suffix it on collision.
+        (ROOT / ".local-ci").mkdir(exist_ok=True)
+        for attempt in itertools.count(2):
+            if args.run_id:
+                break
+            try:
+                self.dir.mkdir()
+                break
+            except FileExistsError:
+                self.run_id = f"local-{stamp}-{attempt}"
+                self.dir = ROOT / ".local-ci" / self.run_id
         self.artifacts = self.dir / "artifacts"
         self.logs = self.dir / "logs"
         for path in (self.artifacts, self.logs, self.dir / "ws", self.dir / "tmp"):
@@ -285,6 +382,9 @@ class Run:
         self.event_path = self.dir / "event.json"
         self.event_path.write_text(json.dumps(self._event(), indent=2))
         self.results: dict[str, dict[str, Any]] = {}
+        self.blanked_secrets: dict[str, list[str]] = {}
+        self.call_inputs: dict[str, Any] | None = None  # set for a called reusable workflow
+        self.prefix = ""  # job-key prefix of a called workflow ("<caller>--")
 
     def _resolve_sha(self) -> tuple[str, str]:
         if self.args.working_tree:
@@ -300,10 +400,22 @@ class Run:
             return {"pull_request": {"base": {"sha": self.base}, "head": {"sha": self.sha}}, "repository": repo}
         if self.event_name == "push":
             return {"before": self.base, "after": self.sha, "ref": "refs/heads/main", "repository": repo}
-        return {"inputs": dict(self.args.input), "repository": repo}
+        return {"inputs": self.dispatch_inputs(), "repository": repo}
 
-    def context(self, job_id: str, steps: dict[str, Any]) -> dict[str, Any]:
-        inputs = dict(self.args.input) if self.event_name == "workflow_dispatch" else {}
+    def dispatch_inputs(self) -> dict[str, Any]:
+        """workflow_dispatch inputs: declared defaults under ``--input`` values."""
+        if self.event_name != "workflow_dispatch":
+            return {}
+        on = workflow_on(self.workflow)
+        declared = ((on or {}).get("workflow_dispatch") or {}).get("inputs") or {} if isinstance(on, dict) else {}
+        values = {k: d["default"] for k, d in declared.items() if isinstance(d, dict) and "default" in d}
+        return {**values, **dict(self.args.input)}
+
+    def context(
+        self, job_id: str, steps: dict[str, Any], key: str | None = None, matrix: dict[str, Any] | None = None
+    ) -> dict[str, Any]:
+        key = key or job_id
+        inputs = self.call_inputs if self.call_inputs is not None else self.dispatch_inputs()
         return {
             "github": {
                 "sha": self.sha,
@@ -312,10 +424,11 @@ class Run:
                 "repository": REPOSITORY,
                 "run_id": self.numeric_run_id,
                 "run_attempt": "1",
-                "workspace": str(self.dir / "ws" / job_id),
+                "workspace": str(self.dir / "ws" / key),
                 "job": job_id,
             },
             "inputs": inputs,
+            "matrix": matrix or {},
             "steps": steps,
             "needs": {
                 n: {
@@ -325,7 +438,10 @@ class Run:
                 for n in self.needs(job_id)
             },
             "env": {},
-            "runner": {"os": "Linux", "arch": "X64", "temp": str(self.dir / "tmp" / job_id)},
+            "runner": {"os": "Linux", "arch": "X64", "temp": str(self.dir / "tmp" / key)},
+            # Only with --allow-missing-secrets: every secret is unset (empty), as on GitHub when a
+            # secret is not configured. Never real values; recorded in the summary.
+            **({"secrets": {}} if getattr(self.args, "allow_missing_secrets", False) else {}),
         }
 
     def needs(self, job_id: str) -> list[str]:
@@ -364,41 +480,40 @@ class Run:
 
 # --------------------------------------------------------------------------- job execution
 class Job:
-    def __init__(self, run: Run, job_id: str):
+    def __init__(self, run: Run, job_id: str, matrix: dict[str, Any] | None = None, index: int | None = None):
         self.run = run
         self.id = job_id
+        self.matrix = matrix
+        self.key = f"{run.prefix}{job_id}" + (f"-m{index}" if index is not None else "")
         self.spec = run.workflow["jobs"][job_id]
-        self.ws = run.dir / "ws" / job_id
-        self.tmp = run.dir / "tmp" / job_id
-        self.container = f"localci-{run.run_id}-{job_id}"[:120]
+        self.ws = run.dir / "ws" / self.key
+        self.tmp = run.dir / "tmp" / self.key
+        self.container = f"localci-{run.run_id}-{self.key}"[:120]
         self.services: list[str] = []
-        self.log = (run.logs / f"{job_id}.log").open("w")
+        self.kind_clusters: list[str] = []
+        self.log = (run.logs / f"{self.key}.log").open("w")
         self.path_prefix: list[str] = []
         self.extra_env: dict[str, str] = {}
         self.steps_ctx: dict[str, Any] = {}
         self.status = {"failed": False}
         self.outputs: dict[str, str] = {}
-        self.deadline = time.monotonic() + 60 * int(self.spec.get("timeout-minutes", DEFAULT_TIMEOUT_MINUTES))
+        timeout = render(self.spec.get("timeout-minutes", DEFAULT_TIMEOUT_MINUTES), self.ctx(), self.status)
+        self.deadline = time.monotonic() + 60 * int(timeout)
+
+    def ctx(self) -> dict[str, Any]:
+        return self.run.context(self.id, self.steps_ctx, self.key, self.matrix)
 
     def emit(self, text: str) -> None:
         self.log.write(text + "\n")
         self.log.flush()
         if self.run.args.verbose:
-            print(f"[{self.id}] {text}")
+            print(f"[{self.key}] {text}")
 
     def execute(self) -> str:
         extra = set(self.spec) - JOB_KEYS
         if extra:
             raise Unsupported(f"job keys not modelled: {sorted(extra)}")
-        if self.run.args.no_needs:
-            assumed = {"result": "success", "assumed": True}
-            for need in self.run.needs(self.id):
-                self.run.results.setdefault(need, assumed)
-        needs_failed = any(self.run.results.get(n, {}).get("result") != "success" for n in self.run.needs(self.id))
-        ctx = self.run.context(self.id, self.steps_ctx)
-        if not condition(self.spec.get("if"), ctx, {"failed": needs_failed}):
-            self.emit("job skipped by if:/needs")
-            return "skipped"
+        self.check_environment()
         self.tmp.mkdir(parents=True, exist_ok=True)
         git("worktree", "add", "--detach", "--force", str(self.ws), self.run.sha)
         try:
@@ -406,7 +521,7 @@ class Job:
             self.start_container()
             for index, step in enumerate(self.spec.get("steps", [])):
                 self.step(index, step)
-            ctx = self.run.context(self.id, self.steps_ctx)
+            ctx = self.ctx()
             self.outputs = {
                 k: _to_text(render(v, ctx, self.status)) for k, v in (self.spec.get("outputs") or {}).items()
             }
@@ -414,19 +529,38 @@ class Job:
         finally:
             self.teardown()
 
+    def check_environment(self) -> None:
+        """``environment:`` has no local meaning; a job that reads secrets cannot run without them."""
+        environment = self.spec.get("environment")
+        if environment is None:
+            return
+        name = environment.get("name") if isinstance(environment, dict) else environment
+        self.emit(
+            f"environment {render(name, self.ctx(), self.status)}: no local meaning "
+            "(no protection rules, reviewers, secrets or variables)"
+        )
+        refs = secret_references(self.spec)
+        if refs:
+            raise Unsupported(f"environment job reads {refs[0]}; environment secrets do not exist locally")
+
     # ------------------------------------------------------------------ containers
     def start_services(self) -> None:
+        ctx = self.ctx()
         for name, svc in (self.spec.get("services") or {}).items():
+            image = _to_text(render(svc.get("image"), ctx, self.status))
+            if not image:
+                self.emit(f"service {name}: skipped (image renders empty)")
+                continue
             cname = f"{self.container}-svc-{name}"[:120]
             cmd = ["docker", "run", "-d", "--name", cname]
             for port in svc.get("ports", []):
-                cmd += ["-p", str(port)]
+                cmd += ["-p", _to_text(render(str(port), ctx, self.status))]
             for key, value in (svc.get("env") or {}).items():
-                cmd += ["-e", f"{key}={value}"]
-            cmd += shlex.split(svc.get("options", "")) + [svc["image"]]
+                cmd += ["-e", f"{key}={_to_text(render(value, ctx, self.status))}"]
+            cmd += shlex.split(_to_text(render(svc.get("options", ""), ctx, self.status))) + [image]
             sh(cmd, check=True, capture_output=True)
             self.services.append(cname)
-            self.emit(f"service {name}: started {svc['image']}")
+            self.emit(f"service {name}: started {image}")
             while time.monotonic() < self.deadline:
                 state = sh(
                     [
@@ -467,7 +601,7 @@ class Job:
 
     def declared_env(self) -> dict[str, str]:
         """Workflow then job ``env:``, with ``${{ }}`` expressions rendered as GitHub does."""
-        ctx = self.run.context(self.id, self.steps_ctx)
+        ctx = self.ctx()
         declared: dict[str, str] = {}
         for env in (self.run.workflow.get("env"), self.spec.get("env")):
             for key, value in (env or {}).items():
@@ -543,7 +677,7 @@ class Job:
     def step(self, index: int, step: dict[str, Any]) -> None:
         name = step.get("name") or step.get("uses") or (step.get("run") or "").splitlines()[0][:60]
         extra = set(step) - STEP_KEYS
-        ctx = self.run.context(self.id, self.steps_ctx)
+        ctx = self.ctx()
         # Workflow/job ``env:`` is visible to ``${{ env.X }}`` in ``with:``, ``if:`` and ``run:``-adjacent keys.
         ctx["env"] = self.declared_env()
         step_id = step.get("id")
@@ -564,26 +698,36 @@ class Job:
             if "run" in step:
                 script = self.tmp / f"step-{index}.sh"
                 script.write_text(render(step["run"], ctx, self.status))
-                code = self.exec(["bash", "-e", str(script)], self.env(step_env, output_file, env_file), workdir)
+                code = self.exec(
+                    shell_command(step.get("shell"), script), self.env(step_env, output_file, env_file), workdir
+                )
             else:
                 code = self.action(step, ctx, step_env, output_file, env_file, workdir)
         except Unsupported as error:
             self.emit(f"UNSUPPORTED: {error}")
             code = 3
         outcome = "success" if code == 0 else "failure"
-        self.emit(f"--- {outcome} [{index}] {name} (exit {code})")
-        if code != 0:
+        # continue-on-error: the step's outcome is failure but its conclusion is success.
+        tolerated = code != 0 and _truthy(
+            render(step.get("continue-on-error", False), ctx, self.status) in (True, "true")
+        )
+        conclusion = "success" if tolerated else outcome
+        self.emit(f"--- {outcome} [{index}] {name} (exit {code}){' (continue-on-error)' if tolerated else ''}")
+        if code != 0 and not tolerated:
             self.status["failed"] = True
+        if code != 0:
             self.dump_container_logs(index)
         outputs = _parse_kv(output_file.read_text())
         self.extra_env.update(_parse_kv(env_file.read_text()))
         if step_id:
-            self.steps_ctx[step_id] = {"outputs": outputs, "outcome": outcome, "conclusion": outcome}
+            self.steps_ctx[step_id] = {"outputs": outputs, "outcome": outcome, "conclusion": conclusion}
 
     def action(
         self, step: dict[str, Any], ctx: dict, step_env: dict, output_file: Path, env_file: Path, workdir: Path
     ) -> int:
         uses = step["uses"].split("@")[0]
+        if uses in HOSTED_ONLY_ACTIONS:
+            raise Unsupported(f"hosted-only action {uses}: {HOSTED_ONLY_ACTIONS[uses]}; never executed locally")
         with_ = {k: _to_text(render(v, ctx, self.status)) for k, v in (step.get("with") or {}).items()}
         env = self.env(step_env, output_file, env_file)
         if uses == "actions/checkout":
@@ -594,7 +738,7 @@ class Job:
             return 0
         if uses == "actions/setup-python":
             version = with_.get("python-version", "3.11")
-            if version not in ("3.11", "3.12"):
+            if version not in PYTHON_VERSIONS:
                 raise Unsupported(f"python-version {version} not in runner image")
             # On the container's own filesystem (fresh per job, like a hosted VM): venvs on the
             # macOS bind mount are very slow, and a venv made from the /usr/local/bin symlink
@@ -607,7 +751,11 @@ class Job:
         if uses == "actions/setup-node":
             return self.setup_node(str(with_.get("node-version", "")), env)
         if uses == "pnpm/action-setup":
-            return self.require_version(["pnpm", "--version"], with_.get("version", ""), env)
+            return self.setup_pnpm(with_.get("version", ""), env)
+        if uses == "helm/kind-action":
+            return self.kind_action(with_, env)
+        if uses == "anchore/sbom-action":
+            return self.sbom_action(with_, env)
         if uses == "aquasecurity/trivy-action":
             cmd = ["trivy", "image", "--format", with_.get("format", "table")]
             if with_.get("ignore-unfixed") == "true":
@@ -640,9 +788,45 @@ class Job:
         return 0 if node_version_matches(actual, wanted) else 1
 
     def require_version(self, cmd: list[str], expected: str, env: dict[str, str]) -> int:
-        actual = sh(["docker", "exec", self.container, *cmd], capture_output=True).stdout.strip()
+        path = ":".join(self.path_prefix + [self.base_path])
+        actual = sh(["docker", "exec", "-e", f"PATH={path}", self.container, *cmd], capture_output=True).stdout.strip()
         self.emit(f"  {cmd[0]} {actual} (workflow wants {expected})")
-        return 0 if actual == expected else 1
+        return 0 if node_version_matches(actual, expected) else 1
+
+    def setup_pnpm(self, wanted: str, env: dict[str, str]) -> int:
+        """The image ships PNPM_IMAGE_VERSION; any other version is installed job-locally."""
+        if wanted and not node_version_matches(PNPM_IMAGE_VERSION, wanted):
+            prefix = f"/opt/hostedtoolcache/pnpm/{wanted}"
+            code = self.exec(["npm", "install", "-g", f"pnpm@{wanted}", "--prefix", prefix], env, self.ws)
+            if code != 0:
+                return code
+            self.path_prefix.insert(0, f"{prefix}/bin")
+        return self.require_version(["pnpm", "--version"], wanted, env)
+
+    def kind_action(self, with_: dict[str, str], env: dict[str, str]) -> int:
+        unknown = set(with_) - KIND_ACTION_KEYS
+        if unknown:
+            raise Unsupported(f"helm/kind-action inputs not modelled: {sorted(unknown)}")
+        installed = sh(["docker", "exec", self.container, "kind", "version"], capture_output=True).stdout.strip()
+        wanted = with_.get("version", "")
+        if wanted and f"kind {wanted} " not in f"{installed} ":
+            self.emit(f"  helm/kind-action: runner image has {installed!r}, workflow wants {wanted}")
+            return 1
+        if with_.get("install_only") == "true":
+            self.emit(f"  helm/kind-action: install_only; {installed} provided by the runner image")
+            return 0
+        command = kind_create_command(with_)
+        code = self.exec(command, env, self.ws)
+        if code == 0:
+            self.kind_clusters.append(command[command.index("--name") + 1])
+        return code
+
+    def sbom_action(self, with_: dict[str, str], env: dict[str, str]) -> int:
+        code = self.exec(sbom_command(with_), env, self.ws)
+        output = with_.get("output-file")
+        if code == 0 and output and with_.get("upload-artifact", "true") != "false":
+            return self.upload({"name": with_.get("artifact-name") or Path(output).name, "path": output})
+        return code
 
     def sync_container_local_outputs(self) -> None:
         """Copy container-volume output dirs to the host worktree so uploads and --keep see them."""
@@ -719,6 +903,9 @@ class Job:
                        capture_output=True)  # fmt: skip
             self.emit(f"teardown: removed compose project {project}")
         self.sync_container_local_outputs()
+        for cluster in self.kind_clusters:  # only clusters this job created
+            sh(["docker", "exec", self.container, "kind", "delete", "cluster", "--name", cluster], capture_output=True)
+            self.emit(f"teardown: deleted kind cluster {cluster}")
         sh(["docker", "rm", "-f", self.container, *self.services], capture_output=True)
         sh(["docker", "volume", "rm", "-f", f"{self.container}-node-modules"], capture_output=True)
         for i in range(len(CONTAINER_LOCAL_OUTPUT_DIRS)):
@@ -726,6 +913,37 @@ class Job:
         if not self.run.args.keep:
             sh(["git", "worktree", "remove", "--force", str(self.ws)], cwd=ROOT, capture_output=True)
         self.log.close()
+
+
+def kind_create_command(with_: dict[str, str]) -> list[str]:
+    """``kind create cluster`` arguments for helm/kind-action inputs (defaults as the action)."""
+    command = ["kind", "create", "cluster", "--name", with_.get("cluster_name") or "chart-testing"]
+    for key, flag in (("node_image", "--image"), ("config", "--config")):
+        if with_.get(key):
+            command += [flag, with_[key]]
+    return command + ["--wait", with_.get("wait") or "60s"]
+
+
+def sbom_command(with_: dict[str, str]) -> list[str]:
+    """``syft`` arguments for anchore/sbom-action inputs."""
+    unknown = set(with_) - SBOM_ACTION_KEYS
+    if unknown:
+        raise Unsupported(f"anchore/sbom-action inputs not modelled: {sorted(unknown)}")
+    if with_.get("image") and with_.get("path"):
+        raise Unsupported("anchore/sbom-action: image and path are mutually exclusive")
+    source = with_["image"] if with_.get("image") else f"dir:{with_.get('path') or '.'}"
+    output = f"{with_.get('format') or 'spdx-json'}" + (f"={with_['output-file']}" if with_.get("output-file") else "")
+    return ["syft", source, "-o", output]
+
+
+def shell_command(shell: str | None, script: Path) -> list[str]:
+    """GitHub's Linux run-step shells: default is `bash -e {0}`; explicit `shell: bash` adds
+    --noprofile --norc and pipefail. Anything else is not modelled and fails closed."""
+    if shell is None:
+        return ["bash", "-e", str(script)]
+    if shell == "bash":
+        return ["bash", "--noprofile", "--norc", "-eo", "pipefail", str(script)]
+    raise Unsupported(f"step shell {shell!r} is not modelled")
 
 
 def _parse_kv(text: str) -> dict[str, str]:
@@ -756,19 +974,223 @@ def preflight(args: argparse.Namespace) -> None:
     published = [line for line in busy.splitlines() if "->" in line and not line.startswith("localci-")]
     if published and not args.allow_busy_ports:
         names = ", ".join(line.split("\t")[0] for line in published)
-        raise SystemExit(
+        print(
             "containers already publish host ports and would collide with job stacks "
             f"(hosted jobs start on an empty VM): {names}\n"
-            "Stop them first (e.g. scripts/ci/run_local_pipeline.sh down), or pass --allow-busy-ports."
+            "Wait for them to finish and retry (exit 75), or stop your own with "
+            "scripts/ci/run_local_pipeline.sh down.",
+            file=sys.stderr,
         )
+        raise SystemExit(BUSY_PORTS_EXIT)
     if args.cold_cache:
         # Hosted jobs build with an empty layer cache; a warm local cache can keep stale
         # `apt-get upgrade` layers and make image scans disagree with hosted results.
         print("pruning Docker build cache (--cold-cache) ...", flush=True)
         sh(["docker", "builder", "prune", "-af"], check=True, capture_output=True)
-    if args.build_image or sh(["docker", "image", "inspect", IMAGE], capture_output=True).returncode != 0:
+    context = runner_context_digest()
+    inspected = sh(
+        ["docker", "image", "inspect", "-f", '{{index .Config.Labels "' + CONTEXT_LABEL + '"}}', IMAGE],
+        capture_output=True,
+    )
+    if args.build_image or inspected.returncode != 0 or inspected.stdout.strip() != context:
+        # An image built from an older Dockerfile lacks tools the workflows now need.
         print(f"building runner image {IMAGE} ...", flush=True)
-        sh(["docker", "build", "-q", "-t", IMAGE, str(RUNNER_DOCKERFILE)], check=True, capture_output=True)
+        build = ["docker", "build", "-q", "--label", f"{CONTEXT_LABEL}={context}", "-t", IMAGE, str(RUNNER_DOCKERFILE)]
+        sh(build, check=True, capture_output=True)
+
+
+def runner_context_digest() -> str:
+    """sha256 over the runner image build context, so a changed Dockerfile forces a rebuild."""
+    digest = hashlib.sha256()
+    for path in sorted(p for p in RUNNER_DOCKERFILE.rglob("*") if p.is_file()):
+        digest.update(path.relative_to(RUNNER_DOCKERFILE).as_posix().encode() + b"\0" + path.read_bytes() + b"\0")
+    return digest.hexdigest()
+
+
+def expand_matrix(strategy: dict[str, Any], ctx: dict[str, Any], status: dict[str, bool]) -> list[dict[str, Any]]:
+    """Job instances for ``strategy.matrix`` with GitHub's include/exclude semantics.
+
+    ``fail-fast`` is applied by the caller; ``max-parallel`` is ignored (instances run sequentially).
+    """
+    extra = set(strategy) - STRATEGY_KEYS
+    if extra:
+        raise Unsupported(f"strategy keys not modelled: {sorted(extra)}")
+
+    def structured(value: Any, what: str) -> Any:
+        if isinstance(value, str):
+            whole = re.fullmatch(r"\s*\$\{\{(.*)\}\}\s*", value, flags=re.S)
+            value = Expr(whole.group(1), ctx, status).evaluate() if whole else render(value, ctx, status)
+            if isinstance(value, str):
+                try:
+                    value = json.loads(value)
+                except json.JSONDecodeError as error:
+                    raise Unsupported(f"{what} is not valid JSON: {error}") from error
+        return value
+
+    matrix = structured(strategy.get("matrix"), "matrix")
+    if not isinstance(matrix, dict):
+        raise Unsupported("strategy.matrix must be a mapping or a fromJSON() string")
+    include = structured(matrix.get("include") or [], "matrix.include")
+    exclude = structured(matrix.get("exclude") or [], "matrix.exclude")
+    dims = {k: structured(v, f"matrix.{k}") for k, v in matrix.items() if k not in ("include", "exclude")}
+    if not all(isinstance(v, list) for v in dims.values()):
+        raise Unsupported("matrix dimensions must be lists")
+    combos = [dict(zip(dims, values)) for values in itertools.product(*dims.values())] if dims else []
+    combos = [c for c in combos if not any(all(k in c and c[k] == v for k, v in e.items()) for e in exclude)]
+    appended = []
+    for entry in include:
+        matched = False
+        for combo in combos:
+            if all(combo[k] == entry[k] for k in entry if k in dims):
+                matched = True
+                combo.update({k: v for k, v in entry.items() if k not in dims})
+        if not matched:
+            appended.append(dict(entry))
+    combos += appended
+    if not combos:
+        raise Unsupported("strategy.matrix produced no job instances")
+    return combos
+
+
+def matrix_label(job_id: str, combo: dict[str, Any]) -> str:
+    return f"{job_id} ({', '.join(_to_text(v) for v in combo.values())})"
+
+
+def resolve_call_inputs(callee: dict[str, Any], spec: dict[str, Any], ctx: dict[str, Any], status: dict[str, bool]):
+    """Inputs for a called workflow: ``with:`` over the callee's declared defaults, coerced by type."""
+    extra = set(spec) - CALL_JOB_KEYS
+    if extra:
+        raise Unsupported(f"reusable workflow call keys not modelled: {sorted(extra)}")
+    on = workflow_on(callee)
+    if not isinstance(on, dict) or "workflow_call" not in on:
+        raise Unsupported(f"{spec['uses']} does not declare on.workflow_call")
+    call = on["workflow_call"] or {}
+    if call.get("outputs"):
+        raise Unsupported(f"{spec['uses']} declares workflow_call outputs; not modelled")
+    secrets = spec.get("secrets")
+    if isinstance(secrets, dict):
+        for value in secrets.values():
+            render(value, ctx, status)  # a secrets.* reference raises Unsupported
+    elif secrets not in (None, "inherit"):
+        raise Unsupported("secrets: must be 'inherit' or a mapping")
+    # `secrets: inherit` is accepted only because no job in the callee reads a secret: any
+    # secrets.* expression there still fails closed in Expr.
+    declared = call.get("inputs") or {}
+    unknown = set(spec.get("with") or {}) - set(declared)
+    if unknown:
+        raise Unsupported(f"with: keys not declared by {spec['uses']}: {sorted(unknown)}")
+    inputs: dict[str, Any] = {}
+    for name, decl in declared.items():
+        decl = decl or {}
+        kind = decl.get("type", "string")
+        given = (spec.get("with") or {}).get(name, decl.get("default"))
+        value = render(given, ctx, status)
+        if kind == "boolean":
+            inputs[name] = value in (True, "true")
+        elif kind == "number":
+            inputs[name] = 0 if value in (None, "") else (float(value) if "." in str(value) else int(value))
+        else:
+            inputs[name] = _to_text(value)
+    return inputs
+
+
+def run_called_workflow(
+    run: Run, job_id: str, spec: dict[str, Any], report: dict[str, dict[str, Any]], label: str
+) -> str:
+    match = re.fullmatch(r"\./(\.github/workflows/[A-Za-z0-9_.-]+\.ya?ml)", str(spec["uses"]))
+    if not match:
+        raise Unsupported(f"only local reusable workflows (./.github/workflows/x.yml) are modelled: {spec['uses']}")
+    callee = yaml.safe_load(git("show", f"{run.sha}:{match.group(1)}"))
+    status = {"failed": False}
+    ctx = run.context(job_id, {})
+    child = copy.copy(run)
+    child.workflow = callee
+    child.call_inputs = resolve_call_inputs(callee, spec, ctx, status)
+    child.prefix = f"{run.prefix}{job_id}--"
+    child.results = {}
+    run_jobs(child, child.order([]), report, f"{label}{job_id} / ")
+    return "failure" if any(r["result"] == "failure" for r in child.results.values()) else "success"
+
+
+def run_matrix_job(run: Run, job_id: str, spec: dict[str, Any], report: dict[str, dict[str, Any]], label: str) -> str:
+    if spec.get("outputs"):
+        raise Unsupported("outputs on a matrix job are not modelled")
+    status = {"failed": False}
+    ctx = run.context(job_id, {})
+    strategy = spec["strategy"]
+    combos = expand_matrix(strategy, ctx, status)
+    fail_fast = render(strategy.get("fail-fast", True), ctx, status) not in (False, "false")
+    failed = False
+    for index, combo in enumerate(combos):
+        name = f"{label}{matrix_label(job_id, combo)}"
+        if failed and fail_fast:
+            report[name] = {"result": "cancelled", "seconds": 0}
+            print(f"  cancelled {name} (fail-fast)")
+            continue
+        started = time.monotonic()
+        print(f"  ... {name}", flush=True)
+        result = "failure"
+        try:
+            result = Job(run, job_id, combo, index).execute()
+        except Unsupported as error:
+            print(f"      unsupported: {error}")
+        except Exception as error:  # noqa: BLE001 - a broken instance must be reported, not crash the run
+            print(f"      error: {type(error).__name__}: {error}")
+        report[name] = {"result": result, "seconds": round(time.monotonic() - started)}
+        print(f"  {result:8s} {name} ({report[name]['seconds']}s)")
+        failed = failed or result == "failure"
+    return "failure" if failed else "success"
+
+
+def run_jobs(run: Run, order: list[str], report: dict[str, dict[str, Any]], label: str = "") -> None:
+    """Run jobs in order. ``run.results`` feeds ``needs``; ``report`` collects every entry for the summary."""
+    for job_id in order:
+        spec = run.workflow["jobs"][job_id]
+        started = time.monotonic()
+        name = f"{label}{job_id}"
+        if run.args.no_needs:
+            for need in run.needs(job_id):
+                run.results.setdefault(need, {"result": "success", "assumed": True})
+        needs_failed = any(run.results.get(n, {}).get("result") != "success" for n in run.needs(job_id))
+        outputs: dict[str, str] = {}
+        job = None
+        hosted_only_reason = HOSTED_ONLY_JOBS.get(Path(run.args.workflow).name, {}).get(job_id)
+        if hosted_only_reason:
+            print(f"  hosted-only {name}: {hosted_only_reason}; never executed locally")
+            run.results[job_id] = {"result": "hosted-only", "seconds": 0}
+            report[name] = {"result": "hosted-only", "seconds": 0, "reason": hosted_only_reason}
+            continue
+        if getattr(run.args, "allow_missing_secrets", False):
+            blanked = sorted(set(secret_references(spec)))
+            if blanked:
+                run.blanked_secrets[name] = blanked
+                print(f"  {name}: secrets blanked (--allow-missing-secrets): {', '.join(blanked)}")
+        try:
+            if not condition(spec.get("if"), run.context(job_id, {}), {"failed": needs_failed}):
+                result = "skipped"
+            elif "uses" in spec:
+                print(f"  ... {name} (reusable workflow {spec['uses']})", flush=True)
+                result = run_called_workflow(run, job_id, spec, report, label)
+            elif "strategy" in spec:
+                result = run_matrix_job(run, job_id, spec, report, label)
+            else:
+                print(f"  ... {name}", end="", flush=True)
+                job = Job(run, job_id)
+                result = job.execute()
+                outputs = job.outputs
+                print("\r", end="")
+        except Unsupported as error:
+            result = "failure"
+            print(f"\n      unsupported: {error}", end="")
+        except Exception as error:  # noqa: BLE001 - a broken job must be reported, not crash the run
+            result = "failure"
+            print(f"\n      error: {type(error).__name__}: {error}", end="")
+        seconds = round(time.monotonic() - started)
+        run.results[job_id] = {"result": result, "seconds": seconds}
+        if outputs:
+            run.results[job_id]["outputs"] = outputs
+        report[name] = run.results[job_id]
+        print(f"  {result:8s} {name} ({seconds}s)")
 
 
 def main() -> int:
@@ -785,8 +1207,14 @@ def main() -> int:
     parser.add_argument("--no-needs", action="store_true", help="run only the named jobs; assume needs succeeded")
     parser.add_argument("--keep", action="store_true", help="keep job worktrees for debugging")
     parser.add_argument("--allow-busy-ports", action="store_true")
+    parser.add_argument("--run-id", help="run id (local-<name>); default local-<timestamp>")
     parser.add_argument("--build-image", action="store_true", help="rebuild the runner image first")
     parser.add_argument("--cold-cache", action="store_true", help="prune Docker build cache first (hosted parity)")
+    parser.add_argument(
+        "--allow-missing-secrets",
+        action="store_true",
+        help="evaluate secrets.* as unset (empty), as GitHub does for unconfigured secrets; recorded in the summary",
+    )
     parser.add_argument("--list", action="store_true", help="list jobs and exit")
     parser.add_argument("-v", "--verbose", action="store_true", help="stream step output")
     args = parser.parse_args()
@@ -794,28 +1222,18 @@ def main() -> int:
         for job_id, job in yaml.safe_load((ROOT / args.workflow).read_text())["jobs"].items():
             print(f"{job_id:40s} {job.get('name', '')}")
         return 0
+    if Path(args.workflow).name in HOSTED_ONLY_WORKFLOWS:
+        print(
+            f"{args.workflow} is hosted-only and is never executed locally: {HOSTED_ONLY_WORKFLOWS[Path(args.workflow).name]}"
+        )
+        return 2
     preflight(args)
     run = Run(args)
     order = run.order(args.jobs)
     print(f"local CI {run.run_id}: {args.workflow} @ {run.sha[:12]} ({run.sha_source})")
     print(f"event={run.event_name} base={run.base[:12]} jobs={len(order)} logs={run.logs.relative_to(ROOT)}")
-    for job_id in order:
-        started = time.monotonic()
-        print(f"  ... {job_id}", end="", flush=True)
-        job = None
-        try:
-            job = Job(run, job_id)
-            result = job.execute()
-        except Unsupported as error:
-            result = "failure"
-            print(f"\n      unsupported: {error}", end="")
-        except Exception as error:  # noqa: BLE001 - a broken job must be reported, not crash the run
-            result = "failure"
-            print(f"\n      error: {type(error).__name__}: {error}", end="")
-        run.results[job_id] = {"result": result, "seconds": round(time.monotonic() - started)}
-        if job is not None and job.outputs:
-            run.results[job_id]["outputs"] = job.outputs
-        print(f"\r  {result:8s} {job_id} ({run.results[job_id]['seconds']}s)")
+    report: dict[str, dict[str, Any]] = {}
+    run_jobs(run, order, report)
     summary = {
         "evidence_kind": "local",
         "note": "Local Docker run. Not hosted exact-SHA evidence; cannot certify a release.",
@@ -826,10 +1244,13 @@ def main() -> int:
         "base": run.base,
         "runner_image": IMAGE,
         "build_cache": "cold" if args.cold_cache else "warm (image scans may differ from hosted; use --cold-cache)",
-        "results": run.results,
+        "results": report,
+        # Non-empty means secrets.* were evaluated as unset: such results never equal hosted ones.
+        "blanked_secrets": run.blanked_secrets,
+        "hosted_only_jobs": sorted(j for j, r in report.items() if r["result"] == "hosted-only"),
     }
     (run.dir / "summary.json").write_text(json.dumps(summary, indent=2))
-    failed = [j for j, r in run.results.items() if r["result"] == "failure"]
+    failed = [j for j, r in report.items() if r["result"] == "failure"]
     print(f"summary: {run.dir.relative_to(ROOT)}/summary.json; failed: {failed or 'none'}")
     return 1 if failed else 0
 

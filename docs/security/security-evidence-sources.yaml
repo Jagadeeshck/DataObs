@@ -1,0 +1,222 @@
+# Maps each security evidence type to the producer that can supply it for an exact SHA.
+# Consumed by scripts/security/build_evidence_inventory.py and verify_evidence_inventory.py.
+# Security-owner review is required for every change (see CODEOWNERS).
+#
+# kind:
+#   workflow_artifact  one successful workflow_dispatch run of `workflow` on the target SHA, one unexpired
+#                      artifact named `artifact`, validated member `member`.
+#   job_result         like workflow_artifact, but the named `job` must have concluded success. The run
+#                      itself may have failed in a later job (candidate dry run #1 stops at assemble).
+#   self_artifact      artifact uploaded earlier by the in-progress compliance run itself.
+# environment_class:
+#   hosted  the artifact proves behaviour of a running service/stack in a GitHub-hosted dispatch run.
+#   local   static, unit or render-only checks, even when they ran on a GitHub-hosted runner.
+#   Forced to `local` by the builder when it does not itself run on GitHub Actions.
+# producer_status (informational, never used to compute a status):
+#   existing           the workflow in this repository already emits the member.
+#   not_yet_produced   the member is defined by a later release-prerequisites change (platform run). Until
+#                      it exists the item is reported as missing, never as valid.
+# Validators: junit, state_json, envelope, phase_pass, json_object (scripts/security/build_evidence_inventory.py).
+schema_version: '1.0'
+sources:
+  unit-test:
+    kind: workflow_artifact
+    workflow: ci.yml
+    artifact: security
+    member: results.xml
+    validator: junit
+    environment_class: local
+    producer_status: existing
+    note: JUnit of tests/certification/test_security.py from the CI certification-security job.
+  audit-test:
+    kind: workflow_artifact
+    workflow: ci.yml
+    artifact: security
+    member: results.xml
+    validator: junit
+    validator_args: {testcase_regex: audit}
+    environment_class: local
+    producer_status: existing
+    note: Requires an executed passing test case whose name contains "audit"; missing today, so it fails with NO_MATCHING_TESTCASE.
+  contract-test:
+    kind: workflow_artifact
+    workflow: ci.yml
+    artifact: contracts
+    member: artifacts-contracts.xml
+    validator: junit
+    environment_class: local
+    producer_status: existing
+  security-test:
+    kind: workflow_artifact
+    workflow: beta-security-hardening.yml
+    artifact: team-0-security-hardening-evidence
+    member: evidence.json
+    validator: envelope
+    validator_args: {categories: [security, rbac, tenant-isolation]}
+    environment_class: hosted
+    producer_status: existing
+  privileged-test:
+    kind: workflow_artifact
+    workflow: team-0-privileged-access-credential-lifecycle-v1.yml
+    artifact: team-0-privileged-access-credential-lifecycle-v1-evidence
+    member: evidence.json
+    validator: state_json
+    environment_class: local
+    producer_status: existing
+    note: The producer currently writes status "pending" for every hosted report, so the item stays missing.
+  configuration-review:
+    kind: workflow_artifact
+    workflow: team-0-kubernetes-runtime-security-v1.yml
+    artifact: team-0-kubernetes-runtime-security-v1-evidence
+    member: contract-report.json
+    validator: state_json
+    environment_class: local
+    producer_status: existing
+    note: Automated chart and manifest assertions (design decision c-5, pending security-owner approval).
+  support-bundle:
+    kind: workflow_artifact
+    workflow: team-0-platform-supportability-operations-v1.yml
+    artifact: team-0-platform-supportability-operations-v1-evidence
+    member: supportability-contracts.json
+    validator: state_json
+    environment_class: local
+    producer_status: existing
+  backup-hosted:
+    kind: workflow_artifact
+    workflow: beta-backup-restore.yml
+    artifact: team-0-backup-restore-v1-evidence
+    member: evidence.json
+    validator: envelope
+    validator_args: {categories: [backup, restore, tenant-isolation]}
+    environment_class: hosted
+    producer_status: existing
+  release-gate:
+    kind: job_result
+    workflow: beta-1-release-candidate.yml
+    job: certify
+    artifact: team-0-beta-security-release-gates
+    member: capability-evidence-report.json
+    validator: json_object
+    environment_class: hosted
+    producer_status: existing
+    note: Candidate dry run certify job; the run conclusion is not used (assemble-candidate fails closed before the gate exists).
+  route-security:
+    kind: self_artifact
+    artifact: team-0-security-runtime-reports-raw
+    member: route-security-report.json
+    validator: state_json
+    environment_class: local
+    producer_status: existing
+  secret-scan:
+    kind: self_artifact
+    artifact: team-0-security-runtime-reports-raw
+    member: secret-handling-report.json
+    validator: state_json
+    environment_class: local
+    producer_status: existing
+  audit-safety:
+    kind: self_artifact
+    artifact: team-0-security-runtime-reports-raw
+    member: audit-safety-report.json
+    validator: state_json
+    environment_class: local
+    producer_status: existing
+  workflow-security:
+    kind: self_artifact
+    artifact: team-0-security-runtime-reports-raw
+    member: workflow-security-report.json
+    validator: state_json
+    environment_class: local
+    producer_status: existing
+  dependency-report:
+    kind: self_artifact
+    artifact: team-0-security-runtime-reports-raw
+    member: dependency-report.json
+    validator: state_json
+    environment_class: local
+    producer_status: existing
+    note: pip-audit and pnpm audit via scripts/security/build_dependency_report.py.
+  oidc-hosted:
+    kind: workflow_artifact
+    workflow: team-0-first-supported-platform-release-v1.yml
+    artifact: team-0-first-supported-platform-release-v1-evidence
+    member: phase-oidc.json
+    validator: phase_pass
+    environment_class: hosted
+    producer_status: not_yet_produced
+  tenant-hosted:
+    kind: workflow_artifact
+    workflow: team-0-first-supported-platform-release-v1.yml
+    artifact: team-0-first-supported-platform-release-v1-evidence
+    member: phase-tenant.json
+    validator: phase_pass
+    environment_class: hosted
+    producer_status: not_yet_produced
+  hosted-tls:
+    kind: workflow_artifact
+    workflow: team-0-first-supported-platform-release-v1.yml
+    artifact: team-0-first-supported-platform-release-v1-evidence
+    member: phase-tls.json
+    validator: phase_pass
+    environment_class: hosted
+    producer_status: not_yet_produced
+  kubernetes-report:
+    kind: workflow_artifact
+    workflow: team-0-first-supported-platform-release-v1.yml
+    artifact: team-0-first-supported-platform-release-v1-evidence
+    member: phase-k8s.json
+    validator: phase_pass
+    environment_class: hosted
+    producer_status: not_yet_produced
+    note: Observed state of the live install. The static runtime workflow reports Kind as PENDING and is not used.
+  dr-hosted:
+    kind: workflow_artifact
+    workflow: team-0-first-supported-platform-release-v1.yml
+    artifact: team-0-first-supported-platform-release-v1-evidence
+    member: phase-dr.json
+    validator: phase_pass
+    environment_class: hosted
+    producer_status: not_yet_produced
+    note: Scope depends on open decision c-3.
+  sbom:
+    kind: workflow_artifact
+    workflow: team-0-first-supported-platform-release-v1.yml
+    artifact: team-0-first-supported-platform-release-v1-evidence
+    member: supply-chain.json
+    validator: phase_pass
+    validator_args: {required_keys: [sbom]}
+    environment_class: hosted
+    producer_status: not_yet_produced
+  provenance:
+    kind: workflow_artifact
+    workflow: team-0-first-supported-platform-release-v1.yml
+    artifact: team-0-first-supported-platform-release-v1-evidence
+    member: supply-chain.json
+    validator: phase_pass
+    validator_args: {required_keys: [provenance]}
+    environment_class: hosted
+    producer_status: not_yet_produced
+  signature-verification:
+    kind: workflow_artifact
+    workflow: team-0-first-supported-platform-release-v1.yml
+    artifact: team-0-first-supported-platform-release-v1-evidence
+    member: supply-chain.json
+    validator: phase_pass
+    validator_args: {required_keys: [signature_verification]}
+    environment_class: hosted
+    producer_status: not_yet_produced
+  vulnerability-scan:
+    kind: workflow_artifact
+    workflow: team-0-first-supported-platform-release-v1.yml
+    artifact: team-0-first-supported-platform-release-v1-evidence
+    member: supply-chain.json
+    validator: phase_pass
+    validator_args: {required_keys: [vulnerability_scan]}
+    environment_class: hosted
+    producer_status: not_yet_produced
+  evidence-verification:
+    kind: derived
+    validator: verify_evidence_inventory
+    environment_class: hosted
+    producer_status: existing
+    note: Emitted by scripts/security/verify_evidence_inventory.py after it independently re-checks every other item.

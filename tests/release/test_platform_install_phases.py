@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -484,3 +485,41 @@ def test_shell_scripts_parse_and_pin_inputs(script: str) -> None:
     if script == "start_elasticsearch.sh":
         assert "add-mask" in text or "mask " in text
         assert "xpack.security.http.ssl.enabled=true" in text and "9.5.5" in text
+
+
+# --- Console CSP connect-src for the OIDC issuer (defect fix: browser could not reach the issuer under connect-src 'self') ---
+def _connect_src(*extra: str) -> str:
+    config = next(
+        d for d in _helm(*extra) if d["kind"] == "ConfigMap" and "console-nginx.conf" in (d.get("data") or {})
+    )
+    match = re.search(r"connect-src ([^\"]*)\"", config["data"]["console-nginx.conf"])
+    assert match
+    return match.group(1)
+
+
+def test_csp_connect_src_defaults_to_self_only() -> None:
+    assert _connect_src() == "'self'"
+
+
+def test_csp_connect_src_adds_only_the_exact_issuer_origin() -> None:
+    value = _connect_src(
+        "--set",
+        "console.oidcConnect.enabled=true",
+        "--set",
+        "external.oidc.issuer=https://10.1.2.3:8443/realms/dataobs",
+    )
+    assert value == "'self' https://10.1.2.3:8443"
+    assert "*" not in value and "realms" not in value
+
+
+@pytest.mark.parametrize(
+    "issuer", ["http://idp.example.test/realms/x", "https://idp.example.test;script-src *", "idp.example.test"]
+)
+def test_csp_connect_src_rejects_unsafe_issuers(issuer: str) -> None:
+    with pytest.raises(AssertionError):
+        _helm("--set", "console.oidcConnect.enabled=true", "--set-string", f"external.oidc.issuer={issuer}")
+
+
+def test_platform_overlay_enables_issuer_connect_for_the_console_only() -> None:
+    overlay = render.render_overlay(_supply_chain(), elasticsearch_ip="172.18.0.250", keycloak_ip="172.18.0.251")
+    assert overlay["console"]["oidcConnect"] == {"enabled": True} and "oidcConnect" not in overlay["api"]

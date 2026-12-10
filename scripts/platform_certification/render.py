@@ -88,6 +88,8 @@ def render_overlay(
             "image": _image_values(by_name[name], tag),
             "resources": SMALL_RESOURCES,
         }
+        if name == "console":
+            section["oidcConnect"] = {"enabled": True}
         if name in ("api", "console"):
             section["pdb"] = {"enabled": False}
             section["ingress"] = {"enabled": False}

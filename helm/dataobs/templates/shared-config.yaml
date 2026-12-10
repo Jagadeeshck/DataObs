@@ -1,3 +1,11 @@
+{{- $connectSrc := "'self'" }}
+{{- if and .Values.console.oidcConnect.enabled .Values.external.oidc.issuer }}
+{{- $issuer := urlParse .Values.external.oidc.issuer }}
+{{- if or (ne $issuer.scheme "https") (not $issuer.host) (regexMatch "[\\s;,'*\"]" $issuer.host) }}
+{{- fail "external.oidc.issuer must be an https URL with a plain host to be added to the Console CSP connect-src" }}
+{{- end }}
+{{- $connectSrc = printf "'self' %s://%s" $issuer.scheme $issuer.host }}
+{{- end -}}
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -26,7 +34,7 @@ data:
       add_header X-Content-Type-Options nosniff always;
       add_header Referrer-Policy no-referrer always;
       add_header X-Frame-Options DENY always;
-      add_header Content-Security-Policy "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; connect-src 'self'" always;
+      add_header Content-Security-Policy "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; connect-src {{ $connectSrc }}" always;
       location = /healthz { access_log off; return 200 'ok'; }
       location /assets/ { expires 1y; add_header Cache-Control "public, immutable"; }
       location / { try_files $uri $uri/ /index.html; }

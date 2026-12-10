@@ -187,6 +187,9 @@ api:
     timeoutSeconds: 3
     failureThreshold: 3
 console:
+  # Opt in to add the exact external.oidc.issuer origin (https scheme, host, port) to the Console CSP connect-src so the browser can reach the issuer.
+  oidcConnect:
+    enabled: false
   securityHeaders:
     contentSecurityPolicy: "default-src 'self'; connect-src 'self'; frame-ancestors 'none'"
     strictTransportSecurity: "max-age=31536000; includeSubDomains"

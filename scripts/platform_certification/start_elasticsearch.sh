@@ -23,10 +23,13 @@ chmod 644 "$tls/ca.crt"
 ES_PASSWORD="${ES_PASSWORD:-$(random_secret)}"; mask "$ES_PASSWORD"
 printf '%s' "$ES_PASSWORD" >"$PLATFORM_WORK_DIR/es-password"; chmod 600 "$PLATFORM_WORK_DIR/es-password"
 docker rm -f "$ES_CONTAINER" >/dev/null 2>&1 || true
+# Shared filesystem snapshot repository (single node). World-writable only because the container user differs from the runner user.
+mkdir -p "$PLATFORM_WORK_DIR/snapshots"; chmod 777 "$PLATFORM_WORK_DIR/snapshots"
 docker run -d --name "$ES_CONTAINER" --network "$KIND_NETWORK" --ip "$ES_IP" \
   -e discovery.type=single-node -e xpack.security.enabled=true -e xpack.security.http.ssl.enabled=true \
   -e xpack.security.http.ssl.key=certs/elasticsearch.key -e xpack.security.http.ssl.certificate=certs/elasticsearch.crt \
-  -e xpack.security.http.ssl.certificate_authorities=certs/ca.crt -e ELASTIC_PASSWORD="$ES_PASSWORD" -e ES_JAVA_OPTS="-Xms1g -Xmx1g" \
+  -e xpack.security.http.ssl.certificate_authorities=certs/ca.crt -e ELASTIC_PASSWORD="$ES_PASSWORD" -e ES_JAVA_OPTS="-Xms1g -Xmx1g" -e path.repo=/snapshots \
+  -v "$PLATFORM_WORK_DIR/snapshots:/snapshots" \
   -v "$tls/elasticsearch.key:/usr/share/elasticsearch/config/certs/elasticsearch.key:ro" -v "$tls/elasticsearch.crt:/usr/share/elasticsearch/config/certs/elasticsearch.crt:ro" \
   -v "$tls/ca.crt:/usr/share/elasticsearch/config/certs/ca.crt:ro" \
   "$ES_IMAGE" >/dev/null

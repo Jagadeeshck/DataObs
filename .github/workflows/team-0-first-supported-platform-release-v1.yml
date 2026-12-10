@@ -199,7 +199,18 @@ jobs:
       - name: External Elasticsearch 9.5.5 with TLS and authentication
         run: bash scripts/platform_certification/start_elasticsearch.sh
       - name: Keycloak realm
+        env:
+          # Registered redirect origin for the Playwright journey (loopback port-forward of the Console service).
+          CONSOLE_ORIGIN: http://127.0.0.1:18081
         run: bash scripts/platform_certification/start_keycloak.sh
+      - uses: pnpm/action-setup@v4
+        with: {version: 10.28.1}
+      - uses: actions/setup-node@v4
+        with: {node-version: '22', cache: pnpm, cache-dependency-path: ui/dataobs-console/pnpm-lock.yaml}
+      - name: Console dependencies and Chromium for the live journey
+        run: |
+          pnpm --dir ui/dataobs-console install --frozen-lockfile
+          pnpm --dir ui/dataobs-console exec playwright install --with-deps chromium
       - name: Phase install
         env:
           REGISTRY_USERNAME: ${{ github.actor }}
@@ -207,6 +218,33 @@ jobs:
         run: bash scripts/platform_certification/install_phase.sh
       - name: Phase upgrade
         run: bash scripts/platform_certification/upgrade_phase.sh
+      - name: Phase oidc
+        if: always()
+        run: bash scripts/platform_certification/live_phase.sh oidc
+      - name: Phase hosted-tls
+        if: always()
+        run: bash scripts/platform_certification/live_phase.sh hosted-tls
+      - name: Phase tenant
+        if: always()
+        run: bash scripts/platform_certification/live_phase.sh tenant
+      - name: Phase network-policy
+        if: always()
+        run: bash scripts/platform_certification/live_phase.sh network-policy
+      - name: Phase audit-redaction
+        if: always()
+        run: bash scripts/platform_certification/live_phase.sh audit-redaction
+      - name: Phase browser
+        if: always()
+        run: bash scripts/platform_certification/live_phase.sh browser
+      - name: Phase backup-restore
+        if: always()
+        run: bash scripts/platform_certification/live_phase.sh backup-restore
+      - name: Phase restore-drill
+        if: always()
+        env:
+          REGISTRY_USERNAME: ${{ github.actor }}
+          REGISTRY_PASSWORD: ${{ secrets.GITHUB_TOKEN }}
+        run: bash scripts/platform_certification/live_phase.sh restore-drill
       - name: Phase k8s
         if: always()
         run: bash scripts/platform_certification/k8s_phase.sh
@@ -220,7 +258,7 @@ jobs:
         if: always()
         run: |
           set -Eeuo pipefail
-          for phase in install upgrade k8s; do
+          for phase in install upgrade oidc hosted-tls tenant network-policy audit-redaction browser backup-restore restore-drill k8s; do
             python scripts/platform_certification/phases.py validate "$PLATFORM_WORK_DIR/phases/phase-${phase}.json" --phase "$phase" --target-sha "$TARGET_SHA"
             python -c 'import json,sys; d=json.load(open(sys.argv[1])); assert d["status"]=="pass" and d["skipped"]==0 and d["run_id"]==sys.argv[2], d["status"]' "$PLATFORM_WORK_DIR/phases/phase-${phase}.json" "$GITHUB_RUN_ID"
           done

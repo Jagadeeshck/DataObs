@@ -2,7 +2,7 @@
 
 from packages.elastic_store.manifest import migrations
 
-ELASTICSEARCH_VERSION = "9.5.5"
+ELASTICSEARCH_VERSION = "9.6.0"
 REPOSITORY = "Jagadeeshck/DataObs"
 
 

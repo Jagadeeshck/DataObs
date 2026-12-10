@@ -2,7 +2,7 @@
 # ──────────────────────────────────────────────────────────────────────────────
 # DataObs — one-command local MVP stack launcher
 #
-# Boots Elasticsearch 9.5.5 + migrations + demo-seed + API + Console locally.
+# Boots Elasticsearch 9.6.0 + migrations + demo-seed + API + Console locally.
 # Run this from your own terminal (needs Docker Desktop with socket access).
 #
 #   ./scripts/run-mvp-local.sh          # start the stack
@@ -30,7 +30,7 @@ fi
 
 case "${1:-up}" in
   up)
-    echo "Starting DataObs MVP stack (ES 9.5.5 → migrations → seed → API → Console)…"
+    echo "Starting DataObs MVP stack (ES 9.6.0 → migrations → seed → API → Console)…"
     $COMPOSE --env-file "$ENV_FILE" -f "$COMPOSE_FILE" up --build -d
     echo
     echo "Waiting for the API to become healthy…"

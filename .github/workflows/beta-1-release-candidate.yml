@@ -110,6 +110,7 @@ jobs:
       - name: Wait for Elasticsearch readiness
         run: python scripts/ci/wait_for_elasticsearch.py --url http://localhost:9200 --timeout 120
       - name: Repository, contract, migration and permission gates
+        shell: bash
         run: |
           mkdir -p "$EVIDENCE_DIR"
           echo "TERMINAL_MIGRATION=$(python scripts/release/release_metadata.py)" >> "$GITHUB_ENV"
@@ -148,6 +149,7 @@ jobs:
         env:
           DATAOBS_SMOKE_VALUES: ${{ secrets.DATAOBS_SMOKE_VALUES }}
           DATAOBS_UPGRADE_VALUES: ${{ secrets.DATAOBS_UPGRADE_VALUES }}
+        shell: bash
         run: |
           if [[ -z "$DATAOBS_SMOKE_VALUES" || -z "$DATAOBS_UPGRADE_VALUES" ]]; then
             printf '{"status":"pending","reason_code":"hosted_values_unavailable","redaction_status":"passed"}\n' > "$EVIDENCE_DIR/deployment-smoke-report.json"

@@ -79,6 +79,7 @@ jobs:
         env:
           RUN_INTEGRATION_TESTS: "1"
           ELASTICSEARCH_URL: http://localhost:9200
+        shell: bash
         run: |
           python -m pytest tests/integration/incident_migration_occ -q --junitxml=incident-migration-occ.xml | tee concurrency-test-summary.txt
       - name: Capture redacted mapping snapshots
@@ -815,6 +816,7 @@ jobs:
         env:
           REQUESTED_SCOPE: ${{ github.event_name == 'workflow_dispatch' && inputs.certification_scope || 'all' }}
           JOB_RESULTS: '{"contracts":"${{ needs.certification-contracts.result }}","migrations-incidents":"${{ needs.certification-migrations-incidents.result }}","postgres":"${{ needs.certification-postgres.result }}","kafka":"${{ needs.certification-kafka.result }}","openlineage-product":"${{ needs.certification-openlineage-product.result }}","browser":"${{ needs.certification-browser.result }}","security":"${{ needs.certification-security.result }}"}'
+        shell: bash
         run: |
           python scripts/certification/validate_job_results.py "$REQUESTED_SCOPE" "$JOB_RESULTS" | tee artifacts/job-results.json
           python scripts/certification/redact_artifacts.py artifacts

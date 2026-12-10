@@ -40,6 +40,7 @@ jobs:
         run: mkdir -p ../../evidence && pnpm typecheck && pnpm lint && pnpm format:check && pnpm exec vitest run --reporter=junit --outputFile=../../evidence/console-observability-junit.xml
       - name: Production, bundle, performance, and source-map gates
         working-directory: ui/dataobs-console
+        shell: bash
         run: pnpm build && pnpm bundle:check | tee ../../evidence/bundle-report.txt && pnpm performance:check | tee ../../evidence/performance-budget.txt && ! find dist -name '*.map' -print -quit | grep .
       - name: Browser, accessibility, and mock OTLP journeys
         working-directory: ui/dataobs-console
@@ -51,6 +52,7 @@ jobs:
           pnpm playwright --reporter=html,junit
           cp -R playwright-report ../../evidence/playwright-report
       - name: Repository policy gates
+        shell: bash
         run: |
           python scripts/check_merge_conflict_markers.py | tee evidence/merge-markers.txt
           python scripts/check_team_boundaries.py | tee evidence/team-boundaries.txt

@@ -7,12 +7,12 @@
 | Measure | Count |
 |---|---:|
 | Controls | 30 |
-| Implemented | 12 |
-| Locally tested | 16 |
-| Hosted tested | 2 |
-| Independently verified | 0 |
+| Implemented (declared ceiling) | 12 |
+| Locally tested (declared ceiling) | 16 |
+| Hosted tested (declared ceiling, not evidence-backed) | 2 |
+| Independently verified (declared ceiling) | 0 |
 | Missing/stale/failed/partial/unvalidated evidence entries | 30 |
 | Blocking findings | 2 |
 | Active exceptions | 0 |
 
-Implemented does not mean verified. Local tests do not mean hosted tests. Missing evidence never passes. Current-release hosted tenant, OIDC/TLS, backup/DR and exact-SHA vulnerability/SBOM/provenance/signature evidence remain absent or unvalidated. No numeric security score or external certification is asserted.
+Control state counts are declared ceilings from `security-controls.yaml`, not evidence-backed states; the effective state is capped by valid same-SHA evidence. Implemented does not mean verified. Local tests do not mean hosted tests. Missing evidence never passes. Current-release hosted tenant, OIDC/TLS, backup/DR and exact-SHA vulnerability/SBOM/provenance/signature evidence remain absent or unvalidated. No numeric security score or external certification is asserted.

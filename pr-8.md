@@ -31,6 +31,10 @@ No waivers and no `not_applicable`.
 - No mandatory tests skipped.
 
 ## Shared-path impact / merge order
+**Hard dependency: merge only after PR 1 (`team-0/security-evidence-binding`) is on `main`.** The pre-PR-1 evaluator accepts local evidence at `hosted_tested`, so these ceilings are unsafe without it. Do not merge this branch before PR 1 and PR 2.
+
+Posture doc counts are declared ceilings (labelled as such), not evidence-backed states.
+
 `docs/security/` is shared with Team 0 review. Merge LAST of the code PRs, after PR 1 and 2. Merging changes `main`, so prior SHA-bound evidence is invalidated and must be re-run on frozen SHA S.
 
 ## Hosted dispatch (user-approved only; not run)

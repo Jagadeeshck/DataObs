@@ -1,0 +1,175 @@
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pytest
+import yaml
+
+from scripts.platform_certification import supply_chain as sc
+
+ROOT = Path(__file__).resolve().parents[2]
+WORKFLOW = ROOT / ".github/workflows/team-0-first-supported-platform-release-v1.yml"
+SHA = "a" * 40
+DIGEST = "sha256:" + "b" * 64
+IDENTITY = "https://github.com/o/r/.github/workflows/team-0-first-supported-platform-release-v1.yml@refs/heads/x"
+CLEAN = {"Results": [{"Vulnerabilities": [{"Severity": "HIGH"}]}]}
+CRITICAL = {"Results": [{"Vulnerabilities": [{"Severity": "CRITICAL"}]}]}
+
+
+def record(component: str, *, report=CLEAN, sig=True, att=True) -> dict:
+    return sc.build_record(component, f"r/{component}@{DIGEST}", DIGEST, b"sbom", report, sig, att)
+
+
+def document(records: list[dict], chart_sig: str = "verified") -> dict:
+    chart = {"image": f"r/charts/dataobs@{DIGEST}", "digest": DIGEST, "signature_verification": chart_sig}
+    return sc.build_document(
+        records, sha=SHA, candidate_version="1.0.0-rc.1", run_id="1", run_attempt="1",
+        signer_identity=IDENTITY, issuer="https://token.actions.githubusercontent.com", chart=chart,
+    )  # fmt: skip
+
+
+def all_records(**kwargs) -> list[dict]:
+    return [record(c, **kwargs) for c in sc.REQUIRED_COMPONENTS]
+
+
+def test_parse_digest_accepts_bare_and_helm_output():
+    assert sc.parse_digest(DIGEST) == DIGEST
+    assert sc.parse_digest(f"Pushed: x\nDigest: {DIGEST}\n") == DIGEST
+
+
+@pytest.mark.parametrize("text", ["", "sha256:abc", f"Digest: {DIGEST}\nDigest: sha256:{'c' * 64}"])
+def test_parse_digest_rejects_missing_short_or_ambiguous(text):
+    with pytest.raises(ValueError):
+        sc.parse_digest(text)
+
+
+def test_image_reference_is_digest_pinned_and_validated():
+    assert sc.image_reference("ghcr.io/o/s", "api", DIGEST) == f"ghcr.io/o/s/api@{DIGEST}"
+    with pytest.raises(ValueError):
+        sc.image_reference("ghcr.io/o/s", "api", "latest")
+
+
+def test_critical_count_and_malformed_report_is_not_zero():
+    assert sc.critical_count(CRITICAL) == 1
+    assert sc.critical_count(CLEAN) == 0
+    with pytest.raises(ValueError):
+        sc.critical_count({})
+
+
+def test_pass_document_requires_all_components_verified():
+    doc = document(all_records())
+    assert doc["status"] == "pass"
+    assert sc.validate(doc) == []
+
+
+def test_unverified_signature_or_attestation_never_passes():
+    assert document(all_records(sig=False))["status"] == "fail"
+    assert document(all_records(att=False))["status"] == "fail"
+    assert document(all_records(), chart_sig="failed")["status"] == "fail"
+
+
+def test_critical_scan_and_missing_component_never_pass():
+    assert document(all_records(report=CRITICAL))["status"] == "fail"
+    assert document(all_records()[:-1])["status"] == "fail"
+
+
+def test_hand_edited_pass_is_rejected_by_validate():
+    doc = document(all_records(sig=False))
+    doc["status"] = "pass"
+    assert any("not scanned clean and verified" in e for e in sc.validate(doc))
+
+
+def test_schema_rejects_bad_digest_unpinned_image_and_extra_keys():
+    doc = document(all_records())
+    doc["components"][0]["digest"] = "latest"
+    doc["components"][1]["image"] = "r/x:tag"
+    doc["components"][2]["extra"] = 1
+    errors = sc.validate(doc)
+    assert len(errors) >= 3
+
+
+def test_cli_assemble_exits_nonzero_unless_pass(tmp_path):
+    records = tmp_path / "records"
+    records.mkdir()
+    for rec in all_records(sig=False):
+        (records / f"{rec['component']}.json").write_text(json.dumps(rec))
+    out = tmp_path / "supply-chain.json"
+    args = ["assemble", "--records-dir", str(records), "--sha", SHA, "--candidate-version", "1.0.0-rc.1"]
+    args += ["--run-id", "1", "--run-attempt", "1", "--certificate-identity", IDENTITY, "--output", str(out)]
+    assert sc.main(args) == 1
+    assert json.loads(out.read_text())["status"] == "fail"
+
+
+def test_cleanup_selects_only_run_owned_versions():
+    versions = [
+        {"id": 1, "name": DIGEST, "metadata": {"container": {"tags": ["run-5-1"]}}},
+        {"id": 2, "name": "sha256:" + "d" * 64, "metadata": {"container": {"tags": ["run-4-1"]}}},
+        {"id": 3, "name": "sha256:" + "e" * 64, "metadata": {"container": {"tags": [f"sha256-{'b' * 64}.sig"]}}},
+        {"id": 4, "name": "sha256:" + "f" * 64, "metadata": {"container": {"tags": ["latest"]}}},
+    ]
+    assert sc.select_run_owned_versions(versions, "run-5-1", {DIGEST}) == [1, 3]
+
+
+def test_producer_output_is_not_a_platform_pass():
+    """supply-chain.json is not supported-platform.json; the selector contract stays unsatisfied by this stage."""
+    doc = document(all_records())
+    assert "evidence_class" not in doc and "independently_verified" not in doc
+
+
+# --- workflow structure ---
+def _wf() -> dict:
+    return yaml.safe_load(WORKFLOW.read_text())
+
+
+def test_workflow_has_no_evidence_reads_or_exit_placeholder():
+    text = WORKFLOW.read_text()
+    assert "evidence/" not in text.replace("image-evidence/", "").replace("supply-chain-evidence/", "")
+    assert "exit 1 #" not in text and "decide" not in _wf()["jobs"]
+    assert "first_supported_platform.py" not in text and "release-gates-v1" not in text
+
+
+def test_workflow_dispatch_only_with_two_inputs_and_identity_checks_kept():
+    wf = _wf()
+    triggers = wf.get("on") or wf.get(True)
+    assert list(triggers) == ["workflow_dispatch"]
+    assert set(triggers["workflow_dispatch"]["inputs"]) == {"target_sha", "candidate_version"}
+    steps = json.dumps(wf["jobs"]["identity"])
+    for needle in (
+        "git rev-parse HEAD", "current_terminal_migration.py", "check_migration_immutability.py", "check_release_metadata.py"
+    ):  # fmt: skip
+        assert needle in steps
+
+
+def test_scan_runs_before_login_with_no_registry_privileges():
+    jobs = _wf()["jobs"]
+    scan = jobs["build-scan"]
+    assert scan["permissions"] == {"contents": "read"}
+    assert "docker/login-action" not in json.dumps(scan)
+    gate = [s for s in scan["steps"] if s.get("name") == "Enforce critical vulnerability policy"][0]
+    assert gate["with"]["severity"] == "CRITICAL" and gate["with"]["exit-code"] == "1"
+    stage = jobs["build-stage-sign"]
+    assert "build-scan" in stage["needs"]
+    assert stage["environment"] == "release-candidate"
+    assert stage["permissions"] == {"contents": "read", "packages": "write", "id-token": "write"}
+
+
+def test_signature_verification_pins_workflow_identity_and_issuer():
+    text = WORKFLOW.read_text()
+    assert 'identity="https://github.com/${GITHUB_WORKFLOW_REF}"' in text
+    assert 'issuer="https://token.actions.githubusercontent.com"' in text
+    assert "--certificate-identity-regexp" not in text
+    assert text.count('--certificate-identity "$identity"') >= 4
+
+
+def test_cleanup_always_runs_with_run_scoped_selection():
+    cleanup = _wf()["jobs"]["cleanup"]
+    assert cleanup["if"] == "always()"
+    assert "cleanup-select" in json.dumps(cleanup) and "RUN_TAG" in json.dumps(cleanup)
+
+
+def test_matrix_matches_beta_candidate_images():
+    beta = yaml.safe_load((ROOT / ".github/workflows/beta-1-release-candidate.yml").read_text())
+    expected = beta["jobs"]["build-scan"]["strategy"]["matrix"]["include"]
+    assert _wf()["jobs"]["build-scan"]["strategy"]["matrix"]["include"] == expected
+    assert tuple(m["component"] for m in expected) == sc.REQUIRED_COMPONENTS

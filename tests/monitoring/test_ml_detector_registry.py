@@ -187,3 +187,18 @@ def test_tenant_isolation_in_doc_id():
     assert (ML_DETECTOR_INDEX, "tenant-a:production:shared") in es.docs
     assert (ML_DETECTOR_INDEX, "tenant-b:production:shared") in es.docs
     assert reg.get("tenant-a", "production", "shared")["ml_job_id"] == "dataobs-tenant-a-production-shared"
+
+
+def test_config_carries_tenant_environment_monitor_scope_and_tenant_index():
+    cfg = detector_config_for_monitor(_Monitor("m1", "tenant-a", "production", _MT.VOLUME))
+    assert (cfg.tenant_id, cfg.environment, cfg.monitor_id) == ("tenant-a", "production", "m1")
+    assert cfg.index_pattern == "dataobs-quality-results-tenant-a"
+    fresh = detector_config_for_monitor(_Monitor("m2", "tenant-a", "production", _MT.FRESHNESS))
+    assert fresh.index_pattern == "dataobs-freshness*" and fresh.tenant_id == "tenant-a"
+
+
+def test_register_unsafe_scope_fails_closed_without_ml_calls():
+    reg, es, ml = _registry()
+    record = reg.register(_Monitor("m1", "tenant-*", "production", _MT.VOLUME))
+    assert record.provisioning_state == "error" and record.last_error_code == "invalid_monitor_scope"
+    assert ml.ensured == []

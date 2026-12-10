@@ -60,6 +60,9 @@ class QualityRunner:
                 attributes[f"dataobs.{name}"] = str(config[name])
         tracer = trace.get_tracer("dataobs.quality.runner")
         with tracer.start_as_current_span("dataobs.quality.check", attributes=attributes) as span:
+            if check.check_type == "ml_anomaly":
+                # Authoritative scope comes from the runner, never from operator-supplied config.
+                config = {**config, "tenant_id": tenant_id, "environment": environment}
             result = check.run(config, connection)
             span.set_attribute("dataobs.check.status", result.status)
             span.set_attribute("dataobs.check.severity", result.severity)

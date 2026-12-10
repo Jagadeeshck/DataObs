@@ -65,6 +65,10 @@ class FreshnessConfig:
     s3_prefix: Optional[str] = None
     glue_database: Optional[str] = None
     glue_table: Optional[str] = None
+    # Isolation scope written onto every result so per-monitor ML datafeeds can filter on it.
+    tenant_id: Optional[str] = None
+    environment: Optional[str] = None
+    monitor_id: Optional[str] = None
 
 
 @dataclass
@@ -77,13 +81,16 @@ class FreshnessResult:
     severity: str
     max_age_seconds: float
     details: dict = field(default_factory=dict)
+    tenant_id: Optional[str] = None
+    environment: Optional[str] = None
+    monitor_id: Optional[str] = None
 
     @property
     def age_minutes(self) -> Optional[float]:
         return self.age_seconds / 60 if self.age_seconds is not None else None
 
     def to_es_doc(self) -> dict:
-        return {
+        doc = {
             "@timestamp": self.checked_at.isoformat(),
             "dataset": self.dataset_name,
             "check_type": "freshness",
@@ -96,6 +103,13 @@ class FreshnessResult:
             "status": "FAIL" if self.is_stale else "PASS",
             "details": self.details,
         }
+        if self.tenant_id:
+            doc["tenant_id"] = self.tenant_id
+        if self.environment:
+            doc["environment"] = self.environment
+        if self.monitor_id:
+            doc["check_id"] = self.monitor_id
+        return doc
 
 
 class FreshnessMonitor:
@@ -145,6 +159,9 @@ class FreshnessMonitor:
                     severity=config.severity,
                     max_age_seconds=max_age_seconds,
                     details={"error": "Could not determine last update time"},
+                    tenant_id=config.tenant_id,
+                    environment=config.environment,
+                    monitor_id=config.monitor_id,
                 )
             else:
                 age_seconds = (now - last_updated).total_seconds()
@@ -159,6 +176,9 @@ class FreshnessMonitor:
                     severity=config.severity,
                     max_age_seconds=max_age_seconds,
                     details={"source_type": config.source_type},
+                    tenant_id=config.tenant_id,
+                    environment=config.environment,
+                    monitor_id=config.monitor_id,
                 )
 
                 attrs = {
@@ -195,6 +215,9 @@ class FreshnessMonitor:
                 severity="critical",
                 max_age_seconds=max_age_seconds,
                 details={"error": str(exc)},
+                tenant_id=config.tenant_id,
+                environment=config.environment,
+                monitor_id=config.monitor_id,
             )
 
         self._index_result(result)

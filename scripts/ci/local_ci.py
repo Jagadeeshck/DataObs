@@ -544,6 +544,8 @@ class Job:
         name = step.get("name") or step.get("uses") or (step.get("run") or "").splitlines()[0][:60]
         extra = set(step) - STEP_KEYS
         ctx = self.run.context(self.id, self.steps_ctx)
+        # Workflow/job ``env:`` is visible to ``${{ env.X }}`` in ``with:``, ``if:`` and ``run:``-adjacent keys.
+        ctx["env"] = self.declared_env()
         step_id = step.get("id")
         if extra:
             raise Unsupported(f"step {name!r} keys not modelled: {sorted(extra)}")

@@ -27,12 +27,27 @@ def exact_sha(value: str) -> str:
     return value
 
 
+def reject_tracked_or_existing(destination: Path) -> None:
+    """Output must be a fresh run-scoped directory, never an existing or committed tree."""
+    if destination.exists():
+        raise FileExistsError(
+            f"{destination}: output must be a fresh run-scoped directory; it already exists "
+            "(a committed historical evidence tree must never be reused as output)"
+        )
+    probe = subprocess.run(
+        ["git", "ls-files", "--", str(destination)], capture_output=True, text=True, check=False  # noqa: S603,S607
+    )
+    if probe.returncode == 0 and probe.stdout.strip():
+        raise FileExistsError(f"{destination}: path is tracked in git; refusing to write evidence into it")
+
+
 def build(source: Path, destination: Path, sha: str, provenance: dict[str, str]) -> dict:
     if source.resolve() == destination.resolve():
         raise ValueError("source and destination must differ")
     missing = [name for name in REQUIRED_REPORTS if not (source / name).is_file()]
     if missing:
         raise FileNotFoundError("missing mandatory current-run reports: " + ", ".join(missing))
+    reject_tracked_or_existing(destination)
     destination.mkdir(parents=True, exist_ok=False)
     inventory = []
     for name in REQUIRED_REPORTS:

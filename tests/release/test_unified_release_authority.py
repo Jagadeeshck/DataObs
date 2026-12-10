@@ -242,3 +242,44 @@ def test_capability_gate_binding_accepts_passing_report_and_workflow_uses_it():
     text = (ROOT / ".github/workflows/beta-1-release-candidate.yml").read_text()
     assert "capability_gate_binding" in text and "'capability_gate':capability" in text
     assert text.index("capability_gate_binding") < text.index("release_authorized':True")
+
+
+def _assemble_job():
+    import yaml
+
+    workflow = yaml.safe_load((ROOT / ".github/workflows/beta-1-release-candidate.yml").read_text())
+    return workflow["jobs"]["assemble-candidate"]
+
+
+def test_assemble_candidate_selects_producer_evidence_before_authorization():
+    job = _assemble_job()
+    names = [step.get("name", "") for step in job["steps"]]
+    select = names.index("Select exact-SHA security and supported-platform producer evidence")
+    assert select < names.index("Create fail-closed exact-SHA release authorization")
+    step = job["steps"][select]
+    assert step["env"]["GH_TOKEN"] == "${{ github.token }}"
+    assert "select_producer_evidence.py" in step["run"] and "--target-sha" in step["run"]
+    assert job["permissions"].get("actions") == "read"  # needed to list runs and download artifacts
+
+
+def test_assemble_candidate_never_reads_committed_evidence_tree():
+    import re
+
+    text = "\n".join(str(step.get("run", "")) for step in _assemble_job()["steps"])
+    assert not re.search(
+        r"(?<![\w-])evidence/(?!\*)", text.replace("certification-evidence/", "").replace("image-evidence/", "")
+    )
+    selector = (ROOT / "scripts/release/select_producer_evidence.py").read_text()
+    assert '"evidence/' not in selector and "'evidence/" not in selector
+
+
+def test_authorization_step_keeps_enforcement_unweakened():
+    run = "\n".join(str(s.get("run", "")) for s in _assemble_job()["steps"])
+    for required in (
+        "test -f certification-evidence/security-release-gate.json",
+        "--enforce",
+        "gate['state']=='PASS'",
+        "platform.get('status')=='pass' and platform.get('platform')",
+        "capability_gate_binding",
+    ):
+        assert required in run

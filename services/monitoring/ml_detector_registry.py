@@ -28,7 +28,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Any, Optional
 
-from src.analytics.elasticsearch_ml import ElasticsearchMLManager, MLJobConfig
+from src.analytics.elasticsearch_ml import ElasticsearchMLManager, MLJobConfig, validate_scope
 
 if TYPE_CHECKING:
     from elasticsearch import Elasticsearch
@@ -43,10 +43,10 @@ ML_DETECTOR_INDEX = "dataobs-ml-anomaly-detectors-v1"
 # Each entry: (detector_function, detector_field, index_pattern_template).
 _DETECTOR_MAP = {
     "freshness": ("high_mean", "age_seconds", "dataobs-freshness*"),
-    "volume": ("mean", "row_count", "dataobs-quality-results*"),
-    "metric": ("mean", "metric_value", "dataobs-quality-results*"),
-    "throughput": ("mean", "metric_value", "dataobs-quality-results*"),
-    "error_rate": ("high_mean", "metric_value", "dataobs-quality-results*"),
+    "volume": ("mean", "row_count", "dataobs-quality-results-{tenant}"),
+    "metric": ("mean", "metric_value", "dataobs-quality-results-{tenant}"),
+    "throughput": ("mean", "metric_value", "dataobs-quality-results-{tenant}"),
+    "error_rate": ("high_mean", "metric_value", "dataobs-quality-results-{tenant}"),
 }
 
 # Monitor types that cannot be served by a numeric ML detector.
@@ -68,6 +68,10 @@ def detector_config_for_monitor(monitor: Any) -> Optional[MLJobConfig]:
     if mapping is None:
         return None
     function, field, index_pattern = mapping
+    # Quality results live in per-tenant indices; the datafeed additionally filters on
+    # tenant_id/environment/check_id (see build_datafeed_query), so the index is only a narrowing.
+    validate_scope(monitor.tenant_id, monitor.environment, monitor.id)
+    index_pattern = index_pattern.format(tenant=monitor.tenant_id)
     job_id = f"dataobs-{monitor.tenant_id}-{monitor.environment}-{monitor.id}".lower()
     return MLJobConfig(
         job_id=job_id,
@@ -75,6 +79,9 @@ def detector_config_for_monitor(monitor: Any) -> Optional[MLJobConfig]:
         index_pattern=index_pattern,
         detector_function=function,
         detector_field=field,
+        tenant_id=monitor.tenant_id,
+        environment=monitor.environment,
+        monitor_id=monitor.id,
     )
 
 
@@ -136,7 +143,14 @@ class MLDetectorRegistry:
         create flow should call this but must not fail if provisioning errors — the record
         carries the honest error state for the Console and runtime to surface.
         """
-        config = detector_config_for_monitor(monitor)
+        try:
+            config = detector_config_for_monitor(monitor)
+        except ValueError:
+            # Unsafe/missing scope identifiers: refuse to provision (fail closed).
+            config = None
+            unsupported_code = "invalid_monitor_scope"
+        else:
+            unsupported_code = UNSUPPORTED_REASON
         doc_id = self._doc_id(monitor.tenant_id, monitor.environment, monitor.id)
 
         if config is None:
@@ -155,7 +169,7 @@ class MLDetectorRegistry:
                 configured=False,
                 created_at=_now(),
                 updated_at=_now(),
-                last_error_code=UNSUPPORTED_REASON,
+                last_error_code=unsupported_code,
             )
             self.es.index(index=ML_DETECTOR_INDEX, id=doc_id, document=record.to_doc(), refresh=True)
             return record

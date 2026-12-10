@@ -20,6 +20,8 @@ the check returns a WARN with an explicit, honest reason rather than a false PAS
 Config keys:
   dataset: str                         — logical dataset name (for the result)
   ml_job_id: str                       — the ES anomaly-detection job id
+  tenant_id, environment: str          — required; the job must be scoped to exactly these
+  monitor_id: str                      — optional; when set the job must belong to this monitor
   record_score_threshold: int          — anomaly score to flag (default 75)
   severity: str                        — severity to assign on anomaly (default high)
 """
@@ -68,10 +70,21 @@ class MLAnomalyCheck(BaseCheck):
             return self._error(dataset, RuntimeError("ml_anomaly checks require an Elasticsearch client"))
         if not job_id:
             return self._error(dataset, ValueError("ml_anomaly checks require a 'ml_job_id' in config"))
+        tenant_id = config.get("tenant_id")
+        environment = config.get("environment")
+        if not tenant_id or not environment:
+            return self._error(dataset, ValueError("ml_anomaly checks require tenant_id and environment"))
 
         try:
             manager = ElasticsearchMLManager(cast(Elasticsearch, self.es))
-            response = manager.get_top_anomalies(job_id, severity_threshold=threshold, size=1)
+            response = manager.get_top_anomalies(
+                job_id,
+                severity_threshold=threshold,
+                size=1,
+                tenant_id=str(tenant_id),
+                environment=str(environment),
+                monitor_id=config.get("monitor_id"),
+            )
             hits = response.get("hits", {}).get("hits", [])
 
             if not hits:

@@ -474,11 +474,20 @@ def test_distribution_drift_check_returns_standard_check_result():
 class _FakeMLAnomalyES:
     """ES stub returning a scripted .ml-anomalies-* search response."""
 
-    def __init__(self, hits):
+    def __init__(self, hits, scope=None):
         self._hits = hits
+        self.ml = self
+        self._scope = scope or {"tenant_id": "t1", "environment": "prod", "monitor_id": "m1"}
+
+    def get_jobs(self, job_id):
+        return {"jobs": [{"job_id": job_id, "custom_settings": {"dataobs": self._scope}}]}
 
     def search(self, index, **kwargs):
         return {"hits": {"hits": self._hits}}
+
+
+_SCOPE = {"tenant_id": "t1", "environment": "prod"}
+_SCOPE_SETTINGS = {"tenant_id": "t1", "environment": "prod", "monitor_id": "m1"}
 
 
 def test_ml_anomaly_check_flags_high_score_record():
@@ -496,7 +505,7 @@ def test_ml_anomaly_check_flags_high_score_record():
         }
     ]
     check = MLAnomalyCheck(es_client=_FakeMLAnomalyES(hits))
-    result = check.run({"dataset": "orders", "ml_job_id": "job-orders", "severity": "high"}, connection=None)
+    result = check.run({"dataset": "orders", "ml_job_id": "job-orders", "severity": "high", **_SCOPE}, connection=None)
 
     assert result.check_type == "ml_anomaly"
     assert result.status == "FAIL"
@@ -510,7 +519,7 @@ def test_ml_anomaly_check_passes_when_no_anomalies():
     from src.quality.checks.ml_anomaly_check import MLAnomalyCheck
 
     check = MLAnomalyCheck(es_client=_FakeMLAnomalyES([]))
-    result = check.run({"dataset": "orders", "ml_job_id": "job-orders"}, connection=None)
+    result = check.run({"dataset": "orders", "ml_job_id": "job-orders", **_SCOPE}, connection=None)
 
     assert result.status == "PASS"
     assert result.severity == "low"
@@ -520,11 +529,17 @@ def test_ml_anomaly_check_warns_when_ml_unavailable():
     from src.quality.checks.ml_anomaly_check import MLAnomalyCheck
 
     class _BrokenES:
+        def __init__(self):
+            self.ml = self
+
+        def get_jobs(self, job_id):
+            return {"jobs": [{"custom_settings": {"dataobs": _SCOPE_SETTINGS}}]}
+
         def search(self, index, **kwargs):
             raise RuntimeError("ml plugin disabled")
 
     check = MLAnomalyCheck(es_client=_BrokenES())
-    result = check.run({"dataset": "orders", "ml_job_id": "job-orders"}, connection=None)
+    result = check.run({"dataset": "orders", "ml_job_id": "job-orders", **_SCOPE}, connection=None)
 
     # Never a false PASS when detection could not run.
     assert result.status == "WARN"
@@ -557,3 +572,25 @@ def test_registry_exposes_ml_anomaly():
         build_check("ml_anomaly")
     built = build_check("ml_anomaly", es_client=_FakeMLAnomalyES([]))
     assert built.check_type == "ml_anomaly"
+
+
+def test_ml_anomaly_check_errors_without_tenant_scope():
+    from src.quality.checks.ml_anomaly_check import MLAnomalyCheck
+
+    result = MLAnomalyCheck(es_client=_FakeMLAnomalyES([])).run(
+        {"dataset": "orders", "ml_job_id": "job-orders"}, connection=None
+    )
+    assert result.status == "ERROR"
+
+
+def test_ml_anomaly_check_never_reads_another_tenants_job():
+    from src.quality.checks.ml_anomaly_check import MLAnomalyCheck
+
+    hits = [{"_source": {"record_score": 99.0, "actual": [1], "typical": [0]}}]
+    check = MLAnomalyCheck(es_client=_FakeMLAnomalyES(hits))  # job belongs to t1/prod
+    result = check.run(
+        {"dataset": "orders", "ml_job_id": "job-orders", "tenant_id": "other", "environment": "prod"},
+        connection=None,
+    )
+    assert result.status == "PASS"  # the other tenant's anomaly is not surfaced
+    assert result.metric_value is None

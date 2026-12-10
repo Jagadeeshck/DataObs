@@ -30,7 +30,8 @@ class PromotionError(ValueError):
 
 
 def signer_identity_regexp(repository: str) -> str:
-    return rf"^https://github\.com/{re.escape(repository)}/{re.escape(PLATFORM_WORKFLOW)}@refs/(heads|tags)/.+$"
+    """Exact signer: the platform workflow (workflow_dispatch-only) at refs/heads/main."""
+    return rf"^https://github\.com/{re.escape(repository)}/{re.escape(PLATFORM_WORKFLOW)}@refs/heads/main$"
 
 
 def release_tags(ref_name: str, sha: str) -> list[str]:

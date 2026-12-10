@@ -408,3 +408,87 @@ def test_inventory_round_trips_through_selector_reevaluation():
         "production",
     )
     assert _reevaluate(inv, posture)["overall_state"] == posture["overall_state"] == "INCOMPLETE"
+
+
+# Members emitted by the platform producer (scripts/release/verify_supported_platform.py MANDATORY_PHASES and
+# scripts/platform_certification/supply_chain.py). Keep in sync; this set covers the cross-branch seam.
+PLATFORM_PHASES = (
+    "install",
+    "upgrade",
+    "oidc",
+    "hosted-tls",
+    "tenant",
+    "network-policy",
+    "audit-redaction",
+    "browser",
+    "backup-restore",
+    "restore-drill",
+    "k8s",
+)
+PLATFORM_MEMBERS = {
+    "supply-chain.json",
+    "migration.json",
+    "kubernetes-report.json",
+    *(f"phase-{p}.json" for p in PLATFORM_PHASES),
+}
+
+
+def test_not_yet_produced_members_exist_in_platform_producer_member_set():
+    from scripts.security.build_evidence_inventory import load_sources
+
+    for name, spec in load_sources().items():
+        if spec.get("producer_status") == "not_yet_produced":
+            assert spec["member"] in PLATFORM_MEMBERS, name
+
+
+def producer_phase(**changes):
+    doc = {"status": "pass", "target_sha": SHA, "run_id": "7", "executed_tests": 3, "skipped": 0}
+    doc.update(changes)
+    return json.dumps(doc).encode()
+
+
+def producer_supply_chain(**changes):
+    record = {
+        "component": "api",
+        "sbom_sha256": "c" * 64,
+        "scan_result": "pass",
+        "critical_vulnerabilities": 0,
+        "signature_verification": "verified",
+        "attestation_verification": "verified",
+    }
+    doc = {
+        "status": "pass",
+        "exact_sha": SHA,
+        "workflow_run_id": "7",
+        "components": [record],
+        "chart": {"signature_verification": "verified"},
+    }
+    doc.update(changes)
+    return json.dumps(doc).encode()
+
+
+def test_phase_validator_accepts_producer_run_id_field():
+    spec = source("phase_pass", "phase-hosted-tls.json")
+    item = build(one_run_client({"phase-hosted-tls.json": producer_phase()}), {"hosted-tls": spec})["evidence"][0]
+    assert item["status"] == "valid"
+
+
+@pytest.mark.parametrize("check", ["sbom", "provenance", "signature_verification", "vulnerability_scan"])
+def test_supply_chain_validator_accepts_producer_schema(check):
+    spec = source("supply_chain", "supply-chain.json", validator_args={"check": check})
+    item = build(one_run_client({"supply-chain.json": producer_supply_chain()}), {"sbom": spec})["evidence"][0]
+    assert item["status"] == "valid"
+
+
+def test_supply_chain_validator_rejects_unverified_records():
+    bad = {
+        "sbom": {"sbom_sha256": "zz"},
+        "provenance": {"attestation_verification": "failed"},
+        "signature_verification": {"signature_verification": "failed"},
+        "vulnerability_scan": {"scan_result": "fail", "critical_vulnerabilities": 2},
+    }
+    for check, change in bad.items():
+        record = json.loads(producer_supply_chain())["components"][0] | change
+        spec = source("supply_chain", "supply-chain.json", validator_args={"check": check})
+        client = one_run_client({"supply-chain.json": producer_supply_chain(components=[record])})
+        assert build(client, {"sbom": spec})["evidence"][0]["status"] == "failed", check

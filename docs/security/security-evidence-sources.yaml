@@ -16,7 +16,7 @@
 #   existing           the workflow in this repository already emits the member.
 #   not_yet_produced   the member is defined by a later release-prerequisites change (platform run). Until
 #                      it exists the item is reported as missing, never as valid.
-# Validators: junit, state_json, envelope, phase_pass, json_object (scripts/security/build_evidence_inventory.py).
+# Validators: junit, state_json, envelope, phase_pass, supply_chain, json_object (scripts/security/build_evidence_inventory.py).
 schema_version: '1.0'
 sources:
   unit-test:
@@ -156,7 +156,7 @@ sources:
     kind: workflow_artifact
     workflow: team-0-first-supported-platform-release-v1.yml
     artifact: team-0-first-supported-platform-release-v1-evidence
-    member: phase-tls.json
+    member: phase-hosted-tls.json
     validator: phase_pass
     environment_class: hosted
     producer_status: not_yet_produced
@@ -173,18 +173,18 @@ sources:
     kind: workflow_artifact
     workflow: team-0-first-supported-platform-release-v1.yml
     artifact: team-0-first-supported-platform-release-v1-evidence
-    member: phase-dr.json
+    member: phase-backup-restore.json
     validator: phase_pass
     environment_class: hosted
     producer_status: not_yet_produced
-    note: Scope depends on open decision c-3.
+    note: Scope depends on open decision c-3. The restore-drill phase (phase-restore-drill.json) is a separate mandatory phase gated by the platform verifier.
   sbom:
     kind: workflow_artifact
     workflow: team-0-first-supported-platform-release-v1.yml
     artifact: team-0-first-supported-platform-release-v1-evidence
     member: supply-chain.json
-    validator: phase_pass
-    validator_args: {required_keys: [sbom]}
+    validator: supply_chain
+    validator_args: {check: sbom}
     environment_class: hosted
     producer_status: not_yet_produced
   provenance:
@@ -192,8 +192,8 @@ sources:
     workflow: team-0-first-supported-platform-release-v1.yml
     artifact: team-0-first-supported-platform-release-v1-evidence
     member: supply-chain.json
-    validator: phase_pass
-    validator_args: {required_keys: [provenance]}
+    validator: supply_chain
+    validator_args: {check: provenance}
     environment_class: hosted
     producer_status: not_yet_produced
   signature-verification:
@@ -201,8 +201,8 @@ sources:
     workflow: team-0-first-supported-platform-release-v1.yml
     artifact: team-0-first-supported-platform-release-v1-evidence
     member: supply-chain.json
-    validator: phase_pass
-    validator_args: {required_keys: [signature_verification]}
+    validator: supply_chain
+    validator_args: {check: signature_verification}
     environment_class: hosted
     producer_status: not_yet_produced
   vulnerability-scan:
@@ -210,8 +210,8 @@ sources:
     workflow: team-0-first-supported-platform-release-v1.yml
     artifact: team-0-first-supported-platform-release-v1-evidence
     member: supply-chain.json
-    validator: phase_pass
-    validator_args: {required_keys: [vulnerability_scan]}
+    validator: supply_chain
+    validator_args: {check: vulnerability_scan}
     environment_class: hosted
     producer_status: not_yet_produced
   evidence-verification:

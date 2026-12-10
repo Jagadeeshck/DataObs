@@ -194,7 +194,7 @@ def validate_envelope(members: Mapping[str, bytes], member: str, args: Mapping[s
 def validate_phase_pass(members: Mapping[str, bytes], member: str, args: Mapping[str, Any], ctx: Context) -> None:
     doc = _json(members[member])
     _check_status_and_sha(doc, ctx)
-    if str(doc.get("workflow_run_id")) != ctx.run_id:
+    if str(doc.get("workflow_run_id", doc.get("run_id"))) != ctx.run_id:
         raise Invalid("PHASE_RUN_MISMATCH")
     skipped = doc.get("skipped", [])
     if skipped not in ([], 0, None):
@@ -207,7 +207,40 @@ def validate_phase_pass(members: Mapping[str, bytes], member: str, args: Mapping
             raise Invalid(f"MISSING_KEY:{key}")
 
 
+SUPPLY_CHAIN_CHECKS = {
+    "sbom": lambda r: bool(re.fullmatch(r"[0-9a-f]{64}", str(r.get("sbom_sha256", "")))),
+    "provenance": lambda r: r.get("attestation_verification") == "verified",
+    "signature_verification": lambda r: r.get("signature_verification") == "verified",
+    "vulnerability_scan": lambda r: r.get("scan_result") == "pass" and r.get("critical_vulnerabilities") == 0,
+}
+SUPPLY_CHAIN_CHART_CHECKS = {"signature_verification"}
+
+
+def validate_supply_chain(members: Mapping[str, bytes], member: str, args: Mapping[str, Any], ctx: Context) -> None:
+    """Check the per-component records emitted by platform_certification/supply_chain.py."""
+    doc = _json(members[member])
+    _check_status_and_sha(doc, ctx)
+    if str(doc.get("workflow_run_id")) != ctx.run_id:
+        raise Invalid("SUPPLY_CHAIN_RUN_MISMATCH")
+    components = doc.get("components")
+    if not isinstance(components, list) or not components:
+        raise Invalid("NO_COMPONENTS")
+    check = SUPPLY_CHAIN_CHECKS[args["check"]]
+    records = [(str(r.get("component")), r) for r in components if isinstance(r, dict)]
+    if len(records) != len(components):
+        raise Invalid("MALFORMED_COMPONENT")
+    if args["check"] in SUPPLY_CHAIN_CHART_CHECKS:
+        chart = doc.get("chart")
+        if not isinstance(chart, dict):
+            raise Invalid("CHART_RECORD_MISSING")
+        records.append(("chart", chart))
+    for name, record in records:
+        if not check(record):
+            raise Invalid(f"{args['check'].upper()}_NOT_VERIFIED:{name}")
+
+
 VALIDATORS = {
+    "supply_chain": validate_supply_chain,
     "junit": validate_junit,
     "state_json": validate_state_json,
     "json_object": validate_json_object,

@@ -1,24 +1,34 @@
 """Promotion of staged signed digests: every ineligible digest is rejected before any registry write."""
 
 import json
+import re
 import subprocess
 from pathlib import Path
 
 import pytest
 
-from scripts.release.promote_images import PromotionError, promote, release_tags, signer_identity_regexp
+from scripts.release.promote_images import (
+    OIDC_ISSUER,
+    PLATFORM_WORKFLOW,
+    PromotionError,
+    promote,
+    release_tags,
+    signer_identity_regexp,
+)
 from scripts.release.verify_release_authorization import staged_images_binding
 from tests.release.test_unified_release_authority import SHA, STAGED, authorization
 
 ROOT = Path(__file__).parents[2]
 REPO = "Jagadeeshck/DataObs"
+GOOD_SIGNER = f"https://github.com/{REPO}/{PLATFORM_WORKFLOW}@refs/heads/main"
 WRITES = ("copy", "create")
 
 
 class FakeRegistry:
     """Records commands; behaves like cosign/imagetools against an in-memory registry."""
 
-    def __init__(self, *, unsigned=(), signed_as=None, wrong_signer=(), drift_after_copy=()):
+    def __init__(self, *, unsigned=(), signed_as=None, wrong_signer=(), drift_after_copy=(), signer=None, issuer=None):
+        self.signer, self.issuer = signer or GOOD_SIGNER, issuer or OIDC_ISSUER
         self.commands = []
         self.unsigned, self.signed_as = set(unsigned), signed_as or {}
         self.wrong_signer, self.drift = set(wrong_signer), set(drift_after_copy)
@@ -40,9 +50,9 @@ class FakeRegistry:
             digest = ref.split("@")[1]
             if component in self.unsigned:
                 raise subprocess.CalledProcessError(1, cmd)
-            if component in self.wrong_signer or cmd[
-                cmd.index("--certificate-identity-regexp") + 1
-            ] != signer_identity_regexp(REPO):
+            regexp = cmd[cmd.index("--certificate-identity-regexp") + 1]
+            issuer = cmd[cmd.index("--certificate-oidc-issuer") + 1]
+            if component in self.wrong_signer or not re.fullmatch(regexp, self.signer) or issuer != self.issuer:
                 raise subprocess.CalledProcessError(1, cmd)
             digest = self.signed_as.get(component, digest)
             return json.dumps([{"critical": {"image": {"docker-manifest-digest": digest}}}])
@@ -172,3 +182,39 @@ def test_candidate_records_staged_images_from_platform_evidence():
 def test_copy_without_secrets_in_source():
     source = (ROOT / "scripts/release/promote_images.py").read_text()
     assert "password" not in source.lower() and "secrets." not in source and "GH_TOKEN" not in source
+
+
+@pytest.mark.parametrize(
+    "kwargs",
+    [
+        {"signer": f"https://github.com/{REPO}/{PLATFORM_WORKFLOW}@refs/heads/team-0/feature"},
+        {"signer": f"https://github.com/{REPO}/{PLATFORM_WORKFLOW}@refs/tags/v1.0.0"},
+        {"signer": f"https://github.com/{REPO}/{PLATFORM_WORKFLOW}@refs/heads/main-evil"},
+        {"signer": f"https://github.com/{REPO}/.github/workflows/other.yml@refs/heads/main"},
+        {"signer": f"https://github.com/{REPO}/{PLATFORM_WORKFLOW}x@refs/heads/main"},
+        {"signer": f"https://github.com/{REPO}/sub/{PLATFORM_WORKFLOW}@refs/heads/main"},
+        {"signer": f"https://github.com/other/{REPO}/{PLATFORM_WORKFLOW}@refs/heads/main"},
+        {"issuer": "https://issuer.example.com"},
+    ],
+    ids=[
+        "feature-branch",
+        "tag",
+        "branch-suffix",
+        "other-workflow",
+        "path-suffix",
+        "path-prefix",
+        "other-repo",
+        "issuer",
+    ],
+)
+def test_signer_identity_pinned_to_platform_workflow_on_main(kwargs):
+    fake = FakeRegistry(**kwargs)
+    with pytest.raises(PromotionError):
+        _run(fake=fake)
+    assert fake.writes() == []
+
+
+def test_signer_regexp_is_anchored_and_main_only():
+    regexp = signer_identity_regexp(REPO)
+    assert regexp.startswith("^") and regexp.endswith("refs/heads/main$")
+    assert "tags" not in regexp and "(heads" not in regexp

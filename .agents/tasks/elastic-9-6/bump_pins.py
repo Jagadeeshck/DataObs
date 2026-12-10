@@ -6,8 +6,23 @@ Skips: evidence/, certification/, docs/ (except docs/release/compatibility-matri
 separately), .kiro/, .agents/, README*, RELEASE.md, migrations, lockfiles, services/ comments,
 and pure comment lines in tests.
 """
-import re, subprocess, sys, pathlib
-SKIP = ("evidence/", "certification/", "docs/", ".kiro/", ".agents/", "README", "RELEASE.md", "ui/", "services/", "kibana/")
+
+import pathlib
+import re
+import subprocess
+
+SKIP = (
+    "evidence/",
+    "certification/",
+    "docs/",
+    ".kiro/",
+    ".agents/",
+    "README",
+    "RELEASE.md",
+    "ui/",
+    "services/",
+    "kibana/",
+)
 files = subprocess.check_output(["git", "grep", "-lE", r"9\.5\.[05]"], text=True).split()
 changed = []
 for f in files:
@@ -23,5 +38,7 @@ for f in files:
         out.append(line)
     new = "".join(out)
     if new != p.read_text():
-        p.write_text(new); changed.append(f)
-print(len(changed)); print("\n".join(changed))
+        p.write_text(new)
+        changed.append(f)
+print(len(changed))
+print("\n".join(changed))

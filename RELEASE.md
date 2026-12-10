@@ -1,6 +1,6 @@
 # DataObs v1.0.0 — First Release
 
-**Elastic Stack:** 9.5.5  
+**Elastic Stack:** 9.5.7  
 **Python client:** elasticsearch[async]==9.5.0  
 **Console:** 1.0.0  
 
@@ -28,7 +28,7 @@ Edit `.env.mvp` and set real values:
 ```
 ELASTIC_PASSWORD=<choose-a-password-min-6-chars>
 DATAOBS_API_TOKEN=<choose-an-api-token>
-ELASTICSEARCH_VERSION=9.5.5
+ELASTICSEARCH_VERSION=9.5.7
 DATAOBS_VERSION=1.0.0
 ```
 
@@ -38,12 +38,12 @@ DATAOBS_VERSION=1.0.0
 docker compose --env-file .env.mvp -f docker-compose.mvp.yml up --build
 ```
 
-First run pulls Elasticsearch 9.5.5 (~1 GB) and builds the API and Console
+First run pulls Elasticsearch 9.5.7 (~1 GB) and builds the API and Console
 images, so allow 5–10 minutes. Subsequent starts are much faster.
 
 Services come up in order:
 
-1. **Elasticsearch 9.5.5** — waits for `yellow` health
+1. **Elasticsearch 9.5.7** — waits for `yellow` health
 2. **migrations** — applies all 23 immutable index migrations then exits
 3. **demo-seed** — loads demo fixtures then exits
 4. **API** — starts on `http://localhost:8080`
@@ -100,10 +100,10 @@ docker compose --env-file .env.poc.local -f docker-compose.poc.yml up -d
 
 | Component | Version |
 |---|---|
-| Elasticsearch | 9.5.5 |
-| Kibana | 9.5.5 |
-| APM Server | 9.5.5 |
-| Elastic Agent / Fleet | 9.5.5 |
+| Elasticsearch | 9.5.7 |
+| Kibana | 9.5.7 |
+| APM Server | 9.5.7 |
+| Elastic Agent / Fleet | 9.5.7 |
 | elasticsearch-py client | 9.5.0 |
 | DataObs API | 1.0.0 |
 | DataObs Console | 1.0.0 |

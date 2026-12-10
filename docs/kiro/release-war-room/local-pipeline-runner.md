@@ -1,6 +1,6 @@
 # Running the DataObs pipeline locally
 
-Several release defects are only observable against a **real Elasticsearch 9.5.5
+Several release defects are only observable against a **real Elasticsearch 9.5.7
 stack** and are invisible to the in-memory unit suites — for example the ES 9.x
 `_id`-fielddata sort 500s (B15/B16). Going forward, run the certification pipeline
 locally before relying on a change, using the documented runner.

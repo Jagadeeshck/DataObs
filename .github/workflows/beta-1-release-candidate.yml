@@ -239,7 +239,7 @@ jobs:
           format: cyclonedx-json
           output-file: ${{ matrix.component }}.sbom.json
       - name: Scan before any registry authentication or push
-        uses: aquasecurity/trivy-action@0.33.1
+        uses: aquasecurity/trivy-action@0.35.0
         with:
           image-ref: dataobs-beta-candidate:${{ matrix.component }}
           format: json
@@ -247,7 +247,7 @@ jobs:
           severity: HIGH,CRITICAL
           exit-code: '0'
       - name: Enforce critical vulnerability policy
-        uses: aquasecurity/trivy-action@0.33.1
+        uses: aquasecurity/trivy-action@0.35.0
         with:
           image-ref: dataobs-beta-candidate:${{ matrix.component }}
           severity: CRITICAL

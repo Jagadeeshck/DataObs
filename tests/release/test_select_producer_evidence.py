@@ -23,10 +23,13 @@ from scripts.release.select_producer_evidence import (
     select_run,
 )
 from scripts.security.build_security_evidence import REQUIRED_REPORTS
+from scripts.security.evaluate_security_posture import evaluate as evaluate_posture
+from scripts.security.evaluate_security_posture import load as load_yaml
 
 SHA = "a" * 40
 OTHER = "b" * 40
 REPO = "owner/repo"
+ROOT = Path(__file__).parents[2]
 
 
 def run(workflow=SECURITY_WORKFLOW, **changes):
@@ -58,12 +61,26 @@ def zipped(files: dict[str, bytes]) -> bytes:
     return buffer.getvalue()
 
 
-def security_files(state="INCOMPLETE", sha=SHA, run_id="7", event="workflow_dispatch", **gate_changes):
+def real_posture(sha=SHA, evidence=()):
+    return evaluate_posture(
+        load_yaml(ROOT / "docs/security/security-controls.yaml"),
+        load_yaml(ROOT / "docs/security/security-evidence-registry.yaml"),
+        list(evidence),
+        sha,
+        "production",
+    )
+
+
+def security_files(state="INCOMPLETE", sha=SHA, run_id="7", event="workflow_dispatch", posture=None, **gate_changes):
     files = {}
     for name in REQUIRED_REPORTS:
         body = {"repository": REPO, "sha": sha, "status": "pass"}
+        if name == "evidence-inventory.json":
+            body["evidence"] = []
         if name == "security-posture-report.json":
-            body.update(overall_state=state, profile="production", validation_errors=[])
+            body = posture or real_posture(sha)
+            body["repository"] = REPO
+            state = body["overall_state"]
         if name == "security-release-gate.json":
             body.update(state=state, release_authorized=state == "PASS", workflow_run_id=run_id)
             body.update(gate_changes)
@@ -163,8 +180,13 @@ def test_incomplete_gate_is_returned_verbatim_not_upgraded():
     assert loaded["posture"]["overall_state"] == "INCOMPLETE"
 
 
-def test_pass_gate_flows_through_only_when_produced():
-    loaded = load_security(zipped(security_files("PASS")), target_sha=SHA, repository=REPO, run=run())
+def test_pass_gate_flows_through_only_when_produced(monkeypatch):
+    monkeypatch.setattr(sel, "_reevaluate", lambda inventory, posture: {"overall_state": "PASS", "controls": []})
+    files = security_files("PASS")
+    posture = json.loads(files["security-posture-report.json"])
+    posture.update(overall_state="PASS", controls=[])
+    files = security_files("PASS", posture=posture)
+    loaded = load_security(zipped(files), target_sha=SHA, repository=REPO, run=run())
     assert loaded["gate"]["state"] == "PASS"
 
 
@@ -197,6 +219,50 @@ def test_security_missing_member_and_traversal_rejected():
     files = security_files()
     files["../escape.json"] = b"{}"
     with pytest.raises(SelectionError, match="unsafe_archive_member"):
+        load_security(zipped(files), target_sha=SHA, repository=REPO, run=run())
+
+
+def _tampered(mutate):
+    files = security_files()
+    posture = json.loads(files["security-posture-report.json"])
+    mutate(posture)
+    return security_files(posture=posture)
+
+
+@pytest.mark.parametrize(
+    "mutate",
+    [
+        lambda p: p.update(overall_state="PASS"),
+        lambda p: p["controls"][0].update(state="independently_verified"),
+        lambda p: p["controls"][0].update(effective_state="independently_verified"),
+        lambda p: p["controls"][0].update(blocker=False),
+        lambda p: p["controls"].pop(),
+    ],
+)
+def test_posture_differing_from_reevaluated_inventory_rejected(mutate):
+    with pytest.raises(SelectionError, match="security_posture_inventory_mismatch"):
+        load_security(zipped(_tampered(mutate)), target_sha=SHA, repository=REPO, run=run())
+
+
+def test_posture_claiming_evidence_not_in_inventory_rejected():
+    # Inventory is empty, so a posture computed from a valid hosted artifact cannot be reproduced.
+    c = load_yaml(ROOT / "docs/security/security-controls.yaml")["controls"][0]
+    posture = real_posture()
+    for row in posture["controls"]:
+        row.update(evidence_state="valid", blocker=False)
+    posture["overall_state"] = "PASS"
+    assert c
+    with pytest.raises(SelectionError, match="security_posture_inventory_mismatch"):
+        load_security(zipped(security_files(posture=posture)), target_sha=SHA, repository=REPO, run=run())
+
+
+def test_six_member_legacy_bundle_rejected():
+    files = security_files()
+    manifest = json.loads(files["manifest.json"])
+    del files["evidence-inventory.json"]
+    manifest["files"] = [f for f in manifest["files"] if f["path"] != "evidence-inventory.json"]
+    files["manifest.json"] = json.dumps(manifest).encode()
+    with pytest.raises(SelectionError, match="security_bundle_inventory_mismatch"):
         load_security(zipped(files), target_sha=SHA, repository=REPO, run=run())
 
 

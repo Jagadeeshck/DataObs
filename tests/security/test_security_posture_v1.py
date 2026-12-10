@@ -4,6 +4,7 @@ import json
 from datetime import datetime, timezone
 from pathlib import Path
 
+import pytest
 import yaml
 
 from scripts.release.release_decision import decide
@@ -23,9 +24,11 @@ def registry():
     return yaml.safe_load((ROOT / "docs/security/security-evidence-registry.yaml").read_text())
 
 
-def artifact(sha="a" * 40, status="valid", created=None):
+def artifact(
+    sha="a" * 40, status="valid", created=None, evidence_type="unit-test", env="local", verifier="Security Team"
+):
     x = {
-        "evidence_type": "unit-test",
+        "evidence_type": evidence_type,
         "repository": "Jagadeeshck/DataObs",
         "sha": sha,
         "workflow": "ci",
@@ -34,8 +37,8 @@ def artifact(sha="a" * 40, status="valid", created=None):
         "created_at": created or datetime.now(timezone.utc).isoformat(),
         "tool": "pytest/8",
         "producer": "Security Team",
-        "verifier": "Security Team",
-        "environment_class": "local",
+        "verifier": verifier,
+        "environment_class": env,
         "status": status,
     }
     x["checksum"] = hashlib.sha256(json.dumps(x, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
@@ -168,3 +171,59 @@ def test_vulnerability_blocking_and_waiver_expiry_semantics():
     assert policy["severities"]["critical"]["waiver_required"]
     schema = json.loads((ROOT / "docs/security/vulnerability-exceptions.schema.json").read_text())
     assert "expires_at" in schema["items"]["required"]
+
+
+def _hosted_control(state="hosted_tested"):
+    ctrl = controls()
+    c = ctrl["controls"][0]
+    c.update(implementation_state=state, applicability=["production"], release_gate=True)
+    ctrl["controls"] = [c]
+    reg = {
+        "evidence": [{"control_id": c["id"], "evidence_type": et, "status": "valid"} for et in c["required_evidence"]]
+    }
+    return ctrl, reg, c
+
+
+def _items(c, **kw):
+    return [artifact(evidence_type=et, **kw) for et in c["required_evidence"]]
+
+
+def _row(ctrl, reg, items, sha="a" * 40):
+    return evaluate(ctrl, reg, items, sha, "production")["controls"][0]
+
+
+def test_declared_hosted_tested_without_evidence_blocks():
+    ctrl, reg, _ = _hosted_control()
+    row = _row(ctrl, reg, [])
+    assert row["state"] == "hosted_tested" and row["effective_state"] == "unknown" and row["blocker"]
+
+
+def test_declared_hosted_tested_with_local_evidence_blocks_and_reports_effective_state():
+    ctrl, reg, c = _hosted_control()
+    row = _row(ctrl, reg, _items(c, env="local"))
+    assert row["evidence_state"] == "valid" and row["blocker"]
+    assert (row["state"], row["effective_state"]) == ("hosted_tested", "local_tested")
+
+
+@pytest.mark.parametrize("kind", ["wrong_sha", "bad_checksum", "failed"])
+def test_declared_hosted_tested_with_invalid_hosted_evidence_blocks(kind):
+    ctrl, reg, c = _hosted_control()
+    items = _items(c, env="hosted", sha="b" * 40 if kind == "wrong_sha" else "a" * 40)
+    if kind == "bad_checksum":
+        items[0]["checksum"] = "0" * 64
+    if kind == "failed":
+        items = _items(c, env="hosted", status="failed")
+    assert _row(ctrl, reg, items)["blocker"]
+
+
+def test_hosted_valid_evidence_unblocks_hosted_tested_but_not_verified_claim():
+    ctrl, reg, c = _hosted_control()
+    row = _row(ctrl, reg, _items(c, env="hosted", verifier="Independent Verifier"))
+    assert not row["blocker"] and row["effective_state"] == "hosted_tested"
+    ctrl, reg, c = _hosted_control("independently_verified")
+    row = _row(ctrl, reg, _items(c, env="hosted", verifier="Security Team"))
+    assert row["effective_state"] == "hosted_tested"
+
+
+def test_empty_inventory_remains_incomplete():
+    assert evaluate(controls(), registry(), [], "a" * 40, "production")["overall_state"] == "INCOMPLETE"

@@ -156,3 +156,197 @@ def test_publication_mismatch_is_verification_failed():
     value = authority_manifest()
     value["publication_status"] = "published"
     assert decide(value, dry_run=False)["state"] == "VERIFICATION_FAILED"
+
+
+# --- supported-platform producer (verify + emit) and the load_platform consumer contract ---
+
+import io  # noqa: E402
+import json  # noqa: E402
+import zipfile  # noqa: E402
+from pathlib import Path  # noqa: E402
+
+from scripts.platform_certification import phases as phase_lib  # noqa: E402
+from scripts.platform_certification import supply_chain as sc  # noqa: E402
+from scripts.release import build_supported_platform as builder  # noqa: E402
+from scripts.release import verify_supported_platform as verifier  # noqa: E402
+from scripts.release.select_producer_evidence import SelectionError, load_platform  # noqa: E402
+
+RUN_ID = "4242"
+DIGEST = "sha256:" + "c" * 64
+TERMINAL = "0035_example"
+IDENTITY = "https://github.com/o/r/.github/workflows/team-0-first-supported-platform-release-v1.yml@refs/heads/x"
+
+
+def _write(path: Path, value) -> None:
+    path.write_text(json.dumps(value, indent=2, sort_keys=True) + "\n")
+
+
+def _phase(name: str, checks=None):
+    checks = checks if checks is not None else [{"name": "c", "state": "pass", "detail": ""}]
+    return phase_lib.build_phase(
+        phase=name,
+        checks=checks,
+        started_at="2026-12-01T00:00:00Z",
+        finished_at="2026-12-01T00:01:00Z",
+        target_sha=SHA,
+        run_id=RUN_ID,
+        run_attempt="1",
+    )
+
+
+def make_inputs(tmp_path: Path, *, phase_overrides=None, skip_phase=None):
+    supply_dir, install_dir = tmp_path / "supply", tmp_path / "install"
+    supply_dir.mkdir()
+    install_dir.mkdir()
+    records = [
+        sc.build_record(c, f"r/{c}@{DIGEST}", DIGEST, b"sbom", {"Results": []}, True, True)
+        for c in sc.REQUIRED_COMPONENTS
+    ]
+    chart = {"image": f"r/charts/dataobs@{DIGEST}", "digest": DIGEST, "signature_verification": "verified"}
+    supply = sc.build_document(
+        records,
+        sha=SHA,
+        candidate_version="1.0.0-rc.1",
+        run_id=RUN_ID,
+        run_attempt="1",
+        signer_identity=IDENTITY,
+        issuer=verifier.OIDC_ISSUER,
+        chart=chart,
+    )
+    _write(supply_dir / "supply-chain.json", supply)
+    _write(supply_dir / "migration.json", {"terminal_migration": TERMINAL})
+    pods = [{"component": c, "containers": [{"image_id_digest": DIGEST}]} for c in sc.REQUIRED_COMPONENTS]
+    report = {
+        "kubernetes": {"git_version": "v1.30.13"},
+        "terminal_migration": TERMINAL,
+        "pods": pods,
+        "expected_digests": {c: DIGEST for c in sc.REQUIRED_COMPONENTS},
+    }
+    _write(install_dir / "kubernetes-report.json", report)
+    for name in verifier.MANDATORY_PHASES:
+        if name == skip_phase:
+            continue
+        _write(install_dir / verifier.phase_file(name), (phase_overrides or {}).get(name) or _phase(name))
+    return supply_dir, install_dir
+
+
+def run_verify(supply_dir, install_dir, *, sha=SHA, cosign=lambda _args: True):
+    return verifier.verify(supply_dir=supply_dir, install_dir=install_dir, target_sha=sha, run_id=RUN_ID, cosign=cosign)
+
+
+def emit(tmp_path, supply_dir, install_dir, verification):
+    out = tmp_path / "out"
+    out.mkdir()
+    ver = tmp_path / "verification.json"
+    _write(ver, verification)
+    verifier_stage = builder._stage  # noqa: SLF001
+    verifier_stage(out, supply_dir, install_dir, ver)
+    return out, builder.build(output_dir=out, target_sha=SHA, run_id=RUN_ID, run_attempt="1")
+
+
+def as_zip(out: Path, document) -> bytes:
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as archive:
+        for path in out.iterdir():
+            if path.name != builder.OUTPUT_FILE:
+                archive.write(path, path.name)
+        archive.writestr(builder.OUTPUT_FILE, json.dumps(document))
+    return buffer.getvalue()
+
+
+def test_passing_run_satisfies_load_platform(tmp_path):
+    supply_dir, install_dir = make_inputs(tmp_path)
+    verification = run_verify(supply_dir, install_dir)
+    assert verification["status"] == "pass", verification["failures"]
+    out, document = emit(tmp_path, supply_dir, install_dir, verification)
+    assert document["status"] == "pass" and document["infrastructure_class"] == "ephemeral-ci"
+    loaded = load_platform(as_zip(out, document), target_sha=SHA, run={"id": int(RUN_ID)})
+    assert loaded["status"] == "pass" and loaded["independently_verified"] is True
+
+
+def test_skipped_phase_never_passes(tmp_path):
+    skipped = _phase(
+        "tenant", [{"name": "a", "state": "pass", "detail": ""}, {"name": "b", "state": "skip", "detail": ""}]
+    )
+    supply_dir, install_dir = make_inputs(tmp_path, phase_overrides={"tenant": skipped})
+    verification = run_verify(supply_dir, install_dir)
+    assert verification["status"] == "fail"
+    _, document = emit(tmp_path, supply_dir, install_dir, verification)
+    assert document["status"] == "fail" and document["independently_verified"] is False
+
+
+def test_missing_phase_never_passes(tmp_path):
+    supply_dir, install_dir = make_inputs(tmp_path, skip_phase="browser")
+    verification = run_verify(supply_dir, install_dir)
+    assert verification["status"] == "fail"
+    _, document = emit(tmp_path, supply_dir, install_dir, verification)
+    assert document["status"] == "fail"
+
+
+def test_tampered_checksum_after_verification_never_passes(tmp_path):
+    supply_dir, install_dir = make_inputs(tmp_path)
+    verification = run_verify(supply_dir, install_dir)
+    assert verification["status"] == "pass"
+    tampered = json.loads((install_dir / "kubernetes-report.json").read_text())
+    tampered["kubernetes"]["git_version"] = "v1.31.0"
+    _write(install_dir / "kubernetes-report.json", tampered)
+    _, document = emit(tmp_path, supply_dir, install_dir, verification)
+    assert document["status"] == "fail"
+    assert "input checksum differs from the verified checksum" in document["failure_reasons"]
+
+
+def test_tampered_phase_checksum_fails_verification(tmp_path):
+    phase = _phase("oidc")
+    phase["executed_tests"] = 99
+    supply_dir, install_dir = make_inputs(tmp_path, phase_overrides={"oidc": phase})
+    assert run_verify(supply_dir, install_dir)["status"] == "fail"
+
+
+def test_sha_mismatch_never_passes(tmp_path):
+    supply_dir, install_dir = make_inputs(tmp_path)
+    assert run_verify(supply_dir, install_dir, sha="b" * 40)["status"] == "fail"
+    verification = run_verify(supply_dir, install_dir)
+    out = tmp_path / "out"
+    out.mkdir()
+    ver = tmp_path / "v.json"
+    _write(ver, verification)
+    builder._stage(out, supply_dir, install_dir, ver)  # noqa: SLF001
+    document = builder.build(output_dir=out, target_sha="b" * 40, run_id=RUN_ID, run_attempt="1")
+    assert document["status"] == "fail"
+
+
+def test_unverified_signature_never_passes(tmp_path):
+    supply_dir, install_dir = make_inputs(tmp_path)
+    verification = run_verify(supply_dir, install_dir, cosign=lambda args: args[0] != "verify")
+    assert verification["status"] == "fail"
+    _, document = emit(tmp_path, supply_dir, install_dir, verification)
+    assert document["status"] == "fail"
+
+
+def test_running_digest_differs_from_staged_digest_fails(tmp_path):
+    supply_dir, install_dir = make_inputs(tmp_path)
+    report = json.loads((install_dir / "kubernetes-report.json").read_text())
+    report["pods"][0]["containers"][0]["image_id_digest"] = "sha256:" + "d" * 64
+    _write(install_dir / "kubernetes-report.json", report)
+    assert run_verify(supply_dir, install_dir)["status"] == "fail"
+
+
+def test_failed_document_is_rejected_by_load_platform(tmp_path):
+    supply_dir, install_dir = make_inputs(tmp_path, skip_phase="k8s")
+    verification = run_verify(supply_dir, install_dir)
+    out, document = emit(tmp_path, supply_dir, install_dir, verification)
+    with pytest.raises(SelectionError):
+        load_platform(as_zip(out, document), target_sha=SHA, run={"id": int(RUN_ID)})
+
+
+def test_workflow_has_verify_and_emit_without_decide():
+    import yaml
+
+    workflow = yaml.safe_load(
+        (
+            Path(__file__).resolve().parents[2] / ".github/workflows/team-0-first-supported-platform-release-v1.yml"
+        ).read_text()
+    )
+    jobs = workflow["jobs"]
+    assert "decide" not in jobs and jobs["emit"]["needs"] == ["verify"]
+    assert set(jobs["verify"]["needs"]) >= {"build-stage-sign", "install-and-certify"}

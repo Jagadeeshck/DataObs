@@ -274,8 +274,75 @@ jobs:
             ${{ runner.temp }}/dataobs-platform/oidc-discovery.json
             ${{ runner.temp }}/dataobs-platform/overlay.yaml
           retention-days: 30
+  verify:
+    # Separate job and separate script: re-reads the producer artifacts and re-verifies signatures against the registry.
+    needs: [identity, build-stage-sign, install-and-certify]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions: {contents: read, packages: read}
+    steps:
+      - uses: actions/checkout@v4
+        with: {ref: '${{ inputs.target_sha }}'}
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.13'}
+      - run: python -m pip install pyyaml
+      - uses: sigstore/cosign-installer@v3
+      - uses: actions/download-artifact@v4
+        with: {name: team-0-first-supported-platform-supply-chain, path: verify-in/supply}
+      - uses: actions/download-artifact@v4
+        with: {name: team-0-first-supported-platform-identity, path: verify-in/supply}
+      - uses: actions/download-artifact@v4
+        with: {name: team-0-first-supported-platform-install-evidence, path: verify-in/install}
+      - uses: docker/login-action@v3
+        with: {registry: ghcr.io, username: '${{ github.actor }}', password: '${{ secrets.GITHUB_TOKEN }}'}
+      - name: Verify checksums, signatures, running digests, SHA and migration
+        env:
+          TARGET_SHA: ${{ inputs.target_sha }}
+        run: |
+          mkdir -p verification-out
+          python scripts/release/verify_supported_platform.py --supply-dir verify-in/supply --install-dir verify-in/install/phases \
+            --target-sha "$TARGET_SHA" --run-id "$GITHUB_RUN_ID" --output verification-out/verification.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: team-0-first-supported-platform-verification
+          path: verification-out/verification.json
+          retention-days: 30
+  emit:
+    # Runs only after verify passed (default success() dependency semantics).
+    needs: [verify]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions: {contents: read}
+    steps:
+      - uses: actions/checkout@v4
+        with: {ref: '${{ inputs.target_sha }}'}
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.13'}
+      - run: python -m pip install pyyaml
+      - uses: actions/download-artifact@v4
+        with: {name: team-0-first-supported-platform-supply-chain, path: emit-in/supply}
+      - uses: actions/download-artifact@v4
+        with: {name: team-0-first-supported-platform-identity, path: emit-in/supply}
+      - uses: actions/download-artifact@v4
+        with: {name: team-0-first-supported-platform-install-evidence, path: emit-in/install}
+      - uses: actions/download-artifact@v4
+        with: {name: team-0-first-supported-platform-verification, path: emit-in/verification}
+      - name: Emit supported-platform.json (pass only if every mandatory phase executed and passed)
+        env:
+          TARGET_SHA: ${{ inputs.target_sha }}
+        run: |
+          python scripts/release/build_supported_platform.py --supply-dir emit-in/supply --install-dir emit-in/install/phases \
+            --verification emit-in/verification/verification.json --target-sha "$TARGET_SHA" \
+            --run-id "$GITHUB_RUN_ID" --run-attempt "$GITHUB_RUN_ATTEMPT" --output-dir evidence-out
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: team-0-first-supported-platform-release-v1-evidence
+          path: evidence-out
+          retention-days: 30
   cleanup:
-    needs: [identity, build-scan, build-stage-sign, install-and-certify]
+    needs: [identity, build-scan, build-stage-sign, install-and-certify, verify, emit]
     if: always()
     runs-on: ubuntu-latest
     permissions: {contents: read, packages: write}

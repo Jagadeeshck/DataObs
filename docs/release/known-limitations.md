@@ -18,3 +18,18 @@ platform profile.
   the protected build/publication boundary.
 * A platform support decision, when one exists, will not certify every Team 1–5
   integration or capability. Capability states remain independently governed.
+
+## Scope of the first supported-platform evidence (ephemeral-ci)
+
+If the first supported-platform workflow passes, the evidence describes only this
+scope. `docs/release/supported-platform-matrix.yaml` stays `supported: []` until a
+hosted passing run exists and a separate docs change cites its run ID.
+
+* Infrastructure class is `ephemeral-ci`: a single-node Kind cluster on a GitHub-hosted
+  runner with a disposable external Elasticsearch 9.5.5 and a disposable Keycloak.
+  It is not a production or customer environment.
+* Single node, small capacity, non-HA. No multi-node, multi-zone or HA behavior is claimed.
+* Upgrade evidence is same-version only (`upgrade_source: null`); no N-1 upgrade or rollback.
+* Disaster recovery is bounded to a restore-to-clean-environment drill. No measured RPO/RTO.
+* `independently_verified` means a separate workflow job and script re-verified the
+  artifacts. It does not mean verification by a separate organization.

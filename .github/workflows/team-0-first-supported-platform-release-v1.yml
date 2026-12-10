@@ -175,8 +175,68 @@ jobs:
             supply-chain.json
             supply-chain-records
           retention-days: 30
+  install-and-certify:
+    needs: [identity, build-stage-sign]
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    permissions: {contents: read, packages: read}
+    env:
+      TARGET_SHA: ${{ inputs.target_sha }}
+      PLATFORM_WORK_DIR: ${{ runner.temp }}/dataobs-platform
+      SUPPLY_CHAIN: ${{ github.workspace }}/supply-chain-in/supply-chain.json
+    steps:
+      - uses: actions/checkout@v4
+        with: {ref: '${{ inputs.target_sha }}'}
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.13'}
+      - uses: azure/setup-helm@v4
+      - run: python -m pip install pyyaml
+      - uses: actions/download-artifact@v4
+        with: {name: team-0-first-supported-platform-supply-chain, path: supply-chain-in}
+      - name: Kind 1.30 with Calico
+        run: bash scripts/platform_certification/bootstrap_kind.sh
+      - name: External Elasticsearch 9.5.5 with TLS and authentication
+        run: bash scripts/platform_certification/start_elasticsearch.sh
+      - name: Keycloak realm
+        run: bash scripts/platform_certification/start_keycloak.sh
+      - name: Phase install
+        env:
+          REGISTRY_USERNAME: ${{ github.actor }}
+          REGISTRY_PASSWORD: ${{ secrets.GITHUB_TOKEN }}
+        run: bash scripts/platform_certification/install_phase.sh
+      - name: Phase upgrade
+        run: bash scripts/platform_certification/upgrade_phase.sh
+      - name: Phase k8s
+        if: always()
+        run: bash scripts/platform_certification/k8s_phase.sh
+      - name: Collect external service logs
+        if: always()
+        run: |
+          mkdir -p "$PLATFORM_WORK_DIR/diagnostics"
+          docker logs --tail 500 dataobs-platform-es >"$PLATFORM_WORK_DIR/diagnostics/elasticsearch.log" 2>&1 || true
+          docker logs --tail 500 dataobs-platform-keycloak >"$PLATFORM_WORK_DIR/diagnostics/keycloak.log" 2>&1 || true
+      - name: Enforce phase results (a missing, failed or skipped phase fails the job)
+        if: always()
+        run: |
+          set -Eeuo pipefail
+          for phase in install upgrade k8s; do
+            python scripts/platform_certification/phases.py validate "$PLATFORM_WORK_DIR/phases/phase-${phase}.json" --phase "$phase" --target-sha "$TARGET_SHA"
+            python -c 'import json,sys; d=json.load(open(sys.argv[1])); assert d["status"]=="pass" and d["skipped"]==0 and d["run_id"]==sys.argv[2], d["status"]' "$PLATFORM_WORK_DIR/phases/phase-${phase}.json" "$GITHUB_RUN_ID"
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: team-0-first-supported-platform-install-evidence
+          path: |
+            ${{ runner.temp }}/dataobs-platform/phases
+            ${{ runner.temp }}/dataobs-platform/diagnostics
+            ${{ runner.temp }}/dataobs-platform/elasticsearch.json
+            ${{ runner.temp }}/dataobs-platform/keycloak.json
+            ${{ runner.temp }}/dataobs-platform/oidc-discovery.json
+            ${{ runner.temp }}/dataobs-platform/overlay.yaml
+          retention-days: 30
   cleanup:
-    needs: [identity, build-scan, build-stage-sign]
+    needs: [identity, build-scan, build-stage-sign, install-and-certify]
     if: always()
     runs-on: ubuntu-latest
     permissions: {contents: read, packages: write}

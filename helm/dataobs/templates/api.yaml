@@ -26,6 +26,9 @@ spec:
       securityContext: {{ toYaml .Values.global.podSecurityContext | nindent 8 }}
       terminationGracePeriodSeconds: {{ .Values.api.terminationGracePeriodSeconds }}
       imagePullSecrets: {{ toYaml .Values.global.imagePullSecrets | nindent 8 }}
+{{- if .Values.external.trust.enabled }}
+{{ include "dataobs.trustVolumes" . | indent 6 }}
+{{- end }}
       containers:
         - name: api
           image: {{ include "dataobs.image" (dict "root" . "image" .Values.api.image) | quote }}
@@ -70,6 +73,9 @@ spec:
 {{- end }}
           envFrom: {{ toYaml .Values.api.envFrom | nindent 12 }}
           securityContext: {{ toYaml .Values.global.securityContext | nindent 12 }}
+{{- if .Values.external.trust.enabled }}
+{{ include "dataobs.trustMounts" . | indent 10 }}
+{{- end }}
           resources: {{ toYaml .Values.api.resources | nindent 12 }}
       nodeSelector: {{ toYaml (default .Values.global.nodeSelector .Values.api.nodeSelector) | nindent 8 }}
       affinity: {{ toYaml (default .Values.global.affinity .Values.api.affinity) | nindent 8 }}

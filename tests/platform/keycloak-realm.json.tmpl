@@ -1,0 +1,113 @@
+{
+  "realm": "dataobs",
+  "enabled": true,
+  "sslRequired": "all",
+  "registrationAllowed": false,
+  "accessTokenLifespan": 900,
+  "groups": [
+    {"name": "dataobs-platform-admins"},
+    {"name": "dataobs-tenant-admins"},
+    {"name": "dataobs-operators"},
+    {"name": "dataobs-viewers"}
+  ],
+  "clientScopes": [
+    {
+      "name": "dataobs-api-access",
+      "protocol": "openid-connect",
+      "attributes": {"include.in.token.scope": "false", "display.on.consent.screen": "false"},
+      "protocolMappers": [
+        {
+          "name": "dataobs-api-audience",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": {"included.custom.audience": "dataobs-api", "id.token.claim": "false", "access.token.claim": "true"}
+        },
+        {
+          "name": "groups",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-group-membership-mapper",
+          "config": {"claim.name": "groups", "full.path": "false", "id.token.claim": "false", "access.token.claim": "true"}
+        },
+        {
+          "name": "dataobs_access",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-attribute-mapper",
+          "config": {
+            "user.attribute": "dataobs_access",
+            "claim.name": "dataobs_access",
+            "jsonType.label": "JSON",
+            "multivalued": "true",
+            "aggregate.attrs": "true",
+            "id.token.claim": "false",
+            "access.token.claim": "true",
+            "userinfo.token.claim": "false"
+          }
+        }
+      ]
+    }
+  ],
+  "clients": [
+    {
+      "clientId": "dataobs-console",
+      "name": "DataObs Console",
+      "enabled": true,
+      "publicClient": true,
+      "standardFlowEnabled": true,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "protocol": "openid-connect",
+      "redirectUris": ["@@CONSOLE_ORIGIN@@/*"],
+      "webOrigins": ["@@CONSOLE_ORIGIN@@"],
+      "attributes": {"pkce.code.challenge.method": "S256", "post.logout.redirect.uris": "@@CONSOLE_ORIGIN@@/*"},
+      "defaultClientScopes": ["web-origins", "profile", "roles", "basic", "dataobs-api-access"],
+      "optionalClientScopes": []
+    }
+  ],
+  "users": [
+    {
+      "username": "platform-admin",
+      "enabled": true,
+      "emailVerified": true,
+      "email": "platform-admin@dataobs.invalid",
+      "firstName": "Platform",
+      "lastName": "Admin",
+      "credentials": [{"type": "password", "value": "@@PASSWORD_PLATFORM_ADMIN@@", "temporary": false}],
+      "groups": ["dataobs-platform-admins"],
+      "attributes": {"dataobs_access": []}
+    },
+    {
+      "username": "tenant-a-admin",
+      "enabled": true,
+      "emailVerified": true,
+      "email": "tenant-a-admin@dataobs.invalid",
+      "firstName": "Tenant",
+      "lastName": "A Admin",
+      "credentials": [{"type": "password", "value": "@@PASSWORD_TENANT_A@@", "temporary": false}],
+      "groups": ["dataobs-tenant-admins"],
+      "attributes": {"dataobs_access": ["{\"tenant_id\":\"tenant-a\",\"environments\":[\"production\"]}"]}
+    },
+    {
+      "username": "tenant-b-operator",
+      "enabled": true,
+      "emailVerified": true,
+      "email": "tenant-b-operator@dataobs.invalid",
+      "firstName": "Tenant",
+      "lastName": "B Operator",
+      "credentials": [{"type": "password", "value": "@@PASSWORD_TENANT_B@@", "temporary": false}],
+      "groups": ["dataobs-operators"],
+      "attributes": {"dataobs_access": ["{\"tenant_id\":\"tenant-b\",\"environments\":[\"production\"]}"]}
+    },
+    {
+      "username": "tenant-c-viewer",
+      "enabled": true,
+      "emailVerified": true,
+      "email": "tenant-c-viewer@dataobs.invalid",
+      "firstName": "Tenant",
+      "lastName": "C Viewer",
+      "credentials": [{"type": "password", "value": "@@PASSWORD_TENANT_C@@", "temporary": false}],
+      "groups": ["dataobs-viewers"],
+      "attributes": {"dataobs_access": ["{\"tenant_id\":\"tenant-c\",\"environments\":[\"production\"]}"]}
+    }
+  ]
+}

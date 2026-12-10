@@ -15,6 +15,9 @@ spec:
       restartPolicy: Never
       automountServiceAccountToken: false
       securityContext: {{ toYaml .Values.global.podSecurityContext | nindent 8 }}
+{{- if .Values.external.trust.enabled }}
+{{ include "dataobs.trustVolumes" . | indent 6 }}
+{{- end }}
       containers:
       - name: migrate
         image: {{ include "dataobs.image" (dict "root" . "image" .Values.migrationJob.image) | quote }}
@@ -23,5 +26,8 @@ spec:
 {{ include "dataobs.commonEnv" . | indent 8 }}
         - {name: DATAOBS_TERMINAL_MIGRATION, value: {{ .Values.migrationJob.terminalMigration | quote }}}
         securityContext: {{ toYaml .Values.global.securityContext | nindent 10 }}
+{{- if .Values.external.trust.enabled }}
+{{ include "dataobs.trustMounts" . | indent 8 }}
+{{- end }}
         resources: {{ toYaml .Values.migrationJob.resources | nindent 10 }}
 {{- end }}

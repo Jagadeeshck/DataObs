@@ -26,6 +26,9 @@ spec:
       securityContext: {{ toYaml .Values.global.podSecurityContext | nindent 8 }}
       terminationGracePeriodSeconds: {{ .Values.monitorRuntime.terminationGracePeriodSeconds }}
       imagePullSecrets: {{ toYaml .Values.global.imagePullSecrets | nindent 8 }}
+{{- if .Values.external.trust.enabled }}
+{{ include "dataobs.trustVolumes" . | indent 6 }}
+{{- end }}
       containers:
         - name: monitor-runtime
           image: {{ include "dataobs.image" (dict "root" . "image" .Values.monitorRuntime.image) | quote }}
@@ -41,6 +44,9 @@ spec:
 {{- end }}
           envFrom: {{ toYaml .Values.monitorRuntime.envFrom | nindent 12 }}
           securityContext: {{ toYaml .Values.global.securityContext | nindent 12 }}
+{{- if .Values.external.trust.enabled }}
+{{ include "dataobs.trustMounts" . | indent 10 }}
+{{- end }}
           resources: {{ toYaml .Values.monitorRuntime.resources | nindent 12 }}
       nodeSelector: {{ toYaml (default .Values.global.nodeSelector .Values.monitorRuntime.nodeSelector) | nindent 8 }}
       affinity: {{ toYaml (default .Values.global.affinity .Values.monitorRuntime.affinity) | nindent 8 }}

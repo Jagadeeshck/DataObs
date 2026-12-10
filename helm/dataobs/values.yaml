@@ -34,6 +34,9 @@ external:
     caKey: ca.crt
     fingerprintSecretName: dataobs-elasticsearch-fingerprint
     fingerprintKey: fingerprint
+  trust:
+    # Opt in to mount external.elasticsearch.caSecretName read-only and trust it for Elasticsearch and OIDC TLS.
+    enabled: false
   oidc:
     issuer: https://identity.example.invalid
     audience: dataobs-api

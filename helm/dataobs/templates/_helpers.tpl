@@ -43,4 +43,23 @@ app.kubernetes.io/component: {{ .component }}
   value: {{ .Values.telemetry.releaseSha | quote }}
 - name: DATAOBS_CHART_VERSION
   value: {{ .Chart.Version | quote }}
+{{- if .Values.external.trust.enabled }}
+- name: ELASTICSEARCH_CA_CERTS
+  value: /etc/dataobs/tls/ca.crt
+- name: SSL_CERT_FILE
+  value: /etc/dataobs/tls/ca.crt
+{{- if .Values.external.elasticsearch.fingerprintSecretName }}
+- name: ELASTICSEARCH_SSL_ASSERT_FINGERPRINT
+  valueFrom: {secretKeyRef: {name: {{ .Values.external.elasticsearch.fingerprintSecretName | quote }}, key: {{ .Values.external.elasticsearch.fingerprintKey | quote }}, optional: false}}
+{{- end }}
+{{- end }}
+{{- end }}
+{{- define "dataobs.trustVolumes" -}}
+volumes:
+  - name: elasticsearch-ca
+    secret: {secretName: {{ .Values.external.elasticsearch.caSecretName | quote }}, defaultMode: 292, items: [{key: {{ .Values.external.elasticsearch.caKey | quote }}, path: ca.crt}]}
+{{- end }}
+{{- define "dataobs.trustMounts" -}}
+volumeMounts:
+  - {name: elasticsearch-ca, mountPath: /etc/dataobs/tls, readOnly: true}
 {{- end }}

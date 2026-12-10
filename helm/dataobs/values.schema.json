@@ -96,6 +96,15 @@
             }
           }
         },
+        "trust": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            }
+          }
+        },
         "oidc": {
           "type": "object"
         }

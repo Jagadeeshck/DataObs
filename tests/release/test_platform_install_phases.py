@@ -1,0 +1,438 @@
+from __future__ import annotations
+
+import hashlib
+import json
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+import yaml
+
+from scripts.platform_certification import k8s_report, phases, render
+
+ROOT = Path(__file__).resolve().parents[2]
+CHART = ROOT / "helm/dataobs"
+WORKFLOW = ROOT / ".github/workflows/team-0-first-supported-platform-release-v1.yml"
+REALM = ROOT / "tests/platform/keycloak-realm.json.tmpl"
+SHA = "a" * 40
+COMPONENTS = [
+    "api",
+    "console",
+    "quality-worker",
+    "scanner-worker",
+    "monitor-runtime",
+    "pathway-worker",
+    "kafka-observer",
+]
+WORKLOAD_KINDS = {"Deployment", "Job"}
+TRUST_WORKLOADS = {
+    "api",
+    "quality-worker",
+    "scanner-worker",
+    "monitor-runtime",
+    "pathway-worker",
+    "kafka-observer",
+    "migration",
+}
+
+
+def _digest(name: str) -> str:
+    return "sha256:" + hashlib.sha256(name.encode()).hexdigest()
+
+
+def _supply_chain() -> dict:
+    return {
+        "components": [
+            {"component": n, "image": f"ghcr.io/jagadeeshck/dataobs-staging/{n}@{_digest(n)}", "digest": _digest(n)}
+            for n in COMPONENTS
+        ]
+    }
+
+
+def _checks(*states: str) -> list[dict[str, str]]:
+    return [{"name": f"c{i}", "state": s, "detail": ""} for i, s in enumerate(states)]
+
+
+def _phase(*states: str) -> dict:
+    return phases.build_phase(
+        phase="install",
+        checks=_checks(*states),
+        started_at="2026-01-01T00:00:00Z",
+        finished_at="2026-01-01T00:01:00Z",
+        target_sha=SHA,
+        run_id="12",
+        run_attempt="1",
+    )
+
+
+# --- phase writer -------------------------------------------------------------------------------------------------
+def test_phase_passes_only_when_all_executed_and_none_skipped() -> None:
+    doc = _phase("pass", "pass")
+    assert doc["status"] == "pass" and doc["executed_tests"] == 2 and doc["skipped"] == 0
+    assert doc["run_id"] == "12" and doc["run_attempt"] == "1" and doc["target_sha"] == SHA
+    assert phases.validate_phase(doc, phase="install", target_sha=SHA) == []
+
+
+@pytest.mark.parametrize("states", [("pass", "skip"), ("pass", "fail"), ()])
+def test_skip_failure_or_zero_executed_fails_phase(states: tuple[str, ...]) -> None:
+    doc = _phase(*states)
+    assert doc["status"] == "fail"
+
+
+def test_validate_detects_tampering_and_forged_pass() -> None:
+    doc = _phase("pass", "skip")
+    doc["status"] = "pass"
+    assert phases.validate_phase(doc)  # checksum mismatch and pass-with-skip
+    ok = _phase("pass")
+    ok["target_sha"] = "b" * 40
+    assert "checksum mismatch" in phases.validate_phase(ok)
+    assert "phase mismatch" in phases.validate_phase(_phase("pass"), phase="upgrade")
+    assert "target_sha mismatch" in phases.validate_phase(_phase("pass"), target_sha="c" * 40)
+
+
+def test_parse_checks_rejects_unknown_state_and_bad_inputs() -> None:
+    assert phases.parse_checks("pass\ta\nfail\tb\tdetail\n")[1]["detail"] == "detail"
+    with pytest.raises(ValueError):
+        phases.parse_checks("maybe\tx\n")
+    with pytest.raises(ValueError):
+        phases.build_phase(
+            phase="install", checks=[], started_at="", finished_at="", target_sha="short", run_id="1", run_attempt="1"
+        )
+    with pytest.raises(ValueError):
+        phases.build_phase(
+            phase="Bad Phase", checks=[], started_at="", finished_at="", target_sha=SHA, run_id="1", run_attempt="1"
+        )
+
+
+def test_cli_exit_code_follows_status(tmp_path: Path) -> None:
+    checks = tmp_path / "c.tsv"
+    out = tmp_path / "phase-install.json"
+    argv = [
+        "write",
+        "--phase",
+        "install",
+        "--started-at",
+        "t",
+        "--target-sha",
+        SHA,
+        "--run-id",
+        "1",
+        "--run-attempt",
+        "1",
+        "--output",
+        str(out),
+        "--checks",
+        str(checks),
+    ]
+    checks.write_text("pass\tone\n")
+    assert phases.main(argv) == 0
+    checks.write_text("pass\tone\nskip\ttwo\n")
+    assert phases.main(argv) == 1
+    assert json.loads(out.read_text())["skipped"] == 1
+
+
+# --- overlay renderer ---------------------------------------------------------------------------------------------
+def test_overlay_pins_every_image_by_staged_digest_and_keeps_tls() -> None:
+    values = render.render_overlay(_supply_chain(), elasticsearch_ip="172.18.0.250", keycloak_ip="172.18.0.251")
+    assert values["external"]["elasticsearch"] == {"url": "https://172.18.0.250:9200", "verifyCertificates": True}
+    assert values["external"]["trust"] == {"enabled": True}
+    assert values["external"]["oidc"]["issuer"].startswith("https://172.18.0.251:8443/")
+    assert values["global"]["imagePullSecrets"] == [{"name": "dataobs-registry"}]
+    assert values["migrationJob"]["image"]["digest"] == _digest("api")
+    assert values["qualityWorker"]["image"]["digest"] == _digest("quality-worker")
+    assert "172.18.0.250/32" in values["networkPolicy"]["additionalEgressCIDRs"]
+
+
+def test_overlay_rejects_missing_component_and_unpinned_image() -> None:
+    chain = _supply_chain()
+    with pytest.raises(ValueError, match="missing components"):
+        render.render_overlay(
+            {"components": chain["components"][:-1]}, elasticsearch_ip="172.18.0.250", keycloak_ip="172.18.0.251"
+        )
+    chain["components"][0]["image"] = "ghcr.io/jagadeeshck/dataobs-staging/api:run-1"
+    with pytest.raises(ValueError, match="not digest-pinned"):
+        render.render_overlay(chain, elasticsearch_ip="172.18.0.250", keycloak_ip="172.18.0.251")
+    with pytest.raises(ValueError):
+        render.render_overlay(_supply_chain(), elasticsearch_ip="not-an-ip", keycloak_ip="172.18.0.251")
+
+
+def _helm(*extra: str, values: list[Path] | None = None) -> list[dict]:
+    assert shutil.which("helm"), "helm is required for chart render tests"
+    digest_file = Path(subprocess.run(["mktemp"], capture_output=True, text=True, check=True).stdout.strip())
+    subprocess.run(
+        ["python3", str(ROOT / "scripts/deployment/write_structural_digest_values.py"), "--output", str(digest_file)],
+        check=True,
+    )
+    args = [
+        "helm",
+        "template",
+        "dataobs",
+        str(CHART),
+        "--kube-version",
+        "1.30.0",
+        "-f",
+        str(CHART / "values-production.yaml"),
+        "-f",
+        str(digest_file),
+    ]
+    for path in values or []:
+        args += ["-f", str(path)]
+    done = subprocess.run([*args, *extra], capture_output=True, text=True, check=False)
+    digest_file.unlink()
+    assert done.returncode == 0, done.stderr
+    return [d for d in yaml.safe_load_all(done.stdout) if d]
+
+
+def test_overlay_renders_with_chart_and_security_guardrails(tmp_path: Path) -> None:
+    overlay = tmp_path / "overlay.yaml"
+    overlay.write_text(
+        yaml.safe_dump(
+            render.render_overlay(_supply_chain(), elasticsearch_ip="172.18.0.250", keycloak_ip="172.18.0.251")
+        )
+    )
+    docs = _helm(values=[overlay])
+    images = [c["image"] for d in docs if d["kind"] in WORKLOAD_KINDS for c in _containers(d)]
+    assert images and all("@sha256:" in i for i in images)
+    assert any(d["kind"] == "NetworkPolicy" for d in docs)
+
+
+# --- chart trust material (defect fix: documented CA/fingerprint values were never consumed) --------------------------
+def _containers(doc: dict) -> list[dict]:
+    spec = doc["spec"]["template"]["spec"]
+    return list(spec["containers"])
+
+
+def _component(doc: dict) -> str:
+    return str(doc["spec"]["template"]["metadata"]["labels"]["app.kubernetes.io/component"])
+
+
+def test_default_render_has_no_trust_material() -> None:
+    text = json.dumps(_helm())
+    for needle in (
+        "ELASTICSEARCH_CA_CERTS",
+        "SSL_CERT_FILE",
+        "ELASTICSEARCH_SSL_ASSERT_FINGERPRINT",
+        "elasticsearch-ca",
+    ):
+        assert needle not in text
+
+
+def test_trust_enabled_mounts_ca_read_only_and_sets_env_on_all_workloads() -> None:
+    docs = [d for d in _helm("--set", "external.trust.enabled=true") if d["kind"] in WORKLOAD_KINDS]
+    seen = set()
+    for doc in docs:
+        component = _component(doc)
+        if component not in TRUST_WORKLOADS:
+            continue
+        seen.add(component)
+        pod = doc["spec"]["template"]["spec"]
+        assert [v["secret"]["secretName"] for v in pod["volumes"] if v["name"] == "elasticsearch-ca"] == [
+            "dataobs-elasticsearch-ca"
+        ]
+        container = pod["containers"][0]
+        assert {"name": "elasticsearch-ca", "mountPath": "/etc/dataobs/tls", "readOnly": True} in container[
+            "volumeMounts"
+        ]
+        env = {e["name"]: e for e in container["env"]}
+        assert env["ELASTICSEARCH_CA_CERTS"]["value"] == "/etc/dataobs/tls/ca.crt"
+        assert env["SSL_CERT_FILE"]["value"] == "/etc/dataobs/tls/ca.crt"
+        ref = env["ELASTICSEARCH_SSL_ASSERT_FINGERPRINT"]["valueFrom"]["secretKeyRef"]
+        assert (
+            ref["name"] == "dataobs-elasticsearch-fingerprint"
+            and ref["key"] == "fingerprint"
+            and ref["optional"] is False
+        )
+    assert seen == TRUST_WORKLOADS
+
+
+def test_trust_enabled_without_fingerprint_secret_omits_fingerprint_env() -> None:
+    docs = [
+        d
+        for d in _helm(
+            "--set", "external.trust.enabled=true", "--set", "external.elasticsearch.fingerprintSecretName=null"
+        )
+        if d["kind"] in WORKLOAD_KINDS
+    ]
+    checked = 0
+    for doc in docs:
+        if _component(doc) not in TRUST_WORKLOADS:
+            continue
+        env = {e["name"] for e in doc["spec"]["template"]["spec"]["containers"][0]["env"]}
+        assert "ELASTICSEARCH_CA_CERTS" in env and "ELASTICSEARCH_SSL_ASSERT_FINGERPRINT" not in env
+        checked += 1
+    assert checked == len(TRUST_WORKLOADS)
+
+
+def test_chart_never_allows_disabling_certificate_verification_via_trust() -> None:
+    values = yaml.safe_load((CHART / "values.yaml").read_text())
+    assert values["external"]["trust"]["enabled"] is False
+    assert values["external"]["elasticsearch"]["verifyCertificates"] is True
+
+
+# --- Keycloak realm template -----------------------------------------------------------------------------------------
+def _realm() -> dict:
+    values = {
+        "CONSOLE_ORIGIN": "https://console.example.invalid",
+        "PASSWORD_PLATFORM_ADMIN": "p1",
+        "PASSWORD_TENANT_A": "p2",
+        "PASSWORD_TENANT_B": "p3",
+        "PASSWORD_TENANT_C": "p4",
+    }
+    return json.loads(render.render_template(REALM.read_text(), values))  # type: ignore[no-any-return]
+
+
+def test_realm_has_pkce_public_client_and_claim_mappers_matching_settings() -> None:
+    realm = _realm()
+    client = realm["clients"][0]
+    assert client["publicClient"] is True and client["attributes"]["pkce.code.challenge.method"] == "S256"
+    assert client["implicitFlowEnabled"] is False and client["directAccessGrantsEnabled"] is False
+    scope = realm["clientScopes"][0]
+    claims = {m["config"].get("claim.name") for m in scope["protocolMappers"]}
+    assert {
+        "groups",
+        "dataobs_access",
+    } <= claims  # defaults of DATAOBS_OIDC_GROUPS_CLAIM / TENANTS_CLAIM in src/config/settings.py
+    assert any(m["config"].get("included.custom.audience") == "dataobs-api" for m in scope["protocolMappers"])
+
+
+def test_realm_has_tenants_a_b_c_and_groups_map_to_roles() -> None:
+    realm = _realm()
+    tenants = set()
+    for user in realm["users"]:
+        for raw in user["attributes"]["dataobs_access"]:
+            entry = json.loads(raw)
+            assert entry["environments"] == ["production"]
+            tenants.add(entry["tenant_id"])
+    assert tenants == {"tenant-a", "tenant-b", "tenant-c"}
+    groups = {g["name"] for g in realm["groups"]}
+    assert set(render.GROUP_ROLE_MAPPINGS) | set(render.PLATFORM_ADMIN_GROUPS) == groups
+    assert "@@" not in json.dumps(realm)
+
+
+def test_template_rejects_unresolved_and_unused_values() -> None:
+    with pytest.raises(ValueError, match="unresolved"):
+        render.render_template('{"a": "@@X@@"}', {})
+    with pytest.raises(ValueError, match="unused"):
+        render.render_template("{}", {"X": "1"})
+    for user in json.loads(REALM.read_text().replace("@@", "TOKEN_"))["users"]:
+        assert user["credentials"][0]["value"].startswith("TOKEN_PASSWORD_")  # no literal credential in the template
+
+
+# --- k8s observed-state report ----------------------------------------------------------------------------------------
+def _pod(component: str, digest: str, ready: bool = True) -> dict:
+    return {
+        "metadata": {"name": f"{component}-1", "labels": {"app.kubernetes.io/component": component}},
+        "spec": {
+            "containers": [
+                {
+                    "name": component,
+                    "image": "x",
+                    "securityContext": {"runAsNonRoot": True, "readOnlyRootFilesystem": True},
+                    "resources": {"requests": {"cpu": "1m"}},
+                }
+            ]
+        },
+        "status": {
+            "phase": "Running",
+            "containerStatuses": [
+                {"name": component, "ready": ready, "restartCount": 0, "imageID": f"ghcr.io/x@{digest}"}
+            ],
+        },
+    }
+
+
+def _report(mutate=None) -> dict:  # type: ignore[no-untyped-def]
+    pods = [_pod(n, _digest(n)) for n in COMPONENTS]
+    if mutate:
+        mutate(pods)
+    return k8s_report.build_report(
+        version={"serverVersion": {"major": "1", "minor": "30", "gitVersion": "v1.30.13", "platform": "linux/amd64"}},
+        nodes={
+            "items": [
+                {
+                    "metadata": {"name": "n"},
+                    "status": {
+                        "nodeInfo": {
+                            "kubeletVersion": "v1.30.13",
+                            "osImage": "x",
+                            "containerRuntimeVersion": "containerd",
+                        }
+                    },
+                }
+            ]
+        },
+        system_pods={"items": [{"metadata": {"name": "calico-node-abc"}, "status": {"phase": "Running"}}]},
+        pods={"items": pods},
+        deployments={
+            "items": [{"metadata": {"name": "d"}, "spec": {"replicas": 1}, "status": {"availableReplicas": 1}}]
+        },
+        jobs={"items": [{"metadata": {"name": "dataobs-migration-1"}, "status": {"succeeded": 1}}]},
+        network_policies={"items": [{"metadata": {"name": "default-deny"}}]},
+        helm_status={"name": "dataobs", "version": 1, "info": {"status": "deployed"}},
+        expected_digests={n: _digest(n) for n in COMPONENTS},
+        terminal_migration="0039_x",
+    )
+
+
+def test_k8s_report_passes_when_observed_state_matches() -> None:
+    result = _report()
+    assert all(c["state"] == "pass" for c in result["checks"]), result["checks"]
+    assert result["report"]["evidence_type"] == "kubernetes-report"
+
+
+def test_k8s_report_fails_on_digest_drift_and_missing_component() -> None:
+    drift = _report(lambda pods: pods[0]["status"]["containerStatuses"][0].update(imageID="x@" + _digest("other")))
+    assert {c["name"] for c in drift["checks"] if c["state"] == "fail"} == {
+        "running image digests equal staged digests"
+    }
+    missing = _report(lambda pods: pods.pop())
+    assert "every expected component has a running pod" in {
+        c["name"] for c in missing["checks"] if c["state"] == "fail"
+    }
+
+
+# --- workflow wiring ----------------------------------------------------------------------------------------------------
+def test_install_and_certify_job_is_wired_and_fails_closed() -> None:
+    text = WORKFLOW.read_text()
+    doc = yaml.safe_load(text)
+    job = doc["jobs"]["install-and-certify"]
+    assert set(job["needs"]) == {"identity", "build-stage-sign"}
+    assert not any("continue-on-error" in step for step in job["steps"])
+    assert "install-and-certify" in doc["jobs"]["cleanup"]["needs"]
+    for needle in (
+        "bootstrap_kind.sh",
+        "start_elasticsearch.sh",
+        "start_keycloak.sh",
+        "install_phase.sh",
+        "upgrade_phase.sh",
+        "k8s_phase.sh",
+        "phases.py validate",
+    ):
+        assert needle in text
+    uploads = [s for s in job["steps"] if str(s.get("uses", "")).startswith("actions/upload-artifact")]
+    assert uploads and uploads[-1]["if"] == "always()"
+
+
+@pytest.mark.parametrize(
+    "script",
+    [
+        "bootstrap_kind.sh",
+        "start_elasticsearch.sh",
+        "start_keycloak.sh",
+        "install_phase.sh",
+        "upgrade_phase.sh",
+        "k8s_phase.sh",
+        "common.sh",
+    ],
+)
+def test_shell_scripts_parse_and_pin_inputs(script: str) -> None:
+    path = ROOT / "scripts/platform_certification" / script
+    subprocess.run(["bash", "-n", str(path)], check=True)
+    text = path.read_text()
+    assert "curl -k" not in text and "--insecure" not in text and "verifyCertificates=false" not in text
+    if script == "bootstrap_kind.sh":
+        assert "@sha256:" in text and "disableDefaultCNI: true" in text and "v1.30" in text
+    if script == "start_elasticsearch.sh":
+        assert "add-mask" in text or "mask " in text
+        assert "xpack.security.http.ssl.enabled=true" in text and "9.5.5" in text

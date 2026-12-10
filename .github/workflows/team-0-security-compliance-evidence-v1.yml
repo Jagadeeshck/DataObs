@@ -1,4 +1,6 @@
 name: Team 0 security compliance evidence v1
+# Only workflow_dispatch runs can be selected as release evidence: on pull_request
+# GITHUB_SHA is a merge commit, not the PR head, so it never equals a target SHA.
 on:
   pull_request:
   workflow_dispatch:
@@ -6,7 +8,11 @@ permissions:
   contents: read
 env:
   RUNTIME_ARTIFACT: team-0-security-runtime-reports
+  # Artifact *name*. Never use it as an output directory: a committed historical
+  # directory with the same name exists at the repository root.
   EVIDENCE_ARTIFACT: team-0-security-compliance-evidence-v1-evidence
+  # Fresh, uncommitted, run-scoped output directory (build refuses existing paths).
+  EVIDENCE_DIR: security-evidence-output
 jobs:
   validation:
     runs-on: ubuntu-latest
@@ -61,13 +67,16 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with: {name: team-0-security-runtime-reports, path: security-runtime}
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.13'}
+      - run: pip install pyyaml
       - name: Assemble only downloaded current-run reports
         run: |
-          python scripts/security/build_security_evidence.py --sha "$GITHUB_SHA" --source-directory security-runtime --directory "$EVIDENCE_ARTIFACT" --workflow ".github/workflows/team-0-security-compliance-evidence-v1.yml" --workflow-run-id "$GITHUB_RUN_ID" --run-attempt "$GITHUB_RUN_ATTEMPT" --event "$GITHUB_EVENT_NAME"
+          python scripts/security/build_security_evidence.py --sha "$GITHUB_SHA" --source-directory security-runtime --directory "$EVIDENCE_DIR" --workflow ".github/workflows/team-0-security-compliance-evidence-v1.yml" --workflow-run-id "$GITHUB_RUN_ID" --run-attempt "$GITHUB_RUN_ATTEMPT" --event "$GITHUB_EVENT_NAME"
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ env.EVIDENCE_ARTIFACT }}
-          path: ${{ env.EVIDENCE_ARTIFACT }}
+          path: ${{ env.EVIDENCE_DIR }}
           if-no-files-found: error
   verify:
     needs: evidence
@@ -78,5 +87,7 @@ jobs:
         with:
           name: team-0-security-compliance-evidence-v1-evidence
           path: downloaded-evidence
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.13'}
       - name: Verify the artifact produced by this run
-        run: python scripts/security/verify_security_evidence.py --directory downloaded-evidence --sha "$GITHUB_SHA" --repository "$GITHUB_REPOSITORY"
+        run: python scripts/security/verify_security_evidence.py --directory downloaded-evidence --sha "$GITHUB_SHA" --repository "$GITHUB_REPOSITORY" --workflow-run-id "$GITHUB_RUN_ID" --event "$GITHUB_EVENT_NAME"

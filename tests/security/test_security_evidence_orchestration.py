@@ -23,6 +23,8 @@ def runtime_reports(path: Path, sha: str = SHA_A) -> None:
             body["overall_state"] = "INCOMPLETE"
         if name == "security-release-gate.json":
             body["state"] = "INCOMPLETE"
+            body["release_authorized"] = False
+            body["workflow_run_id"] = "1"
         (path / name).write_text(json.dumps(body))
 
 
@@ -82,6 +84,78 @@ def test_release_gate_is_fail_closed_but_reporting_can_complete(tmp_path, state,
     ]
     result = subprocess.run(command, cwd=Path(__file__).parents[2], check=False)
     assert (result.returncode == 0) is allowed
+
+
+def _bundle(tmp_path):
+    source = tmp_path / "runtime"
+    runtime_reports(source)
+    bundle = tmp_path / "bundle"
+    build(source, bundle, SHA_A, provenance())
+    return bundle
+
+
+def _rewrite(bundle, name, **changes):
+    path = bundle / name
+    body = json.loads(path.read_text())
+    body.update(changes)
+    path.write_text(json.dumps(body))
+    manifest = json.loads((bundle / "manifest.json").read_text())
+    for item in manifest["files"]:
+        if item["path"] == name:
+            item["sha256"] = hashlib.sha256(path.read_bytes()).hexdigest()
+    (bundle / "manifest.json").write_text(json.dumps(manifest))
+
+
+def test_builder_refuses_existing_destination_with_clear_error(tmp_path, monkeypatch):
+    monkeypatch.chdir(Path(__file__).parents[2])
+    source = tmp_path / "runtime"
+    runtime_reports(source)
+    existing = tmp_path / "bundle"
+    existing.mkdir()
+    with pytest.raises(FileExistsError, match="fresh run-scoped directory"):
+        build(source, existing, SHA_A, provenance())
+
+
+def test_builder_refuses_git_tracked_destination_name():
+    # The committed historical directory that caused the hosted FileExistsError.
+    tracked = Path("team-0-security-compliance-evidence-v1-evidence")
+    root = Path(__file__).parents[2]
+    listed = subprocess.run(["git", "ls-files", "--", str(tracked)], cwd=root, capture_output=True, text=True)
+    assert listed.stdout.strip(), "fixture assumption: historical directory is committed"
+    workflow = yaml.safe_load((root / ".github/workflows/team-0-security-compliance-evidence-v1.yml").read_text())
+    output_dir = workflow["env"]["EVIDENCE_DIR"]
+    assert output_dir != workflow["env"]["EVIDENCE_ARTIFACT"]
+    assert not subprocess.run(
+        ["git", "ls-files", "--", output_dir], cwd=root, capture_output=True, text=True
+    ).stdout.strip()
+    steps = "\n".join(str(s.get("run", "")) for s in workflow["jobs"]["evidence"]["steps"])
+    assert '--directory "$EVIDENCE_DIR"' in steps
+
+
+def test_verifier_rejects_gate_posture_inconsistency(tmp_path, monkeypatch):
+    monkeypatch.chdir(Path(__file__).parents[2])
+    bundle = _bundle(tmp_path)
+    _rewrite(bundle, "security-release-gate.json", state="PASS", release_authorized=True)
+    with pytest.raises(ValueError, match="does not match posture"):
+        verify(bundle, SHA_A, "Jagadeeshck/DataObs")
+
+
+def test_verifier_rejects_authorized_gate_without_pass(tmp_path, monkeypatch):
+    monkeypatch.chdir(Path(__file__).parents[2])
+    bundle = _bundle(tmp_path)
+    _rewrite(bundle, "security-release-gate.json", release_authorized=True)
+    with pytest.raises(ValueError, match="release_authorized is inconsistent"):
+        verify(bundle, SHA_A, "Jagadeeshck/DataObs")
+
+
+def test_verifier_rejects_wrong_run_id_and_event(tmp_path, monkeypatch):
+    monkeypatch.chdir(Path(__file__).parents[2])
+    bundle = _bundle(tmp_path)
+    verify(bundle, SHA_A, "Jagadeeshck/DataObs", workflow_run_id="1", event="test")
+    with pytest.raises(ValueError, match="run id mismatch"):
+        verify(bundle, SHA_A, "Jagadeeshck/DataObs", workflow_run_id="2")
+    with pytest.raises(ValueError, match="event mismatch"):
+        verify(bundle, SHA_A, "Jagadeeshck/DataObs", event="pull_request")
 
 
 def test_workflow_uses_downloaded_artifacts_for_each_boundary():

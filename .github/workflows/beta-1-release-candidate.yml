@@ -266,7 +266,7 @@ jobs:
   assemble-candidate:
     needs: [certify, build-scan]
     runs-on: ubuntu-latest
-    permissions: {contents: read}
+    permissions: {contents: read, actions: read}
     steps:
       - uses: actions/checkout@v4
         with: {ref: '${{ inputs.target_sha }}', fetch-depth: 0}
@@ -293,14 +293,27 @@ jobs:
           provenance=[{'name':path,'sha256':hashlib.sha256(pathlib.Path(path).read_bytes()).hexdigest()} for path in sorted(glob.glob('image-evidence/**/provenance.json',recursive=True))]
           pathlib.Path('certification-evidence/provenance.json').write_text(json.dumps({**common,'status':'pass','materials':provenance},indent=2)+'\n')
           PY
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.13'}
+      - run: pip install pyyaml
+      - name: Select exact-SHA security and supported-platform producer evidence
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TARGET_SHA: ${{ inputs.target_sha }}
+        run: |
+          # Fail closed: exactly one successful workflow_dispatch run per producer for this very
+          # SHA, one unexpired artifact, verified integrity. Refuses to overwrite files already in
+          # certification-evidence and never reads committed historical evidence.
+          python scripts/release/select_producer_evidence.py --repository "$GITHUB_REPOSITORY" --target-sha "$TARGET_SHA" --output-dir certification-evidence
       - name: Create fail-closed exact-SHA release authorization
         env:
           TARGET_SHA: ${{ inputs.target_sha }}
           CANDIDATE_VERSION: ${{ inputs.candidate_version }}
           DRY_RUN: ${{ inputs.dry_run }}
         run: |
-          # The security compliance producer must supply this file; reporting
-          # INCOMPLETE may succeed elsewhere, but authorization enforces PASS.
+          # security-release-gate.json / security-posture-report.json / supported-platform.json come
+          # only from the select step above; reporting INCOMPLETE may succeed in the producer, but
+          # authorization enforces PASS.
           test -f certification-evidence/security-release-gate.json
           python scripts/security/create_security_release_gate.py --posture certification-evidence/security-posture-report.json --output certification-evidence/security-release-gate.json --workflow-run-id "$GITHUB_RUN_ID" --enforce
           python - <<'PY'

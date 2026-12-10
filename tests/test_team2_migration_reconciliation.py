@@ -28,12 +28,13 @@ class _ES:
 
 def test_reconciliation_is_forward_only_after_released_chain():
     chain = migrations()
-    assert [migration.migration_id for migration in chain[-5:]] == [
+    assert [migration.migration_id for migration in chain[-6:]] == [
         "0035_asset_semantic_search",
         "0036_openlineage_strict_mapping_fields",
         "0037_quality_signal_incident_mapping",
         "0038_notification_delivery_strict_mapping_fields",
         "0039_kafka_observer_strict_mapping_fields",
+        "0040_security_event_audit_fields",
     ]
     resources = next(
         migration.operations

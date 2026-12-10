@@ -60,6 +60,17 @@ spec:
               value: {{ .Values.external.oidc.issuer | quote }}
             - name: OIDC_AUDIENCE
               value: {{ .Values.external.oidc.audience | quote }}
+{{- if .Values.api.oidc.exportSettings }}
+            - {name: DATAOBS_OIDC_ISSUER, value: {{ .Values.external.oidc.issuer | quote }}}
+            - {name: DATAOBS_OIDC_AUDIENCE, value: {{ .Values.external.oidc.audience | quote }}}
+            - {name: DATAOBS_OIDC_CLIENT_ID, value: {{ .Values.external.oidc.clientId | quote }}}
+{{- if .Values.api.oidc.groupRoleMappings }}
+            - {name: DATAOBS_OIDC_GROUP_ROLE_MAPPINGS, value: {{ .Values.api.oidc.groupRoleMappings | toJson | quote }}}
+{{- end }}
+{{- if .Values.api.oidc.platformAdminGroups }}
+            - {name: DATAOBS_OIDC_PLATFORM_ADMIN_GROUPS, value: {{ .Values.api.oidc.platformAdminGroups | toJson | quote }}}
+{{- end }}
+{{- end }}
             - name: CURSOR_SECRET
               valueFrom: {secretKeyRef: {name: {{ .Values.api.secrets.cursorSecretName | quote }}, key: {{ .Values.api.secrets.cursorSecretKey | quote }}}}
             - name: SIGNING_SECRET

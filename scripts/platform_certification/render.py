@@ -93,13 +93,12 @@ def render_overlay(
             section["ingress"] = {"enabled": False}
             section["topologySpreadConstraints"] = []
         values[key] = section
-    values["api"]["env"] = [
-        {"name": "DATAOBS_OIDC_ISSUER", "value": values["external"]["oidc"]["issuer"]},
-        {"name": "DATAOBS_OIDC_AUDIENCE", "value": "dataobs-api"},
-        {"name": "DATAOBS_OIDC_CLIENT_ID", "value": "dataobs-console"},
-        {"name": "DATAOBS_OIDC_GROUP_ROLE_MAPPINGS", "value": json.dumps(GROUP_ROLE_MAPPINGS, sort_keys=True)},
-        {"name": "DATAOBS_OIDC_PLATFORM_ADMIN_GROUPS", "value": json.dumps(PLATFORM_ADMIN_GROUPS)},
-    ]
+    # The chart maps these to the DATAOBS_OIDC_* names settings.py reads; no api.env workaround.
+    values["api"]["oidc"] = {
+        "exportSettings": True,
+        "groupRoleMappings": GROUP_ROLE_MAPPINGS,
+        "platformAdminGroups": PLATFORM_ADMIN_GROUPS,
+    }
     return values
 
 

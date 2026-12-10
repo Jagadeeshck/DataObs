@@ -26,6 +26,12 @@ COMPONENTS = [
     "kafka-observer",
 ]
 WORKLOAD_KINDS = {"Deployment", "Job"}
+LEGACY_DATAOBS_OIDC = {
+    "DATAOBS_OIDC_MAXIMUM_TOKEN_LIFETIME_SECONDS",
+    "DATAOBS_OIDC_ALLOWED_AUTHORISED_PARTIES",
+    "DATAOBS_OIDC_ALLOWED_TOKEN_TYPES",
+    "DATAOBS_OIDC_REQUIRE_JTI_FOR_SERVICE_TOKENS",
+}
 TRUST_WORKLOADS = {
     "api",
     "quality-worker",
@@ -142,6 +148,8 @@ def test_overlay_pins_every_image_by_staged_digest_and_keeps_tls() -> None:
     assert values["migrationJob"]["image"]["digest"] == _digest("api")
     assert values["qualityWorker"]["image"]["digest"] == _digest("quality-worker")
     assert "172.18.0.250/32" in values["networkPolicy"]["additionalEgressCIDRs"]
+    assert "env" not in values["api"]  # OIDC settings flow through the chart, not an env workaround
+    assert values["api"]["oidc"]["exportSettings"] is True
 
 
 def test_overlay_rejects_missing_component_and_unpinned_image() -> None:
@@ -268,6 +276,46 @@ def test_chart_never_allows_disabling_certificate_verification_via_trust() -> No
     values = yaml.safe_load((CHART / "values.yaml").read_text())
     assert values["external"]["trust"]["enabled"] is False
     assert values["external"]["elasticsearch"]["verifyCertificates"] is True
+
+
+# --- chart OIDC settings export (defect fix: chart exported OIDC_ISSUER/OIDC_AUDIENCE, settings.py reads DATAOBS_OIDC_*) ---
+def _api_env(*extra: str) -> dict[str, str]:
+    api = next(d for d in _helm(*extra) if d["kind"] == "Deployment" and _component(d) == "api")
+    return {e["name"]: e.get("value", "") for e in api["spec"]["template"]["spec"]["containers"][0]["env"]}
+
+
+def test_oidc_unset_keeps_legacy_env_only() -> None:
+    env = _api_env()
+    assert "OIDC_ISSUER" in env and "OIDC_AUDIENCE" in env
+    assert not [n for n in env if n.startswith("DATAOBS_OIDC_") and n not in LEGACY_DATAOBS_OIDC]
+
+
+def test_oidc_configured_maps_values_to_settings_names() -> None:
+    env = _api_env(
+        "--set",
+        "api.oidc.exportSettings=true",
+        "--set",
+        "external.oidc.issuer=https://idp.example.invalid/realms/x",
+        "--set",
+        "external.oidc.audience=aud-x",
+        "--set",
+        "external.oidc.clientId=client-x",
+        "--set-json",
+        'api.oidc.groupRoleMappings={"g1":["viewer"]}',
+        "--set-json",
+        'api.oidc.platformAdminGroups=["admins"]',
+    )
+    assert env["DATAOBS_OIDC_ISSUER"] == env["OIDC_ISSUER"] == "https://idp.example.invalid/realms/x"
+    assert env["DATAOBS_OIDC_AUDIENCE"] == env["OIDC_AUDIENCE"] == "aud-x"
+    assert env["DATAOBS_OIDC_CLIENT_ID"] == "client-x"
+    assert json.loads(env["DATAOBS_OIDC_GROUP_ROLE_MAPPINGS"]) == {"g1": ["viewer"]}
+    assert json.loads(env["DATAOBS_OIDC_PLATFORM_ADMIN_GROUPS"]) == ["admins"]
+
+
+def test_oidc_export_without_group_values_omits_group_env() -> None:
+    env = _api_env("--set", "api.oidc.exportSettings=true")
+    assert "DATAOBS_OIDC_ISSUER" in env
+    assert "DATAOBS_OIDC_GROUP_ROLE_MAPPINGS" not in env and "DATAOBS_OIDC_PLATFORM_ADMIN_GROUPS" not in env
 
 
 # --- Keycloak realm template -----------------------------------------------------------------------------------------

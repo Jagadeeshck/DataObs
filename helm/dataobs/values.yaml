@@ -84,6 +84,10 @@ api:
     allowedAuthorisedParties: []
     allowedTokenTypes: [Bearer, at+jwt]
     requireJtiForServiceTokens: true
+    # Opt in to export external.oidc.* as the DATAOBS_OIDC_* settings the API reads (OIDC_ISSUER/OIDC_AUDIENCE stay for compatibility).
+    exportSettings: false
+    groupRoleMappings: {}
+    platformAdminGroups: []
   enabled: true
   replicaCount: 2
   image:
@@ -140,6 +144,10 @@ api:
     allowedAuthorisedParties: []
     allowedTokenTypes: [Bearer, at+jwt]
     requireJtiForServiceTokens: true
+    # Opt in to export external.oidc.* as the DATAOBS_OIDC_* settings the API reads (OIDC_ISSUER/OIDC_AUDIENCE stay for compatibility).
+    exportSettings: false
+    groupRoleMappings: {}
+    platformAdminGroups: []
   ingress:
     enabled: false
     className: ''

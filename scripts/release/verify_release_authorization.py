@@ -13,6 +13,42 @@ from scripts.release.release_metadata import REPOSITORY, terminal_migration
 TAG = re.compile(r"^v(\d+\.\d+\.\d+)(?:-((?:beta|rc)\.\d+))?$")
 CANDIDATE = re.compile(r"^(\d+\.\d+\.\d+)-(beta|rc)\.\d+$")
 AUTHORIZATION_FILE = "dataobs-release-authorization.json"
+COMPONENTS = (
+    "api",
+    "console",
+    "quality-worker",
+    "scanner-worker",
+    "monitor-runtime",
+    "pathway-worker",
+    "kafka-observer",
+)
+DIGEST = re.compile(r"^sha256:[0-9a-f]{64}$")
+
+
+def staged_images_binding(images: object) -> list[dict[str, str]]:
+    """Validate staged images[] ({component, digest}) from supported-platform.json; return them sorted.
+
+    Fails closed unless every release component appears exactly once with a well-formed sha256 digest and nothing
+    else is present. The result is recorded in the authorization and is the only digest set release.yml may promote.
+    """
+    if not isinstance(images, list):
+        raise ValueError("staged images are missing or malformed")
+    bound: dict[str, str] = {}
+    for item in images:
+        if not isinstance(item, dict):
+            raise ValueError("staged image entry is malformed")
+        component, digest = item.get("component"), item.get("digest")
+        if component not in COMPONENTS:
+            raise ValueError(f"staged image component {component!r} is not a release component")
+        if component in bound:
+            raise ValueError(f"staged image component {component!r} is duplicated")
+        if not isinstance(digest, str) or not DIGEST.fullmatch(digest):
+            raise ValueError(f"staged image {component!r} has an invalid digest")
+        bound[component] = digest
+    missing = sorted(set(COMPONENTS) - set(bound))
+    if missing:
+        raise ValueError(f"staged images are missing components: {', '.join(missing)}")
+    return [{"component": name, "digest": bound[name]} for name in sorted(bound)]
 
 
 def candidate_matches_tag(candidate: object, tag: str) -> bool:
@@ -78,6 +114,7 @@ def validate(document: dict, *, repository: str, sha: str, tag: str, run_id: str
     platform = document.get("supported_platform")
     if not isinstance(platform, str) or not platform.strip():
         raise ValueError("a certified supported platform is required")
+    staged_images_binding(document.get("staged_images"))
 
 
 def select(documents: dict[str, dict], *, repository: str, sha: str, tag: str) -> str:

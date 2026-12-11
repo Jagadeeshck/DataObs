@@ -43,15 +43,15 @@ app.kubernetes.io/component: {{ .component }}
   value: {{ .Values.telemetry.releaseSha | quote }}
 - name: DATAOBS_CHART_VERSION
   value: {{ .Chart.Version | quote }}
-{{- if .Values.external.trust.enabled }}
+{{- $trustMode := include "dataobs.trustMode" . }}
+{{- if eq $trustMode "ca" }}
 - name: ELASTICSEARCH_CA_CERTS
   value: /etc/dataobs/tls/ca.crt
 - name: SSL_CERT_FILE
   value: /etc/dataobs/tls/ca.crt
-{{- if .Values.external.elasticsearch.fingerprintSecretName }}
+{{- else if eq $trustMode "fingerprint" }}
 - name: ELASTICSEARCH_SSL_ASSERT_FINGERPRINT
   valueFrom: {secretKeyRef: {name: {{ .Values.external.elasticsearch.fingerprintSecretName | quote }}, key: {{ .Values.external.elasticsearch.fingerprintKey | quote }}, optional: false}}
-{{- end }}
 {{- end }}
 {{- end }}
 {{- define "dataobs.trustVolumes" -}}
@@ -62,4 +62,20 @@ volumes:
 {{- define "dataobs.trustMounts" -}}
 volumeMounts:
   - {name: elasticsearch-ca, mountPath: /etc/dataobs/tls, readOnly: true}
+{{- end }}
+{{- /*
+Elasticsearch TLS trust mode. CA verification is the default; fingerprint pinning is an explicit alternative that is
+selected by clearing caSecretName and setting fingerprintSecretName. The two are never combined (the client rejects it),
+so rendering fails when both are configured. Returns "ca", "fingerprint" or "" (external.trust.enabled=false).
+*/ -}}
+{{- define "dataobs.trustMode" -}}
+{{- $es := .Values.external.elasticsearch -}}
+{{- if and $es.caSecretName $es.fingerprintSecretName -}}
+{{- fail "external.elasticsearch.caSecretName and external.elasticsearch.fingerprintSecretName are both set: configure exactly one Elasticsearch trust mode (CA is the default; clear fingerprintSecretName, or clear caSecretName to pin a fingerprint)" -}}
+{{- end -}}
+{{- if .Values.external.trust.enabled -}}
+{{- if $es.caSecretName -}}ca{{- else if $es.fingerprintSecretName -}}fingerprint{{- else -}}
+{{- fail "external.trust.enabled requires external.elasticsearch.caSecretName or external.elasticsearch.fingerprintSecretName" -}}
+{{- end -}}
+{{- end -}}
 {{- end }}

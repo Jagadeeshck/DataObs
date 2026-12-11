@@ -15,7 +15,7 @@ spec:
       restartPolicy: Never
       automountServiceAccountToken: false
       securityContext: {{ toYaml .Values.global.podSecurityContext | nindent 8 }}
-{{- if .Values.external.trust.enabled }}
+{{- if eq (include "dataobs.trustMode" .) "ca" }}
 {{ include "dataobs.trustVolumes" . | indent 6 }}
 {{- end }}
       containers:
@@ -26,7 +26,7 @@ spec:
 {{ include "dataobs.commonEnv" . | indent 8 }}
         - {name: DATAOBS_TERMINAL_MIGRATION, value: {{ .Values.migrationJob.terminalMigration | quote }}}
         securityContext: {{ toYaml .Values.global.securityContext | nindent 10 }}
-{{- if .Values.external.trust.enabled }}
+{{- if eq (include "dataobs.trustMode" .) "ca" }}
 {{ include "dataobs.trustMounts" . | indent 8 }}
 {{- end }}
         resources: {{ toYaml .Values.migrationJob.resources | nindent 10 }}

@@ -83,12 +83,10 @@
               "type": "boolean"
             },
             "caSecretName": {
-              "type": "string",
-              "minLength": 1
+              "type": "string"
             },
             "fingerprintSecretName": {
-              "type": "string",
-              "minLength": 1
+              "type": "string"
             },
             "fingerprintKey": {
               "type": "string",

@@ -32,7 +32,9 @@ external:
     verifyCertificates: true
     caSecretName: dataobs-elasticsearch-ca
     caKey: ca.crt
-    fingerprintSecretName: dataobs-elasticsearch-fingerprint
+    # CA verification is the default trust mode. To pin a fingerprint instead, set this and clear caSecretName;
+    # configuring both fails the render because the Elasticsearch client rejects the combination.
+    fingerprintSecretName: ''
     fingerprintKey: fingerprint
   oidc:
     issuer: https://identity.example.invalid

@@ -57,12 +57,9 @@ reinstall() {
     && apply dataobs-elasticsearch-ca --from-file=ca.crt="$tls/ca.crt" \
     && apply dataobs-elasticsearch-fingerprint --from-literal=fingerprint="$fingerprint" \
     && apply dataobs-oidc --from-literal=client-id=dataobs-console || return 1
-  for secret in cursor-secret signing-secret encryption-key; do
-    value="$(random_secret)"; mask "$value"; api_args+=(--from-literal="${secret}=${value}")
-  done
+  # api_args holds the generated cursor/signing/encryption secrets, created and masked at top level below.
   apply dataobs-api "${api_args[@]}" || return 1
   if [[ -n "${REGISTRY_PASSWORD:-}" ]]; then
-    mask "$REGISTRY_PASSWORD"
     "${KCTL[@]}" -n "$RESTORE_NS" create secret docker-registry dataobs-registry --docker-server=ghcr.io --docker-username="${REGISTRY_USERNAME:?}" \
       --docker-password="$REGISTRY_PASSWORD" --dry-run=client -o yaml | "${KCTL[@]}" apply -f - >/dev/null || return 1
   else
@@ -73,7 +70,12 @@ reinstall() {
   helm upgrade --install "$PLATFORM_RELEASE" "$PHASE_ROOT/helm/dataobs" --kube-context "$ctx" -n "$RESTORE_NS" \
     -f "$PHASE_ROOT/helm/dataobs/values-production.yaml" -f "$PLATFORM_WORK_DIR/overlay-restore.yaml" --set-string "telemetry.releaseSha=${TARGET_SHA}" --wait --timeout 12m
 }
+# Generate and mask every secret here, outside run_check: its output is captured into the uploaded check detail.
 api_args=()
+for secret in cursor-secret signing-secret encryption-key; do
+  value="$(random_secret)"; mask "$value"; api_args+=(--from-literal="${secret}=${value}")
+done
+[[ -z "${REGISTRY_PASSWORD:-}" ]] || mask "$REGISTRY_PASSWORD"
 run_check "DataObs reinstalls from the staged digests against the restored Elasticsearch" reinstall
 run_check "migration job on the restored data succeeded" "${KCTL[@]}" -n "$RESTORE_NS" wait --for=condition=complete job -l app.kubernetes.io/component=migration --timeout=180s
 ready_after_restore() {

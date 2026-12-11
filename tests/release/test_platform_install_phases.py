@@ -552,3 +552,90 @@ def test_csp_connect_src_rejects_unsafe_issuers(issuer: str) -> None:
 def test_platform_overlay_enables_issuer_connect_for_the_console_only() -> None:
     overlay = render.render_overlay(_supply_chain(), elasticsearch_ip="172.18.0.250", keycloak_ip="172.18.0.251")
     assert overlay["console"]["oidcConnect"] == {"enabled": True} and "oidcConnect" not in overlay["api"]
+
+
+# --- secrets never reach phase evidence (defect 13) -----------------------------------------------------------------
+SECRET = "Zx9Qw3Rt7Yu1Io5Pa8Sd2Fg6Hj4Kl0Vb"
+CERT_SCRIPTS = sorted((ROOT / "scripts/platform_certification").glob("*.sh"))
+
+
+def _leak_phase(checks_text: str, tmp_path: Path, details: dict | None = None, **kwargs) -> dict:
+    return phases.build_phase(
+        phase="restore-drill",
+        checks=phases.parse_checks(checks_text),
+        started_at="2026-01-01T00:00:00Z",
+        finished_at="2026-01-01T00:01:00Z",
+        target_sha=SHA,
+        run_id="1",
+        run_attempt="1",
+        details=details,
+        **kwargs,
+    )
+
+
+def test_captured_add_mask_line_and_its_secret_never_reach_the_phase_json(tmp_path: Path) -> None:
+    line = f"fail\treinstall\t::add-mask::{SECRET} ::add-mask::{SECRET}2 error: helm failed with {SECRET}2\n"
+    document = _leak_phase(line, tmp_path)
+    text = json.dumps(document)
+    assert "::add-mask::" not in text and SECRET not in text
+    assert phases.validate_phase(document) == []
+
+
+def test_known_run_secrets_and_credential_pairs_are_redacted_from_checks_and_details(tmp_path: Path) -> None:
+    other = "Mn3Bv6Cx9Za2Sd5Fg8Hj1Kl4Qw7Er0Ty"
+    (tmp_path / "keycloak-users.env").write_text(f"PASSWORD_TENANT_A={other}\n")
+    (tmp_path / "es-restore-password").write_text(SECRET)
+    secrets = phases.known_secret_values(tmp_path)
+    line = f"fail\tx\tlogin {other} and {SECRET}; --from-literal=cursor-secret=abcdefgh12 password=hunter2hunter2\n"
+    document = _leak_phase(
+        line, tmp_path, details={"note": f"echoed {SECRET}", "nested": [{"v": f"::error::{other}"}]}, secrets=secrets
+    )
+    text = json.dumps(document)
+    for leaked in (SECRET, other, "abcdefgh12", "hunter2hunter2", "::error::"):
+        assert leaked not in text, leaked
+
+
+def test_validate_phase_rejects_any_document_containing_add_mask(tmp_path: Path) -> None:
+    document = _leak_phase("pass\tok\t\n", tmp_path)
+    document["checks"][0]["detail"] = f"::add-mask::{SECRET}"
+    document["checksum"] = phases._digest(document)
+    assert any("workflow command" in e for e in phases.validate_phase(document))
+
+
+def test_phase_writer_cli_redacts_a_failing_check_that_printed_the_secret(tmp_path: Path) -> None:
+    checks = tmp_path / "checks.tsv"
+    checks.write_text(f"pass\tgood\t\nfail\treinstall\t::add-mask::{SECRET} boom {SECRET}\n")
+    out = tmp_path / "phase.json"
+    rc = phases.main(
+        ["write", "--phase", "restore-drill", "--checks", str(checks), "--started-at", "2026-01-01T00:00:00Z",
+         "--target-sha", SHA, "--run-id", "1", "--run-attempt", "1", "--output", str(out)]
+    )  # fmt: skip
+    assert rc == 1 and "::add-mask::" not in out.read_text() and SECRET not in out.read_text()
+
+
+def test_no_phase_script_emits_a_mask_inside_a_captured_context() -> None:
+    """A mask printed inside $(...) or a function run by run_check is captured instead of reaching the runner."""
+    assert CERT_SCRIPTS
+    for script in CERT_SCRIPTS:
+        in_function = False
+        for number, line in enumerate(script.read_text().splitlines(), 1):
+            stripped = line.strip()
+            if stripped.startswith("#"):
+                continue
+            if re.match(r"^(function\s+)?[A-Za-z_][\w]*\s*\(\)\s*\{", line) and not line.startswith("mask()"):
+                in_function = not stripped.endswith("}")
+            elif line.startswith("}"):
+                in_function = False
+            if "mask()" in line and script.name == "common.sh":
+                continue
+            calls_mask = re.search(r"(^|[;&|(]\s*|\s)mask\s+\"", line) is not None
+            if calls_mask:
+                assert not in_function, f"{script.name}:{number}: mask inside a function (captured by run_check)"
+                prefix = re.split(r"(^|[;&|]\s*|\s)mask\s+\"", line, maxsplit=1)[0]
+                assert prefix.count("$(") <= prefix.count(")"), f"{script.name}:{number}: mask inside $(...)"
+            assert "$(api_secret" not in line, f"{script.name}:{number}: secret printed through command substitution"
+
+
+def test_no_committed_phase_json_contains_a_workflow_command() -> None:
+    for path in (ROOT / "evidence").rglob("phase-*.json") if (ROOT / "evidence").is_dir() else []:
+        assert "::add-mask::" not in path.read_text(), path

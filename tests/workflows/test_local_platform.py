@@ -193,3 +193,11 @@ def test_github_token_flag_is_refused_with_local_platform(monkeypatch, capsys):
     monkeypatch.setattr(sys, "argv", [*argv, "--workflow", ".github/workflows/" + lp.WORKFLOW_NAME])
     assert local_ci.main() == 2
     assert "cannot be combined" in capsys.readouterr().err
+
+
+def test_kind_shim_patches_a_copy_and_uses_node_reachable_registry():
+    shim = (Path(__file__).resolve().parents[2] / "scripts/ci/local-platform-shims/kind").read_text()
+    assert 'config_path = "/etc/containerd/certs.d"' in shim
+    assert "hosts.toml" in shim and "docker network connect" in shim
+    assert 'cat "${args[$((i + 1))]}" >"$patched"' in shim  # patches a copy, never the checked-in config
+    assert 'if [[ "${DATAOBS_LOCAL_PLATFORM:-}" != "1"' in shim  # inert outside local mode

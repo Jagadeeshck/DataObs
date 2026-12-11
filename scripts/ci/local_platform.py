@@ -156,6 +156,8 @@ class LocalPlatform:
             "STAGING_REGISTRY": self.staging_registry,
             "GITHUB_WORKFLOW_REF": f"local-docker/{WORKFLOW_NAME}@local",
             "DATAOBS_LOCAL_PLATFORM": "1",
+            "DATAOBS_LOCAL_REGISTRY_NAME": self.registry_name,
+            "DATAOBS_LOCAL_REGISTRY_PORT": str(self.port),
             "DATAOBS_ENVIRONMENT_CLASS": LOCAL_MARKERS["environment_class"],
             "DATAOBS_HOSTED_PRODUCT_VALIDATION": "false",
             "DATAOBS_EVIDENCE_KIND": "local",

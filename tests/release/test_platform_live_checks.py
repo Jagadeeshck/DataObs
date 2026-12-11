@@ -625,3 +625,36 @@ def test_default_playwright_run_never_collects_or_skips_the_live_spec() -> None:
     spec = (ROOT / "ui/dataobs-console/e2e-live/live-oidc-journey.spec.ts").read_text()
     assert "test.skip" not in spec and "AxeBuilder" in spec and "code_challenge_method=S256" in spec
     assert "ignoreHTTPSErrors" not in config and "ignore-certificate-errors-spki-list" in config
+
+
+def _bash_function(text: str, name: str) -> str:
+    match = re.search(rf"(?ms)^{name}\(\) \{{\n(.*?)^\}}", text)
+    assert match, name
+    return match.group(1)
+
+
+def test_restore_reinstall_reads_the_password_file_not_a_run_check_subshell_variable() -> None:
+    drill = (SCRIPTS / "restore_drill.sh").read_text()
+    reinstall = _bash_function(drill, "reinstall")
+    assert "ES2_PASSWORD" not in reinstall
+    assert '[[ -s "$PLATFORM_WORK_DIR/es-restore-password" ]] ||' in reinstall and "missing" in reinstall
+    assert 'es2_password="$(<"$PLATFORM_WORK_DIR/es-restore-password")"' in reinstall
+    # The password is generated and masked in the phase shell, not inside the run_check-captured function.
+    start = _bash_function(drill, "start_new_es")
+    assert "random_secret" not in start and "mask" not in start and "es-restore-password" not in start
+    top = drill.split("start_new_es() {", 1)[1].split("\n}\n", 1)[1]
+    generate = top.index('ES2_PASSWORD="$(random_secret)"; mask "$ES2_PASSWORD"')
+    call = top.index('run_check "a new Elasticsearch')
+    assert generate < top.index("es-restore-password") < call < top.index("reinstall() {")
+    assert "umask 077" in top[generate:call]
+
+
+def test_reinstall_fails_clearly_without_the_password_file(tmp_path: Path) -> None:
+    drill = (SCRIPTS / "restore_drill.sh").read_text()
+    guard = next(line for line in _bash_function(drill, "reinstall").splitlines() if "es-restore-password" in line)
+    script = f'set -u\nPLATFORM_WORK_DIR="{tmp_path}"\nf() {{\n{guard}\n  echo read\n}}\nf\n'
+    missing = subprocess.run(["bash", "-c", script], capture_output=True, text=True)
+    assert missing.returncode == 1 and "password file is missing" in missing.stderr
+    (tmp_path / "es-restore-password").write_text("x")
+    present = subprocess.run(["bash", "-c", script], capture_output=True, text=True)
+    assert present.returncode == 0 and present.stdout.strip() == "read" and "x" not in present.stderr

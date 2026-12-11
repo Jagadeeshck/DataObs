@@ -18,11 +18,9 @@ trap 'restore_cleanup; cleanup' EXIT
 
 start_new_es() {
   openssl req -newkey rsa:3072 -nodes -keyout "$tls/es-restore.key" -out "$tls/es-restore.csr" -subj "/CN=es-restore" 2>/dev/null \
-    && printf 'subjectAltName=IP:%s,DNS:localhost\nextendedKeyUsage=serverAuth\n' "$es2_ip" >"$tls/es-restore.ext" \
+    && printf 'subjectAltName=IP:%s,DNS:localhost\nextendedKeyUsage=serverAuth\nkeyUsage=critical,digitalSignature,keyEncipherment\nauthorityKeyIdentifier=keyid,issuer\n' "$es2_ip" >"$tls/es-restore.ext" \
     && openssl x509 -req -in "$tls/es-restore.csr" -CA "$tls/ca.crt" -CAkey "$tls/ca.key" -CAcreateserial -out "$tls/es-restore.crt" -days 2 -extfile "$tls/es-restore.ext" 2>/dev/null \
     && chmod 644 "$tls/es-restore.crt" "$tls/es-restore.key" || return 1
-  ES2_PASSWORD="$(random_secret)"; mask "$ES2_PASSWORD"
-  printf '%s' "$ES2_PASSWORD" >"$PLATFORM_WORK_DIR/es-restore-password"; chmod 600 "$PLATFORM_WORK_DIR/es-restore-password"
   docker rm -f "$ES2_CONTAINER" >/dev/null 2>&1 || true
   docker run -d --name "$ES2_CONTAINER" --network "$KIND_NETWORK" --ip "$es2_ip" \
     -e discovery.type=single-node -e xpack.security.enabled=true -e xpack.security.http.ssl.enabled=true \
@@ -38,17 +36,24 @@ start_new_es() {
   done
   [[ "${version:-}" == "9.5.5" ]]
 }
+# Generate and mask the password in this shell: run_check captures its command's output, so a mask emitted inside it
+# would never reach the runner and could land in the failure detail written to the phase checks.
+ES2_PASSWORD="$(random_secret)"; mask "$ES2_PASSWORD"
+(umask 077 && printf '%s' "$ES2_PASSWORD" >"$PLATFORM_WORK_DIR/es-restore-password")
 run_check "a new Elasticsearch 9.5.5 with TLS and authentication starts" start_new_es
 
 live_py scripts.platform_certification.dr restore-drill --es-url "https://${es2_ip}:9200" --password-file "$PLATFORM_WORK_DIR/es-restore-password" \
   --ca-file "$tls/ca.crt" --checks "$PHASE_CHECKS" --state "$PLATFORM_WORK_DIR/dr-state.json" --run-id "${GITHUB_RUN_ID:-0}"
 
 reinstall() {
-  local fingerprint secret
+  local fingerprint secret es2_password
+  # Read the file written before start_new_es; never rely on variables set inside another run_check subshell.
+  [[ -s "$PLATFORM_WORK_DIR/es-restore-password" ]] || { echo "restore Elasticsearch password file is missing" >&2; return 1; }
+  es2_password="$(<"$PLATFORM_WORK_DIR/es-restore-password")"
   fingerprint="$(openssl x509 -in "$tls/es-restore.crt" -noout -fingerprint -sha256 | cut -d= -f2 | tr -d : | tr 'A-F' 'a-f')"
   "${KCTL[@]}" create namespace "$RESTORE_NS" --dry-run=client -o yaml | "${KCTL[@]}" apply -f - >/dev/null || return 1
   apply() { "${KCTL[@]}" -n "$RESTORE_NS" create secret generic "$@" --dry-run=client -o yaml | "${KCTL[@]}" apply -f - >/dev/null; }
-  apply dataobs-elasticsearch --from-literal=username=elastic --from-literal=password="$ES2_PASSWORD" \
+  apply dataobs-elasticsearch --from-literal=username=elastic --from-literal=password="$es2_password" \
     && apply dataobs-elasticsearch-ca --from-file=ca.crt="$tls/ca.crt" \
     && apply dataobs-elasticsearch-fingerprint --from-literal=fingerprint="$fingerprint" \
     && apply dataobs-oidc --from-literal=client-id=dataobs-console || return 1

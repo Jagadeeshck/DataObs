@@ -183,7 +183,7 @@ def test_shim_rejects_unknown_subcommands(stub, tmp_path):
 def test_github_token_is_redacted_in_logs_and_absent_from_context_by_default(tmp_path):
     assert local_ci.Run.github_token == ""
     job = object.__new__(local_ci.Job)
-    job.run = SimpleNamespace(github_token="gho_secretvalue", args=SimpleNamespace(verbose=False))
+    job.run = SimpleNamespace(github_token="gho_secretvalue", masks=set(), args=SimpleNamespace(verbose=False))
     job.key = "j"
     job.log = (tmp_path / "log").open("w")
     job.emit("token is gho_secretvalue here")
@@ -257,3 +257,17 @@ def test_kind_node_containers_are_not_platform_containers(monkeypatch):
     )
     monkeypatch.setattr(module, "_docker", lambda args, **_: SimpleNamespace(stdout=names, returncode=0))
     assert module._platform_containers() == {"dataobs-platform-es", "dataobs-platform-es-restore"}
+
+
+def test_emit_honours_add_mask_like_hosted_runners():
+    import io
+
+    job = local_ci.Job.__new__(local_ci.Job)
+    job.key = "j"
+    job.log = io.StringIO()
+    job.run = SimpleNamespace(github_token="", masks=set(), args=SimpleNamespace(verbose=False))
+    job.emit("  ::add-mask::s3cr3tValue")
+    job.emit("check failed | password=s3cr3tValue Release missing")
+    out = job.log.getvalue()
+    assert "s3cr3tValue" not in out
+    assert "::add-mask::***" in out and "password=***" in out

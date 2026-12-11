@@ -50,6 +50,7 @@ IMAGE = os.environ.get("DATAOBS_LOCAL_CI_IMAGE", "dataobs/local-ci-runner:dev")
 RUNNER_DOCKERFILE = ROOT / "scripts/ci/local-runner"
 CONTEXT_LABEL = "dataobs.local-ci.context-sha256"
 REPOSITORY = "Jagadeeshck/DataObs"
+ADD_MASK_RE = re.compile(r"::add-mask::(.*)$")
 # Written heavily by the job and read back by upload-artifact: kept on per-job container
 # volumes (the macOS bind mount makes Playwright trace/screenshot writes stall context
 # teardown past the 30 s test timeout) and copied to the host before uploads/teardown.
@@ -353,6 +354,7 @@ def condition(raw: Any, ctx: dict[str, Any], status: dict[str, bool]) -> bool:
 # --------------------------------------------------------------------------- run setup
 class Run:
     github_token = ""  # class default; set per instance only by --github-token-from-gh
+    masks: set[str] = set()  # replaced per instance; values registered with ::add-mask::
     local: local_platform.LocalPlatform | None = None
 
     def __init__(self, args: argparse.Namespace):
@@ -390,6 +392,7 @@ class Run:
         self.event_path.write_text(json.dumps(self._event(), indent=2))
         self.results: dict[str, dict[str, Any]] = {}
         self.github_token = ""  # --github-token-from-gh only; redacted from logs, passed to docker by name
+        self.masks = set()
         self.local: local_platform.LocalPlatform | None = None  # set only by --local-platform
         self.blanked_secrets: dict[str, list[str]] = {}
         self.call_inputs: dict[str, Any] | None = None  # set for a called reusable workflow
@@ -515,8 +518,17 @@ class Job:
         return self.run.context(self.id, self.steps_ctx, self.key, self.matrix)
 
     def emit(self, text: str) -> None:
-        if self.run.github_token:
-            text = text.replace(self.run.github_token, "***")
+        # GitHub's ::add-mask:: workflow command: hide the value from this and every later line, and never
+        # print the command itself (hosted runners swallow it). Masks are run-wide, like GITHUB's.
+        for line in text.splitlines():
+            match = ADD_MASK_RE.search(line)
+            if match and match.group(1).strip():
+                self.run.masks.add(match.group(1).strip())
+        text = "\n".join("::add-mask::***" if ADD_MASK_RE.search(line) else line for line in text.split("\n"))
+        for secret in sorted(
+            self.run.masks | ({self.run.github_token} if self.run.github_token else set()), key=len, reverse=True
+        ):
+            text = text.replace(secret, "***")
         self.log.write(text + "\n")
         self.log.flush()
         if self.run.args.verbose:

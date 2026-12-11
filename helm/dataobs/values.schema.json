@@ -1226,7 +1226,7 @@
           }
         },
         "terminalMigration": {
-          "const": "0039_kafka_observer_strict_mapping_fields"
+          "const": "0040_security_event_audit_fields"
         }
       }
     },

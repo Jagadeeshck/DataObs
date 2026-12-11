@@ -366,6 +366,18 @@ NOTIFICATION_DELIVERY_PROPERTIES: Dict[str, Any] = {
 # scoped to that pattern only: source_coverage is a list of provider names here but
 # a double ratio on other indices, so it must not join the shared template.
 _DATA_STREAM_PATTERN_PROPERTIES: Dict[str, Dict[str, Any]] = {
+    # Migration 0040: AuditEvent fields absent from the shared security properties.
+    "logs-dataobs.security-event-*": {
+        key: {"type": "keyword"}
+        for key in (
+            "event_category",
+            "request_id",
+            "route",
+            "http_method",
+            "source_ip_hash",
+            "user_agent_hash",
+        )
+    },
     "logs-dataobs.kafka_inventory-*": {
         "broker_count": {"type": "integer"},
         "consumer_group_count": {"type": "integer"},

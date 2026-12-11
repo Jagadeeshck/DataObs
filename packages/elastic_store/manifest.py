@@ -2975,6 +2975,22 @@ KAFKA_OBSERVER_STRICT_MAPPING_MIGRATION = Migration(
 )
 
 
+SECURITY_EVENT_AUDIT_FIELDS_MIGRATION = Migration(
+    "0040_security_event_audit_fields",
+    "Map the AuditEvent fields (event_category, request_id, route, http_method, source_ip_hash, "
+    "user_agent_hash) on the strict security-event data-stream template so durable security audit "
+    "events persist instead of failing strict dynamic mapping",
+    "v1",
+    dependencies=["0039_kafka_observer_strict_mapping_fields"],
+    rollback_strategy=(
+        "disable security audit writers (API then fails closed on security mutations), snapshot state, then "
+        "human-review. The fields are additive; Elasticsearch cannot remove mapped fields, so they are retained "
+        "on security-event backing indices created after 0040. Existing backing indices are rolled over operationally."
+    ),
+    operations={"data_streams": ["logs-dataobs.security-event-*"]},
+)
+
+
 def migrations() -> List[Migration]:
     return [
         FOUNDATION_MIGRATION,
@@ -3016,6 +3032,7 @@ def migrations() -> List[Migration]:
         QUALITY_SIGNAL_INCIDENT_MAPPING_MIGRATION,
         NOTIFICATION_DELIVERY_STRICT_MAPPING_MIGRATION,
         KAFKA_OBSERVER_STRICT_MAPPING_MIGRATION,
+        SECURITY_EVENT_AUDIT_FIELDS_MIGRATION,
     ]
 
 

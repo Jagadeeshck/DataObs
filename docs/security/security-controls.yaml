@@ -221,7 +221,8 @@ controls:
   title: Encryption-at-rest responsibility
   category: cryptography
   description: Storage encryption is a deployment responsibility; no application-level
-    encryption claim is made.
+    encryption claim is made. The configuration review is automated (Helm chart and
+    configuration assertions), not a manual review.
   owner_team: Platform Team
   applicability:
   - development
@@ -271,12 +272,14 @@ controls:
   title: Kubernetes network policy
   category: network
   description: NetworkPolicy and scoped service accounts/RBAC limit workload communication.
+    Enforcement is claimed only for Calico on Kind within the ephemeral-ci supported
+    platform (single-node, non-HA, published limits).
   owner_team: Platform Team
   applicability:
   - development
   - standard
   - production
-  implementation_state: local_tested
+  implementation_state: hosted_tested
   required_evidence:
   - kubernetes-report
   release_gate: false
@@ -419,8 +422,9 @@ controls:
 - id: SEC-DR-001
   title: Recovery verification
   category: disaster-recovery
-  description: Recovery evidence distinguishes simulation from hosted tests and external
-    certification.
+  description: Recovery evidence is limited to the bounded restore-to-clean-environment
+    drill in the platform run. It distinguishes simulation from hosted tests and makes
+    no external certification claim.
   owner_team: Operations Team
   applicability:
   - development
@@ -487,14 +491,15 @@ controls:
 - id: SEC-OPERATIONS-002
   title: Workflow least privilege
   category: operations
-  description: CI workflows avoid broad writes, untrusted privileged execution and
-    mutable release inputs.
+  description: 'Release and CI workflows meet the workflow security policy: pinned
+    actions, least-privilege permissions, and no secret exposure to untrusted triggers.
+    Verified by scripts/security/validate_workflow_security.py in the compliance workflow.'
   owner_team: Release Team
   applicability:
   - development
   - standard
   - production
-  implementation_state: unknown
+  implementation_state: hosted_tested
   required_evidence:
   - workflow-security
   release_gate: false

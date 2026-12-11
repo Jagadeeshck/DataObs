@@ -15,6 +15,7 @@ SECURITY_ACTIONS = frozenset(
         "role_binding_created",
         "role_binding_updated",
         "role_binding_disabled",
+        "platform_operations_viewed",
         "role_escalation_denied",
         "last_administrator_protection_triggered",
         "security_configuration_rejected",
@@ -22,6 +23,13 @@ SECURITY_ACTIONS = frozenset(
         "OIDC_key_refresh_failed",
     }
 )
+
+
+MAX_FIELD_LENGTH = 256
+
+
+class AuditEventInvalid(ValueError):
+    """Raised when an event lacks the tenant/environment scope required for a durable write."""
 
 
 @dataclass(frozen=True)
@@ -46,7 +54,9 @@ class AuditEvent:
     schema_version: str = "v1"
 
     def document(self) -> dict:
-        value = {k: v for k, v in asdict(self).items() if v is not None}
+        value = {
+            k: (v[:MAX_FIELD_LENGTH] if isinstance(v, str) else v) for k, v in asdict(self).items() if v is not None
+        }
         value["@timestamp"] = value.pop("timestamp") or datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
         return value
 

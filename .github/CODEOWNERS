@@ -19,3 +19,7 @@
 /services/incident_manager/ @Jagadeeshck
 /integrations/ @Jagadeeshck
 /ui/dataobs-console/src/ @Jagadeeshck
+# Security evidence sources, evaluators and platform certification scripts
+/docs/security/ @Jagadeeshck
+/scripts/security/ @Jagadeeshck
+/scripts/platform_certification/ @Jagadeeshck

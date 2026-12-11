@@ -180,6 +180,19 @@ def test_tenant_environment_names_in_alias_are_not_runtime_modes(clean_env):
     assert load_settings().runtime.env == "development"
 
 
+@pytest.mark.parametrize("alias", ["prod", "staging", "Production-1"])
+def test_unrecognised_environment_alias_without_primary_fails_closed(clean_env, alias):
+    clean_env.setenv("DATAOBS_ENVIRONMENT", alias)
+    with pytest.raises(ConfigurationError, match="DATAOBS_ENVIRONMENT must be one of"):
+        load_settings()
+
+
+def test_invalid_primary_env_fails_closed(clean_env):
+    clean_env.setenv("DATAOBS_ENV", "prod")
+    with pytest.raises(ConfigurationError, match="DATAOBS_ENV must be one of"):
+        load_settings()
+
+
 def test_repo_config_default_denies_unauthenticated_dev(clean_env):
     clean_env.setenv("DATAOBS_ENV", "development")
     settings = load_settings()

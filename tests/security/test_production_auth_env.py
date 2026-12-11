@@ -28,7 +28,7 @@ ENV_KEYS = (
 )
 
 
-def _render_production_chart(tmp_path: Path) -> list[dict]:
+def _render_production_chart(tmp_path: Path, *extra: str) -> list[dict]:
     if shutil.which("helm") is None:
         pytest.fail("helm is required to render the production chart; a missing renderer is not a pass")
     digests = tmp_path / "digests.yaml"
@@ -49,6 +49,7 @@ def _render_production_chart(tmp_path: Path) -> list[dict]:
             str(CHART / "values-production.yaml"),
             "-f",
             str(digests),
+            *extra,
         ],
         check=True,
         capture_output=True,
@@ -92,11 +93,21 @@ def test_rendered_production_chart_sets_runtime_env_and_oidc_provider(tmp_path):
     assert api["DATAOBS_ENV"]["value"] == "production"
     assert api["DATAOBS_AUTH_PROVIDER"]["value"] == "oidc"
     assert api["DATAOBS_ALLOW_UNAUTHENTICATED_DEV"]["value"] == "false"
-    for component in ("quality-worker", "scanner-worker", "pathway-worker", "kafka-observer", "monitor-runtime"):
+    for component in ("quality-worker", "pathway-worker", "kafka-observer"):
         assert _pod_env(docs, component)["DATAOBS_ENV"]["value"] == "production"
     migration = _pod_env(docs, "migration")
     assert migration["DATAOBS_ENV"]["value"] == "production"
     assert migration["DATAOBS_ENVIRONMENT"]["value"] == "production"
+
+
+def test_opt_in_workers_get_production_env_when_enabled(tmp_path):
+    # scanner-worker and monitor-runtime are opt-in (disabled by default, outside the v1.0.0 supported set); when an
+    # operator enables them they must still run in production mode.
+    docs = _render_production_chart(
+        tmp_path, "--set", "scannerWorker.enabled=true", "--set", "monitorRuntime.enabled=true"
+    )
+    for component in ("scanner-worker", "monitor-runtime"):
+        assert _pod_env(docs, component)["DATAOBS_ENV"]["value"] == "production"
 
 
 def test_settings_from_rendered_chart_env_are_production_oidc(tmp_path, clean_env):

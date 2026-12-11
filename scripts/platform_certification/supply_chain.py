@@ -21,7 +21,6 @@ REQUIRED_COMPONENTS = (
     "api",
     "console",
     "quality-worker",
-    "scanner-worker",
     "pathway-worker",
     "kafka-observer",
 )

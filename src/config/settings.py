@@ -63,6 +63,7 @@ class AuthSettings:
     bootstrap_enabled: bool = True
     development_tenant_id: str = "default"
     development_environment: str = "development"
+    runtime_env: str = "development"
 
 
 @dataclass(frozen=True)
@@ -198,10 +199,41 @@ def _structured(value: Any, default: Any) -> Any:
         return [item.strip() for item in str(value).split(",") if item.strip()]
 
 
-def load_settings() -> AppSettings:
-    env = os.getenv("DATAOBS_ENV", "development").strip().lower()
+_RUNTIME_ENVS = {"development", "test", "poc", "production"}
+
+
+def _resolve_runtime_env() -> str:
+    """Resolve the runtime mode from DATAOBS_ENV and its DATAOBS_ENVIRONMENT alias.
+
+    If both are set they must agree, otherwise startup fails: a disagreement could silently skip
+    production validation.
+    """
+    primary = os.getenv("DATAOBS_ENV")
+    alias = os.getenv("DATAOBS_ENVIRONMENT")
+    primary_value = primary.strip().lower() if primary and primary.strip() else None
+    alias_value = alias.strip().lower() if alias and alias.strip() else None
+    if alias_value is not None and alias_value not in _RUNTIME_ENVS:
+        if primary_value is None:
+            # Fail closed: without DATAOBS_ENV an unrecognised alias (e.g. a typo such as "prod") must not silently
+            # select development and skip production validation.
+            raise ConfigurationError(
+                "DATAOBS_ENVIRONMENT must be one of development|test|poc|production when DATAOBS_ENV is not set"
+            )
+        # With DATAOBS_ENV set, DATAOBS_ENVIRONMENT may carry a tenant environment name (e.g. staging) for
+        # monitors/collectors and is not a runtime mode.
+        alias_value = None
+    if primary_value and alias_value and primary_value != alias_value:
+        raise ConfigurationError(
+            "DATAOBS_ENV and DATAOBS_ENVIRONMENT are both set and disagree; set them to the same value or set only DATAOBS_ENV."
+        )
+    env = primary_value or alias_value or "development"
     if env not in {"development", "test", "poc", "production"}:
         raise ConfigurationError("DATAOBS_ENV must be one of development|test|poc|production")
+    return env
+
+
+def load_settings() -> AppSettings:
+    env = _resolve_runtime_env()
 
     explicit_cfg = os.getenv("DATAOBS_CONFIG")
     default_cfg = Path("config/dataobs_poc.yaml") if env == "poc" else Path("config/dataobs.yaml")
@@ -244,6 +276,7 @@ def load_settings() -> AppSettings:
                 ),
                 default=False,
             ),
+            runtime_env=env,
             provider=str(os.getenv("DATAOBS_AUTH_PROVIDER", _deep_get(config, "auth", "provider", default="local"))),
             authorization_source=cast(AuthorizationSource, str(os.getenv("DATAOBS_AUTHORIZATION_SOURCE", "claims"))),
             bootstrap_enabled=_to_bool(os.getenv("DATAOBS_SECURITY_BOOTSTRAP_ENABLED", "true"), True),

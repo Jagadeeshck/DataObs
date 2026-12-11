@@ -13,6 +13,8 @@ app.kubernetes.io/component: {{ .component }}
 {{- end }}
 {{- define "dataobs.image" -}}{{- if .image.digest -}}{{ printf "%s/%s@%s" .root.Values.global.imageRegistry .image.repository .image.digest }}{{- else -}}{{ printf "%s/%s:%s" .root.Values.global.imageRegistry .image.repository .image.tag }}{{- end -}}{{- end }}
 {{- define "dataobs.commonEnv" -}}
+- name: DATAOBS_ENV
+  value: {{ .Values.global.environment | quote }}
 - name: DATAOBS_ENVIRONMENT
   value: {{ .Values.global.environment | quote }}
 - name: DATAOBS_TENANT_MODE

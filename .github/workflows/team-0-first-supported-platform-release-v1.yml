@@ -51,7 +51,6 @@ jobs:
           - {component: api, dockerfile: Dockerfile.api, context: ., entry_module: src.api.main}
           - {component: console, dockerfile: ui/dataobs-console/Dockerfile, context: ui/dataobs-console, entry_module: ''}
           - {component: quality-worker, dockerfile: Dockerfile.quality, context: ., entry_module: src.quality.engine}
-          - {component: scanner-worker, dockerfile: Dockerfile.scanner, context: ., entry_module: services.scanner_worker.cli}
           - {component: pathway-worker, dockerfile: Dockerfile.pathway-worker, context: ., entry_module: services.pathway_worker.cli}
           - {component: kafka-observer, dockerfile: Dockerfile.kafka-observer, context: ., entry_module: services.kafka_observer.cli}
     steps:
@@ -131,7 +130,7 @@ jobs:
           bash scripts/deployment/chart_assertions.sh
       - name: Verify retained image archives before authentication
         run: |
-          for component in api console quality-worker scanner-worker pathway-worker kafka-observer; do
+          for component in api console quality-worker pathway-worker kafka-observer; do
             (cd "image-evidence/team-0-platform-image-${component}" && sha256sum -c "${component}.tar.sha256")
           done
       - uses: docker/login-action@v3
@@ -145,7 +144,7 @@ jobs:
           identity="https://github.com/${GITHUB_WORKFLOW_REF}"
           issuer="https://token.actions.githubusercontent.com"
           mkdir -p supply-chain-records
-          for component in api console quality-worker scanner-worker pathway-worker kafka-observer; do
+          for component in api console quality-worker pathway-worker kafka-observer; do
             dir="image-evidence/team-0-platform-image-${component}"
             docker load -i "${dir}/${component}.tar"
             target="${STAGING_REGISTRY}/${component}:${RUN_TAG}"
@@ -272,7 +271,7 @@ jobs:
           if [[ -f supply-chain-out/supply-chain.json ]]; then
             while read -r d; do digest_args+=(--digest "$d"); done < <(python -c 'import json; d=json.load(open("supply-chain-out/supply-chain.json")); print(*[c["digest"] for c in d["components"]]+[(d.get("chart") or {}).get("digest","")], sep="\n")' | grep -E '^sha256:[0-9a-f]{64}$' || true)
           fi
-          for package in api console quality-worker scanner-worker pathway-worker kafka-observer charts/dataobs; do
+          for package in api console quality-worker pathway-worker kafka-observer charts/dataobs; do
             name="dataobs-staging%2F${package//\//%2F}"
             gh api --paginate "/users/${owner}/packages/container/${name}/versions" --jq '.[]' 2>/dev/null | jq -s . > /tmp/flat.json || continue
             for id in $(python -m scripts.platform_certification.supply_chain cleanup-select --versions /tmp/flat.json --run-tag "$RUN_TAG" "${digest_args[@]}"); do

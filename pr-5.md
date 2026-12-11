@@ -18,7 +18,7 @@ Eight new phases run against the live Kind deployment in the `install-and-certif
 Files (all Team 0 paths except the Console test files):
 - `scripts/platform_certification/`: `live_checks.py`, `dr.py`, `junit_checks.py`, `live_phase.sh`, `restore_drill.sh`; `start_elasticsearch.sh` gains `path.repo=/snapshots` and a bind mount.
 - `.github/workflows/team-0-first-supported-platform-release-v1.yml`: Node/pnpm/Chromium setup, `CONSOLE_ORIGIN=http://127.0.0.1:18081` for the Keycloak step (loopback redirect for the port-forwarded Console), eight phase steps, extended enforcement list.
-- `ui/dataobs-console/playwright.certification.config.ts` and new `e2e-live/live-oidc-journey.spec.ts`. The live spec sits outside the default `e2e/` test tree; with `PLAYWRIGHT_LIVE` unset neither Playwright config collects it, so existing mocked runs are unchanged and no test is skipped. Live mode is Chromium only, `retries: 0`, and trusts only the run Keycloak certificate by SPKI pin (`ignoreHTTPSErrors` is not used).
+- `ui/dataobs-console/playwright.certification.config.ts` and new `e2e-live/live-oidc-journey.live.ts`. The live journey sits outside the default `e2e/` tree and is not named `*.spec.ts`/`*.test.ts`, so Vitest and the default Playwright config never collect it, and with `PLAYWRIGHT_LIVE` unset the certification config does not either, so existing mocked runs are unchanged and no test is skipped. Live mode is Chromium only, `retries: 0`, and trusts only the run Keycloak certificate by SPKI pin (`ignoreHTTPSErrors` is not used).
 - `tests/release/test_platform_live_checks.py`.
 - `docs/security/security-controls.yaml` is NOT touched. Narrowing SEC-DR-001 to the bounded drill is FEAT-008.
 

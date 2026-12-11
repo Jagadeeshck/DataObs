@@ -51,6 +51,8 @@ jobs:
           pnpm exec playwright install --with-deps chromium firefox webkit
           pnpm playwright --reporter=html,junit
           cp -R playwright-report ../../evidence/playwright-report
+      - name: Install policy-gate dependencies
+        run: python -m pip install -r requirements.txt
       - name: Repository policy gates
         shell: bash
         run: |

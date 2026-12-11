@@ -29,6 +29,12 @@ from typing import Any, Callable
 REDIRECT_URI = "http://127.0.0.1:18081/auth/callback"
 CLIENT_ID = "dataobs-console"
 AUDIENCE = "dataobs-api"
+# Every Helm render/lint call targets the certified Kind Kubernetes version (bootstrap_kind.sh, k8s_report.py).
+HELM_KUBE_VERSION = "1.30.0"
+# Workloads that must carry the Elasticsearch CA trust env. scanner-worker and monitor-runtime are opt-in (outside the
+# v1.0.0 supported set) and are checked only when an operator enabled them.
+TRUST_REQUIRED_WORKLOADS = frozenset({"api", "quality-worker", "pathway-worker", "kafka-observer", "migration"})
+TRUST_OPTIONAL_WORKLOADS = frozenset({"scanner-worker", "monitor-runtime"})
 JWT_RE = re.compile(r"eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]*")
 TENANTS = {"tenant-a": "tenant-a-admin", "tenant-b": "tenant-b-operator", "tenant-c": "tenant-c-viewer"}
 USER_PASSWORD_KEYS = {
@@ -344,6 +350,16 @@ def api(
 def phase_oidc(env: dict[str, Any], api_url: str, rec: Recorder) -> None:
     context = run_context(env["ca_file"])
     holder: dict[str, Any] = {}
+
+    def anonymous_me() -> str:
+        # Defect 14: a production install served anonymous requests as the development platform_admin principal.
+        # Runs before any identity-provider step so it is evaluated even when discovery or login fails.
+        status, text = api(api_url, "/api/v1/auth/me")
+        require(status == 401, f"anonymous GET /api/v1/auth/me returned {status}, expected 401")
+        require("platform_admin" not in text, "anonymous response names platform_admin")
+        return "401, no principal"
+
+    rec.run("anonymous GET /api/v1/auth/me returns 401 on the production install", anonymous_me)
 
     def discovery() -> str:
         holder["client"] = OidcClient(env["issuer"], context)
@@ -758,18 +774,15 @@ def phase_tls(
 
     def workload_env() -> str:
         checked = []
+        components_seen: set[str] = set()
         for kind in ("deployments", "jobs"):
             for item in kubectl_json(kube_context, "-n", namespace, "get", kind)["items"]:
                 labels = item["metadata"].get("labels", {})
-                if labels.get("app.kubernetes.io/component") not in {
-                    "api",
-                    "quality-worker",
-                    "scanner-worker",
-                    "pathway-worker",
-                    "kafka-observer",
-                    "migration",
-                }:
+                component = labels.get("app.kubernetes.io/component")
+                # Opt-in workers (scanner-worker, monitor-runtime) are checked when an operator enabled them.
+                if component not in TRUST_REQUIRED_WORKLOADS | TRUST_OPTIONAL_WORKLOADS:
                     continue
+                components_seen.add(component)
                 env_list = {
                     e["name"]: e for c in item["spec"]["template"]["spec"]["containers"] for e in c.get("env", [])
                 }
@@ -791,7 +804,8 @@ def phase_tls(
                     f"{name}: Elasticsearch URL is not https",
                 )
                 checked.append(name)
-        require(len(checked) >= 6, f"only {len(checked)} workloads checked")
+        missing = sorted(TRUST_REQUIRED_WORKLOADS - components_seen)
+        require(not missing, f"required workloads not found: {missing}")
         return f"{len(checked)} workloads trust the CA only and keep verification on"
 
     rec.run("every DataObs workload trusts the CA (no fingerprint) and keeps verification on", workload_env)
@@ -840,6 +854,8 @@ def phase_tls(
                 "template",
                 "dataobs",
                 str(repo_root / "helm/dataobs"),
+                "--kube-version",
+                HELM_KUBE_VERSION,
                 "-f",
                 str(repo_root / "helm/dataobs/values-production.yaml"),
                 "-f",

@@ -356,6 +356,14 @@ def test_workflow_has_verify_and_emit_without_decide():
 
 def test_monitor_runtime_is_not_a_supported_component() -> None:
     assert "monitor-runtime" not in sc.REQUIRED_COMPONENTS
-    assert len(sc.REQUIRED_COMPONENTS) == 6
+    assert len(sc.REQUIRED_COMPONENTS) == 5
     limitations = (Path(__file__).resolve().parents[2] / "docs/release/known-limitations.md").read_text()
     assert "monitor-runtime is not part of the v1.0.0 supported platform" in limitations
+
+
+def test_scanner_worker_is_not_a_supported_component() -> None:
+    # Defect 15: the chart mounts no scanner config, so scanner-worker is opt-in and not certified for v1.0.0.
+    assert "scanner-worker" not in sc.REQUIRED_COMPONENTS
+    assert sc.REQUIRED_COMPONENTS == ("api", "console", "quality-worker", "pathway-worker", "kafka-observer")
+    limitations = (Path(__file__).resolve().parents[2] / "docs/release/known-limitations.md").read_text()
+    assert "scanner-worker is not part of the v1.0.0 supported platform" in limitations

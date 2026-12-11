@@ -84,6 +84,9 @@ class Authenticator:
         raise SecurityError("token_missing" if not token else "signature_invalid", "Valid authentication is required")
 
     def _development_principal(self) -> Principal:
+        if self.settings.runtime_env == "production":
+            # Defence in depth: never issue the development principal in production, whatever the config says.
+            raise SecurityError("token_missing", "Valid authentication is required")
         roles = frozenset({"platform_admin"})
         return Principal(
             "local-development",

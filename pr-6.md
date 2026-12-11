@@ -33,3 +33,6 @@ After PR 3, PR 4 and PR 5. Dispatching PR 5's open finding SEC-AUDIT-001 (audit-
 
 ## monitor-runtime removed from the supported set (defect 12)
 `REQUIRED_COMPONENTS` (used by `verify_supported_platform.py` and the emitted `images[]`) no longer contains monitor-runtime, so the producer and verifier expect 6 staged images and 6 running component digests. Recorded in `docs/release/known-limitations.md`. The capability ledger is unchanged (`monitoring.runtime` stays `release_readiness: blocked`). Also merged here: defect 8 (single Elasticsearch trust mode) and defect 13 (secrets in captured output, Team 0 review) fixes from #411-#413.
+
+## scanner-worker removed from the supported set (defect 15)
+`REQUIRED_COMPONENTS` no longer contains scanner-worker (changed in the stage-sign branch; the chart mounts no scanner config, so the pod crash-looped), so the producer and verifier expect 5 staged images and 5 running component digests. Recorded in `docs/release/known-limitations.md`. Also merged here: defect 14 (`team-0/prod-auth-env-fix`, #421, including the fail-closed `DATAOBS_ENVIRONMENT` alias), the anonymous `/api/v1/auth/me` 401 live check, the API OIDC env de-duplication and the defect 16 `--kube-version 1.30.0` fix from #411-#413.

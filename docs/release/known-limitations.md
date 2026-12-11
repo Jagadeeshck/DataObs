@@ -42,3 +42,13 @@ hosted passing run exists and a separate docs change cites its run ID.
   observation provider exists. The readiness rule is unchanged and must not be weakened to make it pass.
 * The capability ledger keeps `monitoring.runtime` at `release_readiness: blocked`. Automated monitors are not a
   v1.0.0 platform claim.
+
+## scanner-worker is not part of the v1.0.0 supported platform
+* `scanner-worker` is opt-in (`scannerWorker.enabled: false` in `values.yaml` and `values-production.yaml`) and is not
+  built, staged, signed, verified or promoted in the v1.0.0 platform and release workflows. It is absent from
+  `supply_chain.REQUIRED_COMPONENTS`, so `supported-platform.json` and its verifier neither list nor expect it.
+* Reason (defect 15): the worker runs `python -m services.scanner_worker.cli --config /etc/dataobs-scanner/config.yaml run`,
+  and the chart mounts no scanner source configuration, so it exits with `FileNotFoundError` and crash-loops. Mounting
+  a scanner config needs a Team 4 source/credential contract and is out of scope for v1.0.0.
+* The packaged-provider and PostgreSQL scanner capabilities keep their existing ledger status. No scanner or
+  database-connector support claim is made for v1.0.0.

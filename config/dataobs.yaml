@@ -1,7 +1,8 @@
 auth:
   provider: local
-  # This repository-local file is for development only; production must override false.
-  allow_unauthenticated_dev: true
+  # Secure by default. Local dev, demos and tests opt in explicitly via
+  # DATAOBS_ALLOW_UNAUTHENTICATED_DEV=true, and only in non-production environments.
+  allow_unauthenticated_dev: false
   oidc:
     issuer: ""
     audience: ""

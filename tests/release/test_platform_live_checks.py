@@ -396,6 +396,65 @@ def test_oidc_phase_fails_when_api_accepts_unsigned_tokens(stack, tmp_path: Path
     assert "API denies no token" in failed and "API denies flipped signature" in failed
 
 
+ANONYMOUS_ME = "anonymous GET /api/v1/auth/me returns 401 on the production install"
+
+
+def test_oidc_phase_checks_anonymous_auth_me_first(stack, tmp_path: Path) -> None:
+    base = stack()
+    rec = lc.Recorder(list(USERS.values()))
+    lc.phase_oidc(fake_env(base, tmp_path), base, rec)
+    assert rec.lines[0][:2] == ("pass", ANONYMOUS_ME)
+
+
+def test_oidc_phase_fails_when_anonymous_auth_me_is_served_as_platform_admin(
+    stack, tmp_path: Path, monkeypatch
+) -> None:
+    # Defect 14 regression shape: the API answers an anonymous request with the development platform_admin principal.
+    base = stack()
+    original = FakeStack._principal
+    dev = {"iss": "", "aud": ["dataobs-api"], "sub": "dev", "preferred_username": "dev", "dataobs_access": "tenant-a"}
+
+    def principal(self: FakeStack) -> dict[str, Any] | None:
+        if not self.headers.get("Authorization"):
+            return {**dev, "iss": self.issuer, "roles": ["platform_admin"]}
+        return original(self)
+
+    monkeypatch.setattr(FakeStack, "_principal", principal)
+    rec = lc.Recorder(list(USERS.values()))
+    lc.phase_oidc(fake_env(base, tmp_path), base, rec)
+    assert ANONYMOUS_ME in names(rec, "fail")
+
+
+def test_anonymous_auth_me_check_runs_even_when_discovery_fails(stack, tmp_path: Path) -> None:
+    base = stack()
+    env = fake_env(base, tmp_path)
+    env["issuer"] = f"{base}/realms/not-the-realm"
+    rec = lc.Recorder(list(USERS.values()))
+    lc.phase_oidc(env, base, rec)
+    assert ANONYMOUS_ME in names(rec, "pass")
+    assert names(rec, "fail")  # discovery failure is still recorded, not hidden
+
+
+def test_every_helm_template_and_lint_call_pins_the_kube_version() -> None:
+    assert lc.HELM_KUBE_VERSION == "1.30.0"
+    sources = [*SCRIPTS.glob("*.py"), *SCRIPTS.glob("*.sh"), ROOT / "scripts/deployment/chart_assertions.sh"]
+    seen: set[str] = set()
+    for path in sources:
+        text = path.read_text()
+        for match in re.finditer(r'helm (?:template|lint)\b[^\n]*|"helm",\s*"(?:template|lint)",(?:[^\]]*)\]', text):
+            call = match.group(0)
+            assert "--kube-version" in call, f"{path.name}: {call[:80]}"
+            assert "1.30.0" in call or "HELM_KUBE_VERSION" in call, f"{path.name}: {call[:80]}"
+            seen.add(path.name)
+    assert {"live_checks.py", "chart_assertions.sh"} <= seen  # the scan really finds both call styles
+
+
+def test_trust_workloads_exclude_opt_in_workers_from_the_required_set() -> None:
+    assert lc.TRUST_REQUIRED_WORKLOADS == {"api", "quality-worker", "pathway-worker", "kafka-observer", "migration"}
+    assert {"scanner-worker", "monitor-runtime"} <= lc.TRUST_OPTIONAL_WORKLOADS
+    assert not lc.TRUST_REQUIRED_WORKLOADS & lc.TRUST_OPTIONAL_WORKLOADS
+
+
 def test_tenant_phase_passes_when_isolation_holds(stack, tmp_path: Path, monkeypatch) -> None:
     base = stack()
     env = fake_env(base, tmp_path)

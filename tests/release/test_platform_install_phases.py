@@ -21,7 +21,6 @@ COMPONENTS = [
     "api",
     "console",
     "quality-worker",
-    "scanner-worker",
     "pathway-worker",
     "kafka-observer",
 ]
@@ -35,7 +34,6 @@ LEGACY_DATAOBS_OIDC = {
 TRUST_WORKLOADS = {
     "api",
     "quality-worker",
-    "scanner-worker",
     "pathway-worker",
     "kafka-observer",
     "migration",
@@ -314,10 +312,58 @@ def _api_env(*extra: str) -> dict[str, str]:
     return {e["name"]: e.get("value", "") for e in api["spec"]["template"]["spec"]["containers"][0]["env"]}
 
 
-def test_oidc_unset_keeps_legacy_env_only() -> None:
+_ALWAYS_EXPORTED_OIDC = {"DATAOBS_OIDC_ISSUER", "DATAOBS_OIDC_AUDIENCE", "DATAOBS_OIDC_CLIENT_ID"}
+
+
+def test_oidc_settings_always_exported_without_group_env_by_default() -> None:
+    # Defect 14: the API always runs with provider oidc, so the issuer/audience/client id must always reach settings.
     env = _api_env()
     assert "OIDC_ISSUER" in env and "OIDC_AUDIENCE" in env
-    assert not [n for n in env if n.startswith("DATAOBS_OIDC_") and n not in LEGACY_DATAOBS_OIDC]
+    assert env["DATAOBS_OIDC_ISSUER"] == env["OIDC_ISSUER"]
+    assert env["DATAOBS_OIDC_AUDIENCE"] == env["OIDC_AUDIENCE"]
+    assert not [
+        n for n in env if n.startswith("DATAOBS_OIDC_") and n not in LEGACY_DATAOBS_OIDC | _ALWAYS_EXPORTED_OIDC
+    ]
+
+
+@pytest.mark.parametrize("export_settings", ["true", "false"])
+def test_api_env_has_no_duplicate_names(export_settings: str) -> None:
+    api = next(
+        d
+        for d in _helm(
+            "--set",
+            f"api.oidc.exportSettings={export_settings}",
+            "--set-json",
+            'api.oidc.groupRoleMappings={"g1":["viewer"]}',
+        )
+        if d["kind"] == "Deployment" and _component(d) == "api"
+    )
+    names = [e["name"] for e in api["spec"]["template"]["spec"]["containers"][0]["env"]]
+    assert len(names) == len(set(names)), sorted(n for n in names if names.count(n) > 1)
+
+
+def test_group_mappings_are_exported_without_export_settings() -> None:
+    env = _api_env(
+        "--set-json", 'api.oidc.groupRoleMappings={"g1":["viewer"]}', "--set-json", 'api.oidc.platformAdminGroups=["a"]'
+    )  # fmt: skip
+    assert json.loads(env["DATAOBS_OIDC_GROUP_ROLE_MAPPINGS"]) == {"g1": ["viewer"]}
+    assert json.loads(env["DATAOBS_OIDC_PLATFORM_ADMIN_GROUPS"]) == ["a"]
+
+
+def test_certification_overlay_exports_group_mappings_in_production_render(tmp_path: Path) -> None:
+    overlay = tmp_path / "overlay.yaml"
+    overlay.write_text(
+        yaml.safe_dump(
+            render.render_overlay(_supply_chain(), elasticsearch_ip="172.18.0.250", keycloak_ip="172.18.0.251")
+        )
+    )
+    api = next(d for d in _helm(values=[overlay]) if d["kind"] == "Deployment" and _component(d) == "api")
+    env = {e["name"]: e.get("value", "") for e in api["spec"]["template"]["spec"]["containers"][0]["env"]}
+    assert env["DATAOBS_ENV"] == "production" and env["DATAOBS_AUTH_PROVIDER"] == "oidc"
+    assert env["DATAOBS_ALLOW_UNAUTHENTICATED_DEV"] == "false"
+    assert env["DATAOBS_OIDC_ISSUER"].startswith("https://172.18.0.251:8443/")
+    assert json.loads(env["DATAOBS_OIDC_GROUP_ROLE_MAPPINGS"]) == render.GROUP_ROLE_MAPPINGS
+    assert json.loads(env["DATAOBS_OIDC_PLATFORM_ADMIN_GROUPS"]) == render.PLATFORM_ADMIN_GROUPS
 
 
 def test_oidc_configured_maps_values_to_settings_names() -> None:

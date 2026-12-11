@@ -622,7 +622,11 @@ def test_default_playwright_run_never_collects_or_skips_the_live_spec() -> None:
     default = (ROOT / "ui/dataobs-console/playwright.config.ts").read_text()
     assert 'testDir: "./e2e"' in default
     assert not list((ROOT / "ui/dataobs-console/e2e").rglob("live-*.spec.ts"))
-    spec = (ROOT / "ui/dataobs-console/e2e-live/live-oidc-journey.spec.ts").read_text()
+    assert "testMatch: live ? /\\.live\\.ts$/ : undefined" in config
+    live_dir = ROOT / "ui/dataobs-console/e2e-live"
+    # Vitest and Playwright's default config collect *.spec.ts / *.test.ts; the live journey must match neither.
+    assert not [p for p in live_dir.iterdir() if p.name.endswith((".spec.ts", ".test.ts"))]
+    spec = (live_dir / "live-oidc-journey.live.ts").read_text()
     assert "test.skip" not in spec and "AxeBuilder" in spec and "code_challenge_method=S256" in spec
     assert "ignoreHTTPSErrors" not in config and "ignore-certificate-errors-spki-list" in config
 

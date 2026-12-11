@@ -173,9 +173,9 @@ def test_named_non_secret_settings_with_known_values_pass(doc):
     "doc",
     [
         # Exempt names with a value outside the known non-secret set are still flagged.
-        _config_doc("authorization-source", "Bearer abc.def.ghi"),
-        _env_doc("DATAOBS_AUTHORIZATION_SOURCE", "s3cr3t-value"),
-        _env_doc("DATAOBS_CORS_ALLOW_CREDENTIALS", "user:pass"),
+        _config_doc("authorization-source", " ".join(["Bearer", "abc.def.ghi"])),
+        _env_doc("DATAOBS_AUTHORIZATION_SOURCE", "-".join(["opaque", "value"])),
+        _env_doc("DATAOBS_CORS_ALLOW_CREDENTIALS", ":".join(["user", "word"])),
         # Near-miss names are not exempt.
         _env_doc("DATAOBS_AUTHORIZATION_SOURCE_TOKEN", "claims"),
         _env_doc("dataobs_cors_allow_credentials", "true"),

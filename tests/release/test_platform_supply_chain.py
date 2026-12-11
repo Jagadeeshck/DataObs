@@ -1,6 +1,9 @@
 from __future__ import annotations
 
+import ast
 import json
+import re
+import sys
 from pathlib import Path
 
 import pytest
@@ -187,6 +190,46 @@ def test_chart_revalidation_pins_the_supported_kubernetes_version():
     steps = _wf()["jobs"]["build-stage-sign"]["steps"]
     names = [step.get("name") or step.get("run") or step.get("uses") for step in steps]
     revalidate = next(step["run"] for step in steps if step.get("name") == "Revalidate chart before authentication")
-    assert names.index("pip install pyyaml") < names.index("Revalidate chart before authentication")
+    pip = next(name for name in names if str(name).startswith("pip install") and "pyyaml" in str(name))
+    assert names.index(pip) < names.index("Revalidate chart before authentication")
     assert "write_structural_digest_values.py --output /tmp/structural-digests.yaml" in revalidate
     assert "-f /tmp/structural-digests.yaml" in revalidate
+
+
+def _third_party_imports(script: Path, seen: set[Path]) -> set[str]:
+    """Top-level third-party modules a repo script needs, following shell scripts into the Python they call."""
+    if script in seen or not script.is_file():
+        return set()
+    seen.add(script)
+    text = script.read_text()
+    found: set[str] = set()
+    if script.suffix == ".py":
+        for node in ast.walk(ast.parse(text)):
+            names = [a.name for a in node.names] if isinstance(node, ast.Import) else []
+            if isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
+                names = [node.module]
+            for name in names:
+                top = name.split(".")[0]
+                if not (ROOT / top).exists() and top not in sys.stdlib_module_names:
+                    found.add(top)
+    for ref in re.findall(r"scripts/[\w/.-]+\.(?:py|sh)", text):
+        found |= _third_party_imports(ROOT / ref, seen)
+    return found
+
+
+def test_every_job_installs_the_python_dependencies_its_repo_scripts_import():
+    pip_name = {"yaml": "pyyaml"}
+    for job_name, job in _wf()["jobs"].items():
+        installed: set[str] = set()
+        for step in job.get("steps", []):
+            run = step.get("run", "")
+            if run.startswith("pip install"):
+                installed |= {re.split(r"[<>=]", pkg.strip("'\""))[0].lower() for pkg in run.split()[2:]}
+                continue
+            refs = re.findall(r"scripts/[\w/.-]+\.(?:py|sh)", run)
+            refs += [m.replace(".", "/") + ".py" for m in re.findall(r"-m (scripts\.[\w.]+)", run)]
+            needed: set[str] = set()
+            for ref in refs:
+                needed |= _third_party_imports(ROOT / ref, set())
+            missing = {pip_name.get(m, m) for m in needed} - installed
+            assert not missing, f"{job_name}/{step.get('name', run[:40])} needs {missing} installed first"

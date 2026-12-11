@@ -86,6 +86,7 @@ def mark_artifact(dest: Path, run_id: str) -> None:
             final.write_text(json.dumps(document, indent=2, sort_keys=True) + "\n")
 
 
+LOCAL_REPOSITORY = "Jagadeeshck/DataObs"
 PLATFORM_CLUSTER = "dataobs-platform"
 PLATFORM_CONTAINER_PREFIX = "dataobs-platform-"
 
@@ -194,7 +195,9 @@ class LocalPlatform:
         """Applied over workflow ``env:`` (so STAGING_REGISTRY points at the local registry)."""
         return {
             "STAGING_REGISTRY": self.staging_registry,
-            "GITHUB_WORKFLOW_REF": f"local-docker/{WORKFLOW_NAME}@local",
+            # GitHub's shape (the producer validates it), but under a ref no hosted run can have, so the
+            # provenance builder.id and signing identity of every local attestation say local-docker.
+            "GITHUB_WORKFLOW_REF": f"{LOCAL_REPOSITORY}/.github/workflows/{WORKFLOW_NAME}@refs/local-docker/{self.run_id}",
             "DATAOBS_LOCAL_PLATFORM": "1",
             "DATAOBS_LOCAL_REGISTRY_NAME": self.registry_name,
             "DATAOBS_LOCAL_REGISTRY_PORT": str(self.port),

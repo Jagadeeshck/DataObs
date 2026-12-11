@@ -3,6 +3,7 @@
 import importlib.util
 import json
 import os
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -38,7 +39,9 @@ def test_env_points_at_local_registry_and_marks_the_job(tmp_path, monkeypatch):
     assert env["STAGING_REGISTRY"] == "localhost:55999/dataobs-staging"
     assert env["DATAOBS_ENVIRONMENT_CLASS"] == "local_docker"
     assert env["DATAOBS_HOSTED_PRODUCT_VALIDATION"] == "false"
-    assert not env["GITHUB_WORKFLOW_REF"].startswith("Jagadeeshck/")
+    ref = env["GITHUB_WORKFLOW_REF"]
+    assert re.match(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/\.github/workflows/[A-Za-z0-9_.-]+\.ya?ml@refs/\S+$", ref)
+    assert ref.endswith("@refs/local-docker/local-t")  # never a hosted ref (refs/heads|tags|pull)
     assert platform.summary()["hosted_product_validation"] is False and platform.summary()["non_evidence"] is True
     platform.stop()
 

@@ -765,7 +765,6 @@ def phase_tls(
                     "api",
                     "quality-worker",
                     "scanner-worker",
-                    "monitor-runtime",
                     "pathway-worker",
                     "kafka-observer",
                     "migration",
@@ -780,8 +779,8 @@ def phase_tls(
                     f"{name}: CA not configured",
                 )
                 require(
-                    "secretKeyRef" in env_list.get("ELASTICSEARCH_SSL_ASSERT_FINGERPRINT", {}).get("valueFrom", {}),
-                    f"{name}: fingerprint not pinned from a secret",
+                    "ELASTICSEARCH_SSL_ASSERT_FINGERPRINT" not in env_list,
+                    f"{name}: CA and fingerprint are both configured; the client accepts exactly one trust mode",
                 )
                 require(
                     env_list.get("ELASTICSEARCH_VERIFY_TLS", {"value": "true"}).get("value", "true").lower() != "false",
@@ -792,10 +791,10 @@ def phase_tls(
                     f"{name}: Elasticsearch URL is not https",
                 )
                 checked.append(name)
-        require(len(checked) >= 7, f"only {len(checked)} workloads checked")
-        return f"{len(checked)} workloads pin CA and fingerprint"
+        require(len(checked) >= 6, f"only {len(checked)} workloads checked")
+        return f"{len(checked)} workloads trust the CA only and keep verification on"
 
-    rec.run("every DataObs workload pins the CA and fingerprint and keeps verification on", workload_env)
+    rec.run("every DataObs workload trusts the CA (no fingerprint) and keeps verification on", workload_env)
 
     def api_reaches_es() -> str:
         status, _, text = http_request("GET", f"{api_url}/readyz")

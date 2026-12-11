@@ -60,6 +60,7 @@ from src.api.reliability_routes import create_reliability_router
 from src.api.store import StoreProtocol
 from src.api.stream_intelligence_routes import create_stream_intelligence_router
 from src.api.stream_routes import create_stream_router
+from src.config.elasticsearch_trust import elasticsearch_trust_kwargs
 from src.config.settings import AppSettings, load_settings
 from src.core.enterprise_blueprint import enterprise_backlog
 from src.core.pillars import PILLAR_REGISTRY
@@ -247,10 +248,7 @@ def make_es_client(settings: AppSettings) -> Elasticsearch:
         "retry_on_status": (429, 502, 503, 504),
         "retry_on_timeout": False,
     }
-    if es.ca_certs:
-        kwargs["ca_certs"] = es.ca_certs
-    if es.ssl_assert_fingerprint:
-        kwargs["ssl_assert_fingerprint"] = es.ssl_assert_fingerprint
+    kwargs.update(elasticsearch_trust_kwargs(es.ca_certs, es.ssl_assert_fingerprint))
     if es.api_key:
         kwargs["api_key"] = es.api_key
     elif es.user or es.password:

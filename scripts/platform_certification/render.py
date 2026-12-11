@@ -21,7 +21,6 @@ CHART_KEYS = {
     "console": "console",
     "quality-worker": "qualityWorker",
     "scanner-worker": "scannerWorker",
-    "monitor-runtime": "monitorRuntime",
     "pathway-worker": "pathwayWorker",
     "kafka-observer": "kafkaObserver",
 }

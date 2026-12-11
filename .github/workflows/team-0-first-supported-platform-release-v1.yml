@@ -48,13 +48,12 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {component: api, dockerfile: Dockerfile.api, context: .}
-          - {component: console, dockerfile: ui/dataobs-console/Dockerfile, context: ui/dataobs-console}
-          - {component: quality-worker, dockerfile: Dockerfile.quality, context: .}
-          - {component: scanner-worker, dockerfile: Dockerfile.scanner, context: .}
-          - {component: monitor-runtime, dockerfile: Dockerfile.monitor-runtime, context: .}
-          - {component: pathway-worker, dockerfile: Dockerfile.pathway-worker, context: .}
-          - {component: kafka-observer, dockerfile: Dockerfile.kafka-observer, context: .}
+          - {component: api, dockerfile: Dockerfile.api, context: ., entry_module: src.api.main}
+          - {component: console, dockerfile: ui/dataobs-console/Dockerfile, context: ui/dataobs-console, entry_module: ''}
+          - {component: quality-worker, dockerfile: Dockerfile.quality, context: ., entry_module: src.quality.engine}
+          - {component: scanner-worker, dockerfile: Dockerfile.scanner, context: ., entry_module: services.scanner_worker.cli}
+          - {component: pathway-worker, dockerfile: Dockerfile.pathway-worker, context: ., entry_module: services.pathway_worker.cli}
+          - {component: kafka-observer, dockerfile: Dockerfile.kafka-observer, context: ., entry_module: services.kafka_observer.cli}
     steps:
       - uses: actions/checkout@v4
         with: {ref: '${{ inputs.target_sha }}', fetch-depth: 0}
@@ -66,6 +65,15 @@ jobs:
           load: true
           push: false
           tags: dataobs-platform-candidate:${{ matrix.component }}
+      - name: Smoke-test the image entrypoint imports as the runtime user
+        run: |
+          set -Eeuo pipefail
+          image='dataobs-platform-candidate:${{ matrix.component }}'
+          if [ -n '${{ matrix.entry_module }}' ]; then
+            docker run --rm --user 10001:10001 --entrypoint python "$image" -c 'import ${{ matrix.entry_module }}'
+          else
+            docker run --rm --entrypoint sh "$image" -c 'test -s /usr/share/nginx/html/index.html && test -s /etc/nginx/conf.d/default.conf && test "$(id -u)" != 0'
+          fi
       - name: Generate SBOM before any registry authentication
         uses: anchore/sbom-action@v0
         with:
@@ -123,7 +131,7 @@ jobs:
           bash scripts/deployment/chart_assertions.sh
       - name: Verify retained image archives before authentication
         run: |
-          for component in api console quality-worker scanner-worker monitor-runtime pathway-worker kafka-observer; do
+          for component in api console quality-worker scanner-worker pathway-worker kafka-observer; do
             (cd "image-evidence/team-0-platform-image-${component}" && sha256sum -c "${component}.tar.sha256")
           done
       - uses: docker/login-action@v3
@@ -137,7 +145,7 @@ jobs:
           identity="https://github.com/${GITHUB_WORKFLOW_REF}"
           issuer="https://token.actions.githubusercontent.com"
           mkdir -p supply-chain-records
-          for component in api console quality-worker scanner-worker monitor-runtime pathway-worker kafka-observer; do
+          for component in api console quality-worker scanner-worker pathway-worker kafka-observer; do
             dir="image-evidence/team-0-platform-image-${component}"
             docker load -i "${dir}/${component}.tar"
             target="${STAGING_REGISTRY}/${component}:${RUN_TAG}"
@@ -369,7 +377,7 @@ jobs:
           if [[ -f supply-chain-out/supply-chain.json ]]; then
             while read -r d; do digest_args+=(--digest "$d"); done < <(python -c 'import json; d=json.load(open("supply-chain-out/supply-chain.json")); print(*[c["digest"] for c in d["components"]]+[(d.get("chart") or {}).get("digest","")], sep="\n")' | grep -E '^sha256:[0-9a-f]{64}$' || true)
           fi
-          for package in api console quality-worker scanner-worker monitor-runtime pathway-worker kafka-observer charts/dataobs; do
+          for package in api console quality-worker scanner-worker pathway-worker kafka-observer charts/dataobs; do
             name="dataobs-staging%2F${package//\//%2F}"
             gh api --paginate "/users/${owner}/packages/container/${name}/versions" --jq '.[]' 2>/dev/null | jq -s . > /tmp/flat.json || continue
             for id in $(python -m scripts.platform_certification.supply_chain cleanup-select --versions /tmp/flat.json --run-tag "$RUN_TAG" "${digest_args[@]}"); do

@@ -52,3 +52,8 @@ hosted passing run exists and a separate docs change cites its run ID.
   a scanner config needs a Team 4 source/credential contract and is out of scope for v1.0.0.
 * The packaged-provider and PostgreSQL scanner capabilities keep their existing ledger status. No scanner or
   database-connector support claim is made for v1.0.0.
+## Identity provider must issue the `dataobs` scope and `dataobs_access` claim
+* The API requires scope `dataobs` (`auth.oidc.required_scopes`) and reads tenant access from the `dataobs_access` claim.
+  A deployment whose identity provider does not issue them gets HTTP 401 for every request, and the Console sign-in can fail
+  with `invalid_scope`. Configure the provider as described in `docs/security/oidc-configuration.md`.
+* Only the Keycloak test realm used by platform certification is exercised. No identity-provider compatibility claim is made.

@@ -106,3 +106,22 @@ def test_malformed_tenant_claim_or_selector_fails_closed(value):
     if value:
         with pytest.raises(SecurityError):
             resolve_tenant_context(principal, value, None, "request", None)
+
+
+def test_authentication_failure_logs_reason_code_but_never_the_token(caplog):
+    import logging
+    from dataclasses import replace
+
+    from fastapi.testclient import TestClient
+
+    from src.api.app import create_app
+    from src.config.settings import AuthSettings, OIDCSettings, load_settings
+
+    oidc = OIDCSettings(issuer="https://issuer.invalid", audience="dataobs-api", jwks_url="https://issuer.invalid/jwks")
+    settings = replace(load_settings(), auth=AuthSettings(provider="oidc", oidc=oidc), store_backend="memory")
+    secret_token = "not-a-jwt-SECRET-MARKER-123"
+    with TestClient(create_app(settings=settings)) as client, caplog.at_level(logging.WARNING, logger="src.api.app"):
+        response = client.get("/rules", headers={"Authorization": f"Bearer {secret_token}"})
+    assert response.status_code == 401
+    assert "token_malformed" in caplog.text
+    assert "SECRET-MARKER" not in caplog.text

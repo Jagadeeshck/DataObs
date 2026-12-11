@@ -589,6 +589,10 @@ def create_app(*, settings: AppSettings | None = None, store_bundle: StoreBundle
                 detail={"code": "permission_policy_missing", "message": "Route access is not configured"},
             ) from exc
         except SecurityError as exc:
+            # Reason code only: never the token, its claims or the exception message.
+            logger.warning(
+                "authentication or authorisation denied: code=%s status=%s", exc.reason_code, exc.status_code
+            )
             raise HTTPException(
                 status_code=exc.status_code,
                 detail={"code": exc.reason_code, "message": str(exc)},

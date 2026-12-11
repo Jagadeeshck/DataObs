@@ -49,3 +49,8 @@ Team 0 reviews `.github/workflows/`, `scripts/platform_certification/`. Team 5 s
 
 ## Security fix: restore drill leaked generated secrets into uploaded evidence (defect 13; Team 0 review required)
 `restore_drill.sh` `reinstall()` ran inside `run_check`, which captures `2>&1`, and called `mask` for the cursor, signing and encryption secrets (and the registry password). The `::add-mask::<value>` lines were captured and, on a failing check, written into the uploaded `phase-restore-drill.json` detail. Those secrets are now generated and masked at top level before `run_check`, like `ES2_PASSWORD`. Defence in depth (workflow-command stripping and secret redaction in `phases.py`, `validate_phase` rejection) and the static test over every phase script are in #412. Other phase scripts were checked: `start_keycloak.sh`, `install_phase.sh` and `live_phase.sh` mask at top level; `start_elasticsearch.sh` had the same capture bug (fixed in #412).
+
+## Defect 14/15/16 follow-ups
+- Defect 14: the oidc phase first checks that an anonymous `GET /api/v1/auth/me` returns 401 and does not name `platform_admin`. It runs before discovery/login, so an identity-provider failure cannot hide it.
+- Defect 15: `workload_env` requires api, quality-worker, pathway-worker, kafka-observer and migration by component (not a count) and also checks opt-in scanner-worker/monitor-runtime when enabled.
+- Defect 16: `ingress_tls` renders with `--kube-version 1.30.0` (`HELM_KUBE_VERSION`); a source-scan test requires the flag on every helm template/lint call in `scripts/platform_certification/` and `chart_assertions.sh`.

@@ -30,3 +30,6 @@ A hosted dispatch on this branch, then `select_producer_evidence.py --only platf
 
 ## Merge order
 After PR 3, PR 4 and PR 5. Dispatching PR 5's open finding SEC-AUDIT-001 (audit-redaction durable-event check) may still make the audit-redaction phase fail until API audit persistence lands; the producer will then correctly emit no pass.
+
+## monitor-runtime removed from the supported set (defect 12)
+`REQUIRED_COMPONENTS` (used by `verify_supported_platform.py` and the emitted `images[]`) no longer contains monitor-runtime, so the producer and verifier expect 6 staged images and 6 running component digests. Recorded in `docs/release/known-limitations.md`. The capability ledger is unchanged (`monitoring.runtime` stays `release_readiness: blocked`). Also merged here: defect 8 (single Elasticsearch trust mode) and defect 13 (secrets in captured output, Team 0 review) fixes from #411-#413.

@@ -33,3 +33,12 @@ hosted passing run exists and a separate docs change cites its run ID.
 * Disaster recovery is bounded to a restore-to-clean-environment drill. No measured RPO/RTO.
 * `independently_verified` means a separate workflow job and script re-verified the
   artifacts. It does not mean verification by a separate organization.
+
+## monitor-runtime is not part of the v1.0.0 supported platform
+* `monitor-runtime` is opt-in (`monitorRuntime.enabled: false` in `values.yaml` and `values-production.yaml`) and is
+  not built, staged, signed, verified or promoted in the v1.0.0 platform and release workflows. It is absent from
+  `supply_chain.REQUIRED_COMPONENTS`, so `supported-platform.json` and its verifier neither list nor expect it.
+* Reason: the runtime reports not ready ("no production observation provider is configured") until a production
+  observation provider exists. The readiness rule is unchanged and must not be weakened to make it pass.
+* The capability ledger keeps `monitoring.runtime` at `release_readiness: blocked`. Automated monitors are not a
+  v1.0.0 platform claim.

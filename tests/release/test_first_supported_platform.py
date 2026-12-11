@@ -352,3 +352,10 @@ def test_workflow_has_verify_and_emit_without_decide():
     jobs = workflow["jobs"]
     assert "decide" not in jobs and jobs["emit"]["needs"] == ["verify"]
     assert set(jobs["verify"]["needs"]) >= {"build-stage-sign", "install-and-certify"}
+
+
+def test_monitor_runtime_is_not_a_supported_component() -> None:
+    assert "monitor-runtime" not in sc.REQUIRED_COMPONENTS
+    assert len(sc.REQUIRED_COMPONENTS) == 6
+    limitations = (Path(__file__).resolve().parents[2] / "docs/release/known-limitations.md").read_text()
+    assert "monitor-runtime is not part of the v1.0.0 supported platform" in limitations

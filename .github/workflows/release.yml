@@ -70,7 +70,6 @@ jobs:
           - {component: console, image: dataobs-console, dockerfile: ui/dataobs-console/Dockerfile, context: ui/dataobs-console}
           - {component: quality-worker, image: dataobs-quality-worker, dockerfile: Dockerfile.quality, context: .}
           - {component: scanner-worker, image: dataobs-scanner-worker, dockerfile: Dockerfile.scanner, context: .}
-          - {component: monitor-runtime, image: dataobs-monitor-runtime, dockerfile: Dockerfile.monitor-runtime, context: .}
           - {component: pathway-worker, image: dataobs-pathway-worker, dockerfile: Dockerfile.pathway-worker, context: .}
           - {component: kafka-observer, image: dataobs-kafka-observer, dockerfile: Dockerfile.kafka-observer, context: .}
     steps:
@@ -173,7 +172,7 @@ jobs:
           import datetime, glob, json, os
           migration=json.loads(os.popen('python scripts/release/current_terminal_migration.py --json').read())
           images = [json.load(open(path)) for path in sorted(glob.glob("release-images/**/image.json", recursive=True))]
-          expected = {"api", "console", "quality-worker", "scanner-worker", "monitor-runtime", "pathway-worker", "kafka-observer"}
+          expected = {"api", "console", "quality-worker", "scanner-worker", "pathway-worker", "kafka-observer"}
           components = [image.get("component") for image in images]
           if set(components) != expected or len(components) != len(expected):
               raise SystemExit(f"release image inventory must contain every component exactly once: {components}")

@@ -358,7 +358,9 @@ scannerWorker:
     tls:
       enabled: true
 monitorRuntime:
-  enabled: true
+  # Opt-in. The runtime reports not-ready until a production observation provider is configured; it is not part of
+  # the v1.0.0 supported/certified component set (see docs/release/known-limitations.md).
+  enabled: false
   replicaCount: 1
   image:
     repository: jagadeeshck/dataobs-monitor-runtime

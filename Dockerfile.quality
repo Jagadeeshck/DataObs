@@ -29,11 +29,16 @@ RUN apt-get update && apt-get upgrade -y --no-install-recommends && \
 
 COPY --from=builder /install /usr/local
 
+# src.quality.runner imports services.incident_manager, which in turn needs packages.
 COPY src ./src
+COPY services ./services
+COPY packages ./packages
 COPY config ./config
 
 RUN groupadd --system --gid 10001 dataobs && useradd --system --uid 10001 --gid 10001 --no-create-home --shell /usr/sbin/nologin dataobs
 USER 10001:10001
+# Build-time smoke test as the runtime uid: a package missing from this image fails the build, not the pod.
+RUN python -c "import src.quality.engine"
 
 # Quality engine is a background scheduler — no port exposed
 CMD ["python", "-m", "src.quality.engine"]

@@ -113,10 +113,13 @@ jobs:
       - uses: azure/setup-helm@v4
       - uses: actions/download-artifact@v4
         with: {pattern: 'team-0-platform-image-*', path: image-evidence}
+      - run: pip install pyyaml
       - name: Revalidate chart before authentication
         run: |
           helm lint helm/dataobs --kube-version 1.30.0
-          helm template dataobs helm/dataobs -f helm/dataobs/values-production.yaml >/tmp/rendered.yaml
+          python scripts/deployment/write_structural_digest_values.py --output /tmp/structural-digests.yaml
+          helm template dataobs helm/dataobs --kube-version 1.30.0 -f helm/dataobs/values-production.yaml \
+            -f /tmp/structural-digests.yaml >/tmp/rendered.yaml
           bash scripts/deployment/chart_assertions.sh
       - name: Verify retained image archives before authentication
         run: |

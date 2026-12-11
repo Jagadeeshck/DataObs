@@ -20,6 +20,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -85,6 +86,26 @@ def mark_artifact(dest: Path, run_id: str) -> None:
             final.write_text(json.dumps(document, indent=2, sort_keys=True) + "\n")
 
 
+PLATFORM_CLUSTER = "dataobs-platform"
+PLATFORM_CONTAINER_PREFIX = "dataobs-platform-"
+
+
+def _docker_free(args: list[str]) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(args, capture_output=True, text=True, check=False)
+
+
+def _kind_clusters() -> set[str]:
+    listed = _docker_free(["kind", "get", "clusters"])
+    return {line.strip() for line in listed.stdout.splitlines() if line.strip()} if listed.returncode == 0 else set()
+
+
+def _platform_containers() -> set[str]:
+    """Platform-script containers (external ES, Keycloak, restore ES), excluding Kind node containers."""
+    listed = _docker(["ps", "-a", "--format", "{{.Names}}", "--filter", f"name=^{PLATFORM_CONTAINER_PREFIX}"])
+    names = {n.strip() for n in listed.stdout.splitlines() if n.strip()}
+    return {n for n in names if not re.search(r"-(control-plane\d*|worker\d*)$", n)}
+
+
 class LocalPlatform:
     def __init__(self, run_id: str, image: str, registry_port: int = DEFAULT_REGISTRY_PORT) -> None:
         self.run_id = run_id
@@ -96,6 +117,8 @@ class LocalPlatform:
             raise LocalPlatformError("throwaway key directory must be outside the repository")
         self.public_key_sha256 = ""
         self.started = False
+        self.preexisting_clusters: set[str] = set()
+        self.preexisting_containers: set[str] = set()
 
     @property
     def registry(self) -> str:
@@ -110,6 +133,14 @@ class LocalPlatform:
         shim_check = [p for p in SHIMS.iterdir() if p.is_file() and not os.access(p, os.X_OK)]
         if shim_check:
             raise LocalPlatformError(f"shims not executable: {shim_check}")
+        self.preexisting_clusters = _kind_clusters()
+        self.preexisting_containers = _platform_containers()
+        if self.preexisting_clusters & {PLATFORM_CLUSTER} or self.preexisting_containers:
+            raise LocalPlatformError(
+                f"stale platform resources from an earlier run would be reused (kind clusters "
+                f"{sorted(self.preexisting_clusters)}, containers {sorted(self.preexisting_containers)}); "
+                f"remove them first: kind delete cluster --name {PLATFORM_CLUSTER}; docker rm -f <containers>"
+            )
         self.keys.chmod(0o700)
         user = f"{os.getuid()}:{os.getgid()}"
         generated = _docker(
@@ -138,7 +169,16 @@ class LocalPlatform:
         raise LocalPlatformError("local registry did not become ready")
 
     def stop(self) -> None:
-        """Remove the registry (and with it every pushed image) and shred the throwaway private key."""
+        """Remove the registry (and with it every pushed image) and shred the throwaway private key.
+
+        A hosted VM is discarded after the job; locally, the Kind cluster and the external Elasticsearch/Keycloak
+        containers that the platform scripts start would outlive the run, so remove exactly the ones this run created.
+        """
+        for cluster in sorted(_kind_clusters() - self.preexisting_clusters):
+            _docker_free(["kind", "delete", "cluster", "--name", cluster])
+        created = sorted(_platform_containers() - self.preexisting_containers)
+        if created:
+            _docker(["rm", "-f", "-v", *created])
         _docker(["rm", "-f", "-v", self.registry_name])
         shutil.rmtree(self.keys, ignore_errors=True)
         self.started = False

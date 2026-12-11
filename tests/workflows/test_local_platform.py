@@ -229,3 +229,28 @@ def test_release_never_removes_a_foreign_lock(tmp_path):
     (path / "owner").write_text("session=other pid=1 started=x\n")
     lock.release(path)
     assert path.exists()
+
+
+def test_stop_removes_only_platform_resources_this_run_created(monkeypatch):
+    module = lp
+    calls = []
+    monkeypatch.setattr(module, "_kind_clusters", lambda: {"old", "dataobs-platform"})
+    monkeypatch.setattr(module, "_platform_containers", lambda: {"dataobs-platform-es", "dataobs-platform-keycloak"})
+    monkeypatch.setattr(module, "_docker_free", lambda args: calls.append(args))
+    monkeypatch.setattr(module, "_docker", lambda args, **_: calls.append(["docker", *args]))
+    platform = module.LocalPlatform.__new__(module.LocalPlatform)
+    platform.registry_name, platform.keys, platform.started = "reg", Path("/nonexistent-lpt"), True
+    platform.preexisting_clusters, platform.preexisting_containers = {"old"}, {"dataobs-platform-keycloak"}
+    platform.stop()
+    assert ["kind", "delete", "cluster", "--name", "dataobs-platform"] in calls
+    assert not any("old" in c for c in calls)
+    assert ["docker", "rm", "-f", "-v", "dataobs-platform-es"] in calls
+
+
+def test_kind_node_containers_are_not_platform_containers(monkeypatch):
+    module = lp
+    names = (
+        "dataobs-platform-control-plane\ndataobs-platform-worker2\ndataobs-platform-es\ndataobs-platform-es-restore\n"
+    )
+    monkeypatch.setattr(module, "_docker", lambda args, **_: SimpleNamespace(stdout=names, returncode=0))
+    assert module._platform_containers() == {"dataobs-platform-es", "dataobs-platform-es-restore"}

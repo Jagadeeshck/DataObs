@@ -22,7 +22,6 @@ COMPONENTS = [
     "console",
     "quality-worker",
     "scanner-worker",
-    "monitor-runtime",
     "pathway-worker",
     "kafka-observer",
 ]
@@ -37,7 +36,6 @@ TRUST_WORKLOADS = {
     "api",
     "quality-worker",
     "scanner-worker",
-    "monitor-runtime",
     "pathway-worker",
     "kafka-observer",
     "migration",
@@ -166,7 +164,7 @@ def test_overlay_rejects_missing_component_and_unpinned_image() -> None:
         render.render_overlay(_supply_chain(), elasticsearch_ip="not-an-ip", keycloak_ip="172.18.0.251")
 
 
-def _helm(*extra: str, values: list[Path] | None = None) -> list[dict]:
+def _helm_raw(*extra: str, values: list[Path] | None = None) -> subprocess.CompletedProcess[str]:
     assert shutil.which("helm"), "helm is required for chart render tests"
     digest_file = Path(subprocess.run(["mktemp"], capture_output=True, text=True, check=True).stdout.strip())
     subprocess.run(
@@ -189,6 +187,11 @@ def _helm(*extra: str, values: list[Path] | None = None) -> list[dict]:
         args += ["-f", str(path)]
     done = subprocess.run([*args, *extra], capture_output=True, text=True, check=False)
     digest_file.unlink()
+    return done
+
+
+def _helm(*extra: str, values: list[Path] | None = None) -> list[dict]:
+    done = _helm_raw(*extra, values=values)
     assert done.returncode == 0, done.stderr
     return [d for d in yaml.safe_load_all(done.stdout) if d]
 
@@ -246,31 +249,57 @@ def test_trust_enabled_mounts_ca_read_only_and_sets_env_on_all_workloads() -> No
         env = {e["name"]: e for e in container["env"]}
         assert env["ELASTICSEARCH_CA_CERTS"]["value"] == "/etc/dataobs/tls/ca.crt"
         assert env["SSL_CERT_FILE"]["value"] == "/etc/dataobs/tls/ca.crt"
-        ref = env["ELASTICSEARCH_SSL_ASSERT_FINGERPRINT"]["valueFrom"]["secretKeyRef"]
-        assert (
-            ref["name"] == "dataobs-elasticsearch-fingerprint"
-            and ref["key"] == "fingerprint"
-            and ref["optional"] is False
-        )
+        # CA verification is the default trust mode; the fingerprint is never combined with it (defect 8).
+        assert "ELASTICSEARCH_SSL_ASSERT_FINGERPRINT" not in env
     assert seen == TRUST_WORKLOADS
 
 
-def test_trust_enabled_without_fingerprint_secret_omits_fingerprint_env() -> None:
-    docs = [
-        d
-        for d in _helm(
-            "--set", "external.trust.enabled=true", "--set", "external.elasticsearch.fingerprintSecretName=null"
-        )
-        if d["kind"] in WORKLOAD_KINDS
-    ]
-    checked = 0
+def _trust_env(*extra: str) -> dict[str, dict[str, dict]]:
+    docs = [d for d in _helm("--set", "external.trust.enabled=true", *extra) if d["kind"] in WORKLOAD_KINDS]
+    out: dict[str, dict[str, dict]] = {}
     for doc in docs:
-        if _component(doc) not in TRUST_WORKLOADS:
-            continue
-        env = {e["name"] for e in doc["spec"]["template"]["spec"]["containers"][0]["env"]}
-        assert "ELASTICSEARCH_CA_CERTS" in env and "ELASTICSEARCH_SSL_ASSERT_FINGERPRINT" not in env
-        checked += 1
-    assert checked == len(TRUST_WORKLOADS)
+        if _component(doc) in TRUST_WORKLOADS:
+            pod = doc["spec"]["template"]["spec"]
+            out[_component(doc)] = {
+                "env": {e["name"]: e for e in pod["containers"][0]["env"]},
+                "volumes": {v["name"] for v in pod.get("volumes", [])},
+            }
+    assert set(out) == TRUST_WORKLOADS
+    return out
+
+
+def test_ca_only_trust_emits_the_ca_and_never_the_fingerprint() -> None:
+    for component, found in _trust_env().items():
+        assert "ELASTICSEARCH_CA_CERTS" in found["env"], component
+        assert "ELASTICSEARCH_SSL_ASSERT_FINGERPRINT" not in found["env"], component
+        assert "elasticsearch-ca" in found["volumes"], component
+
+
+def test_fingerprint_only_trust_pins_from_a_secret_without_the_ca() -> None:
+    extra = (
+        "--set", "external.elasticsearch.caSecretName=",
+        "--set", "external.elasticsearch.fingerprintSecretName=dataobs-elasticsearch-fingerprint",
+    )  # fmt: skip
+    for component, found in _trust_env(*extra).items():
+        ref = found["env"]["ELASTICSEARCH_SSL_ASSERT_FINGERPRINT"]["valueFrom"]["secretKeyRef"]
+        assert ref == {"name": "dataobs-elasticsearch-fingerprint", "key": "fingerprint", "optional": False}, component
+        assert "ELASTICSEARCH_CA_CERTS" not in found["env"] and "SSL_CERT_FILE" not in found["env"], component
+        assert "elasticsearch-ca" not in found["volumes"], component
+
+
+@pytest.mark.parametrize("trust_enabled", ["true", "false"])
+def test_ca_and_fingerprint_together_fail_the_render(trust_enabled: str) -> None:
+    done = _helm_raw(
+        "--set", f"external.trust.enabled={trust_enabled}",
+        "--set", "external.elasticsearch.fingerprintSecretName=dataobs-elasticsearch-fingerprint",
+    )  # fmt: skip
+    assert done.returncode != 0
+    assert "exactly one Elasticsearch trust mode" in done.stderr
+
+
+def test_trust_enabled_without_any_trust_material_fails_the_render() -> None:
+    done = _helm_raw("--set", "external.trust.enabled=true", "--set", "external.elasticsearch.caSecretName=")
+    assert done.returncode != 0 and "requires external.elasticsearch.caSecretName" in done.stderr
 
 
 def test_chart_never_allows_disabling_certificate_verification_via_trust() -> None:

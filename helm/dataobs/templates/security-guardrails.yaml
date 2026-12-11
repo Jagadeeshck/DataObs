@@ -1,5 +1,6 @@
 {{- if eq .Values.global.environment "production" }}
-{{- $digests := list .Values.api.image .Values.console.image .Values.qualityWorker.image .Values.scannerWorker.image .Values.monitorRuntime.image .Values.pathwayWorker.image .Values.kafkaObserver.image .Values.migrationJob.image }}
+{{- $digests := list .Values.api.image .Values.console.image .Values.qualityWorker.image .Values.scannerWorker.image .Values.pathwayWorker.image .Values.kafkaObserver.image .Values.migrationJob.image }}
+{{- if .Values.monitorRuntime.enabled }}{{- $digests = append $digests .Values.monitorRuntime.image }}{{- end }}
 {{- range $image := $digests }}
 {{- if or (not $image.digest) (not (regexMatch "^sha256:[a-fA-F0-9]{64}$" $image.digest)) (eq $image.digest "sha256:0000000000000000000000000000000000000000000000000000000000000000") (eq $image.digest "sha256:1111111111111111111111111111111111111111111111111111111111111111") (eq $image.digest "sha256:ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff") (eq $image.tag "latest") }}{{ fail "production images require a non-placeholder sha256 digest and must not use latest" }}{{- end }}
 {{- end }}

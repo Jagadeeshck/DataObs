@@ -42,6 +42,7 @@ jobs:
       - name: Migration immutability
         run: python scripts/check_migration_immutability.py --base-ref "$(python scripts/resolve_ci_base.py)"
       - name: Prepare exact-version services and Kafka lag
+        shell: bash
         run: |
           mkdir -p stream-observer-backend-v1-evidence/results
           for _ in {1..30}; do curl -fsS localhost:9200 >/tmp/es.json && break; sleep 2; done

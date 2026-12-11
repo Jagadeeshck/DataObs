@@ -62,6 +62,7 @@ jobs:
         run: python -m packages.elastic_store.cli apply
       - name: Evidence
         if: always()
+        shell: bash
         run: |
           mkdir -p team-1-schema-runtime-migration-reconciliation-v1-evidence
           python scripts/release/current_terminal_migration.py --json | tee team-1-schema-runtime-migration-reconciliation-v1-evidence/migration-report.json

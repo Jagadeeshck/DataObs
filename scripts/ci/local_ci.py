@@ -620,6 +620,7 @@ class Job:
             "-v", f"{self.container}-node-modules:{self.ws}/ui/dataobs-console/node_modules",
             *[arg for i, d in enumerate(CONTAINER_LOCAL_OUTPUT_DIRS)
               for arg in ("-v", f"{self.container}-out{i}:{self.ws}/{d}")],
+            "-e", "DATAOBS_LOCAL_OUTPUT_MOUNTS=" + ":".join(str(self.ws / d) for d in CONTAINER_LOCAL_OUTPUT_DIRS),
             "-w", str(self.ws), IMAGE, "sleep", "infinity",
         ]  # fmt: skip
         sh(cmd, check=True, capture_output=True)

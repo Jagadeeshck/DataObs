@@ -271,3 +271,25 @@ def test_emit_honours_add_mask_like_hosted_runners():
     out = job.log.getvalue()
     assert "s3cr3tValue" not in out
     assert "::add-mask::***" in out and "password=***" in out
+
+
+def test_rm_shim_only_tolerates_empty_registered_mount_points(tmp_path):
+    shim = ROOT / "scripts/ci/local-platform-shims/rm"
+    keep = tmp_path / "keep"
+    keep.mkdir()
+    (keep / "f").write_text("x")
+    keep.chmod(0o500)  # rm cannot empty it: the failure must be preserved
+    try:
+        env = {**os.environ, "DATAOBS_LOCAL_OUTPUT_MOUNTS": str(tmp_path / "elsewhere")}
+        assert subprocess.run([str(shim), "-rf", str(keep)], env=env, capture_output=True).returncode != 0
+    finally:
+        keep.chmod(0o700)
+    gone = tmp_path / "gone"
+    gone.mkdir()
+    assert subprocess.run([str(shim), "-rf", str(gone)], env=env, capture_output=True).returncode == 0
+    assert not gone.exists()
+
+
+def test_job_container_registers_output_mounts_for_the_rm_shim():
+    source = (ROOT / "scripts/ci/local_ci.py").read_text()
+    assert '"DATAOBS_LOCAL_OUTPUT_MOUNTS=" + ":".join(' in source

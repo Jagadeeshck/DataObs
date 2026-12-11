@@ -32,8 +32,8 @@ COPY --from=builder /install /usr/local
 COPY src ./src
 COPY config ./config
 
-RUN addgroup --system dataobs && adduser --system --ingroup dataobs dataobs
-USER dataobs
+RUN groupadd --system --gid 10001 dataobs && useradd --system --uid 10001 --gid 10001 --no-create-home --shell /usr/sbin/nologin dataobs
+USER 10001:10001
 
 # Quality engine is a background scheduler — no port exposed
 CMD ["python", "-m", "src.quality.engine"]

@@ -26,3 +26,13 @@ Independent of PR1/PR2. Before PR4+ (install/certify/emit build on this).
 
 ## Hosted validation (requires `release-candidate` approval)
 `gh workflow run team-0-first-supported-platform-release-v1.yml --ref team-0/platform-stage-sign -f target_sha=<branch head sha> -f candidate_version=1.0.0-rc.1`
+
+## Shared images: numeric non-root user (Team 0 review required)
+
+`Dockerfile.api`, `Dockerfile.quality`, `Dockerfile.scanner`, `Dockerfile.pathway-worker` and `Dockerfile.kafka-observer`
+ran as `USER dataobs`. Under the production chart (`runAsNonRoot: true`) the kubelet refuses them with
+"container has runAsNonRoot and image has non-numeric user (dataobs)". They now create `dataobs` with uid/gid 10001 (the
+id `Dockerfile.monitor-runtime` already uses) and set `USER 10001:10001`. The console image already runs as `101`.
+`runAsNonRoot` is unchanged; the chart does not set `runAsUser`/`runAsGroup`/`fsGroup`, so each image's numeric user
+applies. `tests/release/test_platform_image_users.py` requires a numeric, non-root final `USER` in all 7 production
+Dockerfiles. These are shared images, so every image digest changes.

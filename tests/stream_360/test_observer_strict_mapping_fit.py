@@ -68,4 +68,7 @@ def test_kafka_inventory_fields_are_scoped_to_their_data_stream() -> None:
     scoped = registry._DATA_STREAM_PATTERN_PROPERTIES["logs-dataobs.kafka_inventory-*"]
     assert scoped["source_coverage"] == {"type": "keyword"}
     # source_coverage is a double ratio on other indices; it must not leak into other templates.
-    assert set(registry._DATA_STREAM_PATTERN_PROPERTIES) == {"logs-dataobs.kafka_inventory-*"}
+    assert set(registry._DATA_STREAM_PATTERN_PROPERTIES) == {
+        "logs-dataobs.kafka_inventory-*",
+        "logs-dataobs.security-event-*",
+    }

@@ -182,11 +182,12 @@ jobs:
     permissions: {contents: read, packages: read}
     env:
       TARGET_SHA: ${{ inputs.target_sha }}
-      PLATFORM_WORK_DIR: ${{ runner.temp }}/dataobs-platform
       SUPPLY_CHAIN: ${{ github.workspace }}/supply-chain-in/supply-chain.json
     steps:
       - uses: actions/checkout@v4
         with: {ref: '${{ inputs.target_sha }}'}
+      - name: Set platform work dir
+        run: echo "PLATFORM_WORK_DIR=$RUNNER_TEMP/dataobs-platform" >> "$GITHUB_ENV"
       - uses: actions/setup-python@v5
         with: {python-version: '3.13'}
       - uses: azure/setup-helm@v4

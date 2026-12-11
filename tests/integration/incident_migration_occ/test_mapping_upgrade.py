@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 from elasticsearch import Elasticsearch
 
-from packages.elastic_store.manifest import BASE_PROPERTIES, MIGRATION_STATE_INDEX, migrations
+from packages.elastic_store.manifest import BASE_PROPERTIES, MIGRATION_STATE_INDEX
 from packages.elastic_store.registry import apply, status
 from services.incident_manager.elasticsearch_repository import ElasticsearchIncidentRepository
 from services.incident_manager.service import IncidentManagerService
@@ -35,37 +35,19 @@ def es():
 
 
 def _historical_0011(es):
+    # Apply the real 0001-0011 migrations so every index later migrations extend exists
+    # (a hand-built partial fixture cannot represent a genuine 0011 cluster). Current
+    # code creates the incident/finding indices with the post-0012 fields, so replace
+    # those two indices with the historical 0011 shape that 0012 upgrades in place.
+    apply(es, through_migration_id="0011_incident_automation_workbench")
     old = {"dynamic": "strict", "properties": BASE_PROPERTIES | {"id": {"type": "keyword"}}}
     for index in ("dataobs-findings-v1", "dataobs-incidents-v1"):
+        es.indices.delete(index=index)
         es.indices.create(index=index, mappings=old)
         es.indices.put_alias(index=index, name=f"{index}-read")
         es.indices.put_alias(index=index, name=f"{index}-write", is_write_index=True)
-    es.indices.create(
-        index=MIGRATION_STATE_INDEX,
-        mappings={
-            "dynamic": "strict",
-            "properties": {
-                "migration_id": {"type": "keyword"},
-                "schema_version": {"type": "keyword"},
-                "checksum": {"type": "keyword"},
-                "applied_at": {"type": "date"},
-                "status": {"type": "keyword"},
-            },
-        },
-    )
-    for migration in migrations()[:11]:
-        es.index(
-            index=MIGRATION_STATE_INDEX,
-            id=migration.migration_id,
-            document={
-                "migration_id": migration.migration_id,
-                "schema_version": migration.schema_version,
-                "checksum": migration.checksum,
-                "applied_at": "2026-07-21T00:00:00Z",
-                "status": "applied",
-            },
-            refresh="wait_for",
-        )
+    mapping = es.indices.get_mapping(index="dataobs-incidents-v1")["dataobs-incidents-v1"]["mappings"]
+    assert "occurrence_count" not in mapping["properties"]
 
 
 def test_upgrade_existing_0011_indices_and_rerun(es):

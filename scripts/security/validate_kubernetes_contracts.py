@@ -14,6 +14,21 @@ import yaml
 RISK = re.compile(
     r"(password|api.?key|client.?secret|private.?key|signing.?secret|encryption.?key|authorization|credential)", re.I
 )
+# Non-secret settings whose names match RISK. A key is exempt only when its name matches
+# exactly AND its value is one of the listed non-secret values; anything else is still flagged.
+_AUTHORIZATION_SOURCES = frozenset({"claims", "bindings", "intersection"})  # src/config/settings.py
+NON_SECRET_SETTINGS = {
+    # Selects where RBAC decisions come from; an enum, never a credential.
+    "authorization-source": _AUTHORIZATION_SOURCES,
+    "DATAOBS_AUTHORIZATION_SOURCE": _AUTHORIZATION_SOURCES,
+    # CORS Access-Control-Allow-Credentials toggle; a boolean, never a credential.
+    "DATAOBS_CORS_ALLOW_CREDENTIALS": frozenset({"true", "false"}),
+}
+
+
+def _is_non_secret_setting(key, value):
+    allowed = NON_SECRET_SETTINGS.get(key)
+    return allowed is not None and isinstance(value, str) and value in allowed
 
 
 def scan(docs):
@@ -24,8 +39,8 @@ def scan(docs):
         kind = d.get("kind", "")
         name = d.get("metadata", {}).get("name", f"document-{i}")
         if kind == "ConfigMap":
-            for key in d.get("data", {}):
-                if RISK.search(key):
+            for key, value in d.get("data", {}).items():
+                if RISK.search(key) and not _is_non_secret_setting(key, value):
                     errors.append(
                         {
                             "path": name,
@@ -61,7 +76,11 @@ def scan(docs):
         ps = d.get("spec", {}).get("template", {}).get("spec", {})
         for c in ps.get("containers", []) + ps.get("initContainers", []):
             for env in c.get("env", []):
-                if RISK.search(env.get("name", "")) and "value" in env:
+                if (
+                    RISK.search(env.get("name", ""))
+                    and "value" in env
+                    and not _is_non_secret_setting(env.get("name"), env["value"])
+                ):
                     errors.append(
                         {
                             "path": name,

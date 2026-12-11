@@ -10,11 +10,14 @@ CTX="kind-${KIND_CLUSTER}"
 ES_IP="$(kind_address 250)"
 tls="$PLATFORM_WORK_DIR/tls"; mkdir -p "$tls"; chmod 700 "$tls"
 if [[ ! -f "$tls/ca.crt" ]]; then
-  openssl req -x509 -newkey rsa:3072 -nodes -keyout "$tls/ca.key" -out "$tls/ca.crt" -days 2 -subj "/CN=dataobs-platform-run-ca" 2>/dev/null
+  # Python 3.13 verifies with VERIFY_X509_STRICT: the CA needs critical basicConstraints and keyUsage plus an SKI.
+  printf 'basicConstraints=critical,CA:TRUE\nkeyUsage=critical,keyCertSign,cRLSign\nsubjectKeyIdentifier=hash\n' >"$tls/ca.ext"
+  openssl req -new -newkey rsa:3072 -nodes -keyout "$tls/ca.key" -out "$tls/ca.csr" -subj "/CN=dataobs-platform-run-ca" 2>/dev/null
+  openssl x509 -req -in "$tls/ca.csr" -signkey "$tls/ca.key" -out "$tls/ca.crt" -days 2 -extfile "$tls/ca.ext" 2>/dev/null
 fi
 issue() { # name ip
   openssl req -newkey rsa:3072 -nodes -keyout "$tls/$1.key" -out "$tls/$1.csr" -subj "/CN=$1" 2>/dev/null
-  printf 'subjectAltName=IP:%s,DNS:localhost\nextendedKeyUsage=serverAuth\n' "$2" >"$tls/$1.ext"
+  printf 'subjectAltName=IP:%s,DNS:localhost\nextendedKeyUsage=serverAuth\nkeyUsage=critical,digitalSignature,keyEncipherment\nauthorityKeyIdentifier=keyid,issuer\n' "$2" >"$tls/$1.ext"
   openssl x509 -req -in "$tls/$1.csr" -CA "$tls/ca.crt" -CAkey "$tls/ca.key" -CAcreateserial -out "$tls/$1.crt" -days 2 -extfile "$tls/$1.ext" 2>/dev/null
   chmod 644 "$tls/$1.crt" "$tls/$1.key"   # container user must read; directory stays 700 on the host
 }

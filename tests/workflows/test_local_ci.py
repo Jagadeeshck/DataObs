@@ -132,3 +132,25 @@ def test_job_env_expressions_are_rendered():
     pr_ctx = {**CTX, "github": {**CTX["github"], "event": {"pull_request": {"head": {"sha": "head1"}}}}}
     job.run = type("R", (), {"workflow": {"env": {"WF": "w"}}, "context": lambda self, *_: pr_ctx})()
     assert job.declared_env() == {"WF": "w", "CERT_SHA": "head1", "COPY": "w"}
+
+
+def test_shell_bash_runs_with_pipefail_like_github():
+    assert local_ci.shell_command(None, "s.sh") == ["bash", "-e", "s.sh"]
+    assert local_ci.shell_command("bash", "s.sh") == ["bash", "--noprofile", "--norc", "-eo", "pipefail", "s.sh"]
+
+
+@pytest.mark.parametrize("shell", ["sh", "pwsh", "python", "bash {0}", ""])
+def test_other_shells_fail_closed(shell):
+    with pytest.raises(local_ci.Unsupported):
+        local_ci.shell_command(shell, "s.sh")
+
+
+def test_shell_bash_step_fails_on_pipeline_failure(tmp_path):
+    import subprocess
+
+    script = tmp_path / "s.sh"
+    script.write_text("false | tee /dev/null\necho reached\n")
+    plain = subprocess.run(local_ci.shell_command(None, str(script)), capture_output=True, text=True)
+    piped = subprocess.run(local_ci.shell_command("bash", str(script)), capture_output=True, text=True)
+    assert plain.returncode == 0 and "reached" in plain.stdout
+    assert piped.returncode != 0 and "reached" not in piped.stdout

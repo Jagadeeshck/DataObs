@@ -59,7 +59,7 @@ JOB_KEYS = {
     "outputs",
     "defaults",
 }
-STEP_KEYS = {"name", "uses", "with", "run", "env", "if", "working-directory", "id"}
+STEP_KEYS = {"name", "uses", "with", "run", "env", "if", "working-directory", "id", "shell"}
 DEFAULT_TIMEOUT_MINUTES = 360
 
 
@@ -79,6 +79,20 @@ def node_version_matches(actual: str, wanted: str) -> bool:
     if not wanted:
         return False
     return actual == wanted or ("." not in wanted and actual.split(".")[0] == wanted)
+
+
+SHELL_ARGV = {
+    # GitHub: no ``shell:`` on Linux -> ``bash -e {0}``; ``shell: bash`` -> ``bash --noprofile --norc -eo pipefail {0}``.
+    None: ["bash", "-e"],
+    "bash": ["bash", "--noprofile", "--norc", "-eo", "pipefail"],
+}
+
+
+def shell_command(shell: Any, script: str) -> list[str]:
+    """argv for a ``run:`` step; any ``shell:`` value other than ``bash`` fails closed."""
+    if shell not in SHELL_ARGV:
+        raise Unsupported(f"step shell {shell!r} not modelled (only 'bash')")
+    return [*SHELL_ARGV[shell], script]
 
 
 class Unsupported(Exception):
@@ -549,6 +563,8 @@ class Job:
         step_id = step.get("id")
         if extra:
             raise Unsupported(f"step {name!r} keys not modelled: {sorted(extra)}")
+        if "shell" in step and "run" not in step:
+            raise Unsupported(f"step {name!r}: 'shell' is only valid on run steps")
         if not condition(step.get("if"), ctx, self.status):
             self.emit(f"--- skip  [{index}] {name}")
             return
@@ -564,7 +580,9 @@ class Job:
             if "run" in step:
                 script = self.tmp / f"step-{index}.sh"
                 script.write_text(render(step["run"], ctx, self.status))
-                code = self.exec(["bash", "-e", str(script)], self.env(step_env, output_file, env_file), workdir)
+                code = self.exec(
+                    shell_command(step.get("shell"), str(script)), self.env(step_env, output_file, env_file), workdir
+                )
             else:
                 code = self.action(step, ctx, step_env, output_file, env_file, workdir)
         except Unsupported as error:

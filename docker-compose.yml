@@ -384,6 +384,9 @@ services:
       - OTEL_SERVICE_NAMESPACE=dataobs
       - OTEL_RESOURCE_ATTRIBUTES=service.namespace=dataobs,deployment.environment.name=${DEPLOY_ENV:-local},deployment.environment=${DEPLOY_ENV:-local},service.instance.id=api-1,telemetry.sdk.language=python
       - API_TOKEN=${API_TOKEN:-}
+      # Local development stack only: explicit opt-in to unauthenticated access (rejected when DATAOBS_ENV=production).
+      - DATAOBS_ENV=development
+      - DATAOBS_ALLOW_UNAUTHENTICATED_DEV=true
     ports:
       - "8080:8080"
     volumes:

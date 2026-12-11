@@ -62,6 +62,81 @@ def image_reference(registry: str, component: str, digest: str) -> str:
     return f"{registry}/{component}@{digest}"
 
 
+SLSA_PREDICATE_TYPE = "https://slsa.dev/provenance/v0.2"
+REPOSITORY_RE = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
+WORKFLOW_REF_RE = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/\.github/workflows/[A-Za-z0-9_.-]+\.ya?ml@refs/\S+$")
+
+
+def provenance_predicate(
+    *, workflow_ref: str, repository: str, target_sha: str, run_id: str, run_attempt: str, component: str
+) -> dict[str, Any]:
+    """SLSA v0.2 predicate for ``cosign attest --type slsaprovenance``; every value comes from GitHub context/inputs."""
+    if not WORKFLOW_REF_RE.match(workflow_ref) or not REPOSITORY_RE.match(repository):
+        raise ValueError("invalid workflow ref or repository")
+    if not workflow_ref.startswith(f"{repository}/"):
+        raise ValueError("workflow ref is not in the repository")
+    if not SHA_RE.match(target_sha) or not run_id.isdigit() or not run_attempt.isdigit():
+        raise ValueError("invalid target sha, run id or run attempt")
+    if component not in REQUIRED_COMPONENTS:
+        raise ValueError("unknown component")
+    return {
+        "builder": {"id": f"https://github.com/{workflow_ref}"},
+        "buildType": f"https://github.com/{workflow_ref.split('@', 1)[0]}",
+        "invocation": {
+            "parameters": {
+                "target_sha": target_sha,
+                "run_id": run_id,
+                "run_attempt": run_attempt,
+                "component": component,
+            }
+        },
+        "materials": [{"uri": f"git+https://github.com/{repository}", "digest": {"sha1": target_sha}}],
+    }
+
+
+def provenance_errors(
+    predicate: Any, *, builder_id: str, repository: str, target_sha: str, component: str
+) -> list[str]:
+    """Reject a provenance predicate that does not bind this builder, repository commit and component."""
+    if not isinstance(predicate, dict):
+        return ["provenance predicate is not an object"]
+    errors = []
+    if (predicate.get("builder") or {}).get("id") != builder_id:
+        errors.append("provenance builder.id is missing or not the signing workflow")
+    if not isinstance(predicate.get("buildType"), str) or not predicate["buildType"]:
+        errors.append("provenance buildType is missing")
+    params = (predicate.get("invocation") or {}).get("parameters") or {}
+    if params.get("target_sha") != target_sha or params.get("component") != component:
+        errors.append("provenance invocation parameters do not match the target sha and component")
+    expected = [{"uri": f"git+https://github.com/{repository}", "digest": {"sha1": target_sha}}]
+    if predicate.get("materials") != expected:
+        errors.append("provenance materials do not bind the repository at the target sha")
+    return errors
+
+
+def attested_provenance_errors(output: str, **expected: str) -> list[str]:
+    """Check the SLSA statements printed by ``cosign verify-attestation --type slsaprovenance``."""
+    import base64
+
+    statements = []
+    for line in output.splitlines():
+        if line.strip():
+            try:
+                envelope = json.loads(line)
+                statements.append(json.loads(base64.b64decode(envelope["payload"])))
+            except (ValueError, KeyError, TypeError):
+                return ["verify-attestation output is not a DSSE envelope"]
+    if not statements:
+        return ["no attestation was returned"]
+    errors = []
+    for statement in statements:
+        if statement.get("predicateType") != SLSA_PREDICATE_TYPE:
+            errors.append(f"attestation predicateType is not {SLSA_PREDICATE_TYPE}")
+        else:
+            errors.extend(provenance_errors(statement.get("predicate"), **expected))
+    return errors
+
+
 def critical_count(report: dict[str, Any]) -> int:
     """Count CRITICAL findings in a Trivy JSON report. Malformed reports raise rather than count as zero."""
     results = report.get("Results")
@@ -238,6 +313,32 @@ def _cmd_assemble(args: argparse.Namespace) -> int:
     return 0 if doc["status"] == "pass" and not errors else 1
 
 
+def _cmd_provenance(args: argparse.Namespace) -> int:
+    predicate = provenance_predicate(
+        workflow_ref=args.workflow_ref,
+        repository=args.repository,
+        target_sha=args.target_sha,
+        run_id=args.run_id,
+        run_attempt=args.run_attempt,
+        component=args.component,
+    )
+    Path(args.output).write_text(json.dumps(predicate, indent=2, sort_keys=True) + "\n")
+    return 0
+
+
+def _cmd_check_provenance(args: argparse.Namespace) -> int:
+    errors = attested_provenance_errors(
+        sys.stdin.read(),
+        builder_id=f"https://github.com/{args.workflow_ref}",
+        repository=args.repository,
+        target_sha=args.target_sha,
+        component=args.component,
+    )
+    for error in errors:
+        print(error, file=sys.stderr)
+    return 1 if errors else 0
+
+
 def _cmd_cleanup_select(args: argparse.Namespace) -> int:
     versions = json.loads(Path(args.versions).read_text())
     digests = set(args.digest or [])
@@ -264,6 +365,12 @@ def main(argv: list[str] | None = None) -> int:
     sel.add_argument("--run-tag", required=True)
     sel.add_argument("--digest", action="append")
     sel.set_defaults(func=_cmd_cleanup_select)
+    for name, func in (("provenance", _cmd_provenance), ("check-provenance", _cmd_check_provenance)):
+        prov = sub.add_parser(name)
+        keys = ("workflow-ref", "repository", "target-sha", "component")
+        for key in keys + (("run-id", "run-attempt", "output") if name == "provenance" else ()):
+            prov.add_argument(f"--{key}", required=True)
+        prov.set_defaults(func=func)
     args = parser.parse_args(argv)
     return int(args.func(args))
 

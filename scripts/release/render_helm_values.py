@@ -17,7 +17,6 @@ REQUIRED = {
     "console",
     "qualityWorker",
     "scannerWorker",
-    "monitorRuntime",
     "pathwayWorker",
     "kafkaObserver",
     "otelCollector",

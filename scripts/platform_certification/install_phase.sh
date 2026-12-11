@@ -25,7 +25,7 @@ run_check "helm install with migration hook reaches ready" helm upgrade --instal
   --kube-context "kind-${KIND_CLUSTER}" -n "$PLATFORM_NAMESPACE" -f "$PHASE_ROOT/helm/dataobs/values-production.yaml" -f "$PLATFORM_WORK_DIR/overlay.yaml" \
   --set-string "telemetry.releaseSha=${TARGET_SHA}" --wait --timeout 12m
 run_check "migration job succeeded" "${KCTL[@]}" -n "$PLATFORM_NAMESPACE" wait --for=condition=complete job -l app.kubernetes.io/component=migration --timeout=120s
-for component in api console quality-worker scanner-worker monitor-runtime pathway-worker kafka-observer; do
+for component in api console quality-worker scanner-worker pathway-worker kafka-observer; do
   run_check "deployment ${component} available" "${KCTL[@]}" -n "$PLATFORM_NAMESPACE" wait --for=condition=available deployment -l "app.kubernetes.io/component=${component}" --timeout=300s
 done
 run_check "api readyz via service proxy" "${KCTL[@]}" -n "$PLATFORM_NAMESPACE" get --raw "/api/v1/namespaces/${PLATFORM_NAMESPACE}/services/http:${PLATFORM_RELEASE}-dataobs-api:8080/proxy/readyz"

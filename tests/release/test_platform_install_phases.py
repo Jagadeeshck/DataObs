@@ -16,6 +16,7 @@ ROOT = Path(__file__).resolve().parents[2]
 CHART = ROOT / "helm/dataobs"
 WORKFLOW = ROOT / ".github/workflows/team-0-first-supported-platform-release-v1.yml"
 REALM = ROOT / "tests/platform/keycloak-realm.json.tmpl"
+NO_TENANT = "platform-no-tenant"
 SHA = "a" * 40
 COMPONENTS = [
     "api",
@@ -424,14 +425,108 @@ def test_realm_has_tenants_a_b_c_and_groups_map_to_roles() -> None:
     realm = _realm()
     tenants = set()
     for user in realm["users"]:
+        assert user["attributes"]["dataobs_access"], "an empty attribute makes Keycloak omit the claim"
         for raw in user["attributes"]["dataobs_access"]:
             entry = json.loads(raw)
+            if entry["tenant_id"] == NO_TENANT:
+                continue  # platform-admin placeholder, see test_platform_admin_claim_is_present_and_grants_no_tenant
             assert entry["environments"] == ["production"]
             tenants.add(entry["tenant_id"])
     assert tenants == {"tenant-a", "tenant-b", "tenant-c"}
     groups = {g["name"] for g in realm["groups"]}
     assert set(render.GROUP_ROLE_MAPPINGS) | set(render.PLATFORM_ADMIN_GROUPS) == groups
     assert "@@" not in json.dumps(realm)
+
+
+def _token_scope_claim(realm: dict, client: dict) -> str:
+    """The scope claim Keycloak emits: openid plus default client scopes whose include.in.token.scope is not false."""
+    defined = {scope["name"]: scope for scope in realm["clientScopes"]}
+    names = ["openid"]
+    for name in client["defaultClientScopes"]:
+        attributes = defined.get(name, {}).get("attributes", {})  # built-in scopes default to included
+        if attributes.get("include.in.token.scope", "true") != "false":
+            names.append(name)
+    return " ".join(names)
+
+
+def _api_oidc_settings():  # type: ignore[no-untyped-def]
+    from src.config.settings import load_settings
+
+    return load_settings().auth.oidc
+
+
+def test_console_token_scope_carries_every_scope_the_api_requires_and_advertises() -> None:
+    realm = _realm()
+    client = realm["clients"][0]
+    required = set(_api_oidc_settings().required_scopes)
+    assert required, "config/dataobs.yaml must keep requiring a scope; the realm adapts to it"
+    assert required <= set(_token_scope_claim(realm, client).split())
+    # Every scope the Console requests (/api/v1/auth/config) must be a defined or default scope, else invalid_scope.
+    known = {scope["name"] for scope in realm["clientScopes"]} | set(client["defaultClientScopes"]) | {"openid"}
+    assert {"openid", *required} <= known
+    assert all(scope["protocol"] == "openid-connect" for scope in realm["clientScopes"])
+
+
+def test_api_validator_accepts_realm_scope_and_rejects_the_pre_fix_scope_claim(monkeypatch) -> None:  # type: ignore[no-untyped-def]
+    import time
+    from dataclasses import replace
+
+    import jwt
+    from cryptography.hazmat.primitives.asymmetric import rsa
+
+    from src.security.errors import SecurityError
+    from src.security.oidc import OIDCValidator
+
+    key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    issuer = "https://keycloak.invalid/realms/dataobs"
+    settings = replace(_api_oidc_settings(), issuer=issuer, audience="dataobs-api", jwks_url=issuer + "/certs")
+    validator = OIDCValidator(settings)
+    jwk = {"kid": "k1", **json.loads(jwt.algorithms.RSAAlgorithm.to_jwk(key.public_key()))}
+    monkeypatch.setattr(validator.jwks, "get", lambda kid: jwk)
+    realm = _realm()
+
+    def token(scope: str) -> str:
+        now = int(time.time())
+        claims = {"iss": issuer, "aud": "dataobs-api", "sub": "u", "iat": now, "exp": now + 300, "scope": scope}
+        return jwt.encode(claims, key, algorithm="RS256", headers={"kid": "k1", "typ": "at+jwt"})
+
+    assert validator.validate(token(_token_scope_claim(realm, realm["clients"][0])))["sub"] == "u"
+    # Root cause of D-C: the scope claim of the pre-fix realm (no `dataobs` scope) is refused with this reason code.
+    pre_fix = "openid profile roles basic web-origins"
+    with pytest.raises(SecurityError) as error:
+        validator.validate(token(pre_fix))
+    assert error.value.reason_code == "required_scope_missing"
+
+
+def test_platform_admin_claim_is_present_and_grants_no_tenant() -> None:
+    from src.config.settings import load_settings
+    from src.security.authentication import principal_from_claims
+    from src.security.errors import SecurityError
+    from src.security.tenant_context import resolve_tenant_context
+
+    realm = _realm()
+    admin = next(user for user in realm["users"] if user["username"] == "platform-admin")
+    # Keycloak's multivalued mapper emits a JSON array of the parsed values; mirror that.
+    claim = [json.loads(raw) for raw in admin["attributes"]["dataobs_access"]]
+    assert claim, "claim must be non-empty or Keycloak omits it"
+    auth = load_settings().auth
+    principal = principal_from_claims(
+        {"sub": "admin", "groups": ["dataobs-platform-admins"], auth.oidc.tenants_claim: claim}, auth
+    )
+    assert {a.tenant_id for a in principal.tenant_access} == {NO_TENANT}
+    assert all(not a.environments for a in principal.tenant_access)
+    for tenant in ("tenant-a", "tenant-b", "tenant-c", "acme"):
+        for environment in (None, "production"):
+            with pytest.raises(SecurityError) as error:
+                resolve_tenant_context(principal, tenant, environment, "r", None)
+            assert error.value.status_code == 403
+            assert error.value.reason_code == "tenant_access_denied"
+    # With no selector the only reachable context is the placeholder, which holds no data and no environment.
+    _, context = resolve_tenant_context(principal, None, None, "r", None)
+    assert context.tenant_id == NO_TENANT and context.environment is None
+    with pytest.raises(SecurityError) as error:
+        resolve_tenant_context(principal, NO_TENANT, "production", "r", None)
+    assert error.value.reason_code == "environment_access_denied"
 
 
 def test_template_rejects_unresolved_and_unused_values() -> None:

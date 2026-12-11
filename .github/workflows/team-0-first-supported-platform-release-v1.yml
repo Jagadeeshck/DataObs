@@ -146,14 +146,17 @@ jobs:
             digest="$(docker buildx imagetools inspect "$target" --format '{{json .Manifest.Digest}}' | tr -d '"')"
             digest="$(python -c 'import sys; from scripts.platform_certification.supply_chain import parse_digest as p; print(p(sys.argv[1]))' "$digest")"
             ref="${STAGING_REGISTRY}/${component}@${digest}"
-            printf '{"target_sha":"%s","run_id":"%s","run_attempt":"%s","component":"%s"}\n' "$TARGET_SHA" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" "$component" > "/tmp/${component}.provenance.json"
+            prov_args=(--workflow-ref "$GITHUB_WORKFLOW_REF" --repository "$GITHUB_REPOSITORY" --target-sha "$TARGET_SHA" --component "$component")
+            python -m scripts.platform_certification.supply_chain provenance "${prov_args[@]}" \
+              --run-id "$GITHUB_RUN_ID" --run-attempt "$GITHUB_RUN_ATTEMPT" --output "/tmp/${component}.provenance.json"
             cosign sign --yes "$ref"
             cosign attest --yes --type cyclonedx --predicate "${dir}/${component}.sbom.json" "$ref"
             cosign attest --yes --type slsaprovenance --predicate "/tmp/${component}.provenance.json" "$ref"
             sig=false; att=false
             if cosign verify "$ref" --certificate-identity "$identity" --certificate-oidc-issuer "$issuer" >/dev/null; then sig=true; fi
             if cosign verify-attestation "$ref" --type cyclonedx --certificate-identity "$identity" --certificate-oidc-issuer "$issuer" >/dev/null \
-              && cosign verify-attestation "$ref" --type slsaprovenance --certificate-identity "$identity" --certificate-oidc-issuer "$issuer" >/dev/null; then att=true; fi
+              && cosign verify-attestation "$ref" --type slsaprovenance --certificate-identity "$identity" --certificate-oidc-issuer "$issuer" \
+                | python -m scripts.platform_certification.supply_chain check-provenance "${prov_args[@]}"; then att=true; fi
             python -m scripts.platform_certification.supply_chain record --component "$component" --image "$ref" --digest "$digest" \
               --sbom "${dir}/${component}.sbom.json" --trivy-report "${dir}/trivy-report.json" \
               --signature-verified "$sig" --attestations-verified "$att" --output "supply-chain-records/${component}.json"

@@ -234,3 +234,53 @@ def test_every_job_installs_the_python_dependencies_its_repo_scripts_import():
                 needed |= _third_party_imports(ROOT / ref, set())
             missing = {pip_name.get(m, m) for m in needed} - installed
             assert not missing, f"{job_name}/{step.get('name', run[:40])} needs {missing} installed first"
+
+
+# --- SLSA provenance predicate ---
+PROV_REF = "o/r/.github/workflows/team-0-first-supported-platform-release-v1.yml@refs/heads/x"
+PROV = {"workflow_ref": PROV_REF, "repository": "o/r", "target_sha": SHA, "run_id": "7", "run_attempt": "1"}
+PROV_EXPECT = {"builder_id": f"https://github.com/{PROV_REF}", "repository": "o/r", "target_sha": SHA}
+
+
+def _statement(predicate, predicate_type=sc.SLSA_PREDICATE_TYPE) -> str:
+    import base64
+
+    payload = {"_type": "https://in-toto.io/Statement/v0.1", "predicateType": predicate_type, "predicate": predicate}
+    return json.dumps({"payload": base64.b64encode(json.dumps(payload).encode()).decode()}) + "\n"
+
+
+def test_valid_slsa_predicate_is_accepted():
+    predicate = sc.provenance_predicate(**PROV, component="api")
+    assert predicate["builder"]["id"] == f"https://github.com/{PROV_REF}"
+    assert predicate["materials"] == [{"uri": "git+https://github.com/o/r", "digest": {"sha1": SHA}}]
+    assert sc.provenance_errors(predicate, **PROV_EXPECT, component="api") == []
+    assert sc.attested_provenance_errors(_statement(predicate), **PROV_EXPECT, component="api") == []
+
+
+def test_missing_builder_or_wrong_material_digest_is_rejected():
+    predicate = sc.provenance_predicate(**PROV, component="api")
+    no_builder = {k: v for k, v in predicate.items() if k != "builder"}
+    assert any("builder" in e for e in sc.provenance_errors(no_builder, **PROV_EXPECT, component="api"))
+    wrong = json.loads(json.dumps(predicate))
+    wrong["materials"][0]["digest"]["sha1"] = "f" * 40
+    assert any("materials" in e for e in sc.provenance_errors(wrong, **PROV_EXPECT, component="api"))
+    assert sc.attested_provenance_errors(_statement(wrong), **PROV_EXPECT, component="api")
+    assert sc.attested_provenance_errors(_statement(predicate, "https://example/other"), **PROV_EXPECT, component="api")
+    assert sc.attested_provenance_errors("", **PROV_EXPECT, component="api") == ["no attestation was returned"]
+
+
+@pytest.mark.parametrize(
+    "override",
+    [{"target_sha": "abc"}, {"run_id": "x"}, {"repository": "other/r"}, {"workflow_ref": "o/r/evil.yml@refs/heads/x"}],
+)
+def test_predicate_inputs_are_validated(override):
+    with pytest.raises(ValueError):
+        sc.provenance_predicate(**{**PROV, **override}, component="api")
+
+
+def test_workflow_builds_predicate_with_json_and_checks_the_attested_type():
+    step = next(s["run"] for s in _wf()["jobs"]["build-stage-sign"]["steps"] if s.get("name", "").startswith("Push by"))
+    assert 'printf \'{"target_sha"' not in step
+    assert "supply_chain provenance" in step and '--workflow-ref "$GITHUB_WORKFLOW_REF"' in step
+    assert step.count("--type slsaprovenance") == 2
+    assert "| python -m scripts.platform_certification.supply_chain check-provenance" in step

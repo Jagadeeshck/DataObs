@@ -14,6 +14,7 @@ REQUIRED_REPORTS = (
     "workflow-security-report.json",
     "security-posture-report.json",
     "security-release-gate.json",
+    "evidence-inventory.json",
 )
 
 

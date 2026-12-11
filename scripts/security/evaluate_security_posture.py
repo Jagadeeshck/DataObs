@@ -93,6 +93,30 @@ def verify_artifact(item, sha, now):
     return "valid", None, round(age, 2)
 
 
+STATE_RANK = {
+    "not_implemented": 0,
+    "unknown": 0,
+    "blocked": 0,
+    "implemented": 1,
+    "local_tested": 2,
+    "hosted_tested": 3,
+    "independently_verified": 4,
+    "not_applicable": 5,
+}
+RANK_STATE = {0: "unknown", 1: "implemented", 2: "local_tested", 3: "hosted_tested", 4: "independently_verified"}
+CLASS_RANK = {"hosted": 3, "local": 2}
+
+
+def evidence_rank(items):
+    """Highest state the supplied evidence supports; missing or invalid evidence supports nothing (0)."""
+    if not items:
+        return 0
+    rank = min(CLASS_RANK.get(i.get("environment_class"), 0) for i in items)
+    if rank == 3 and any(not i.get("verifier") or i.get("verifier") == i.get("producer") for i in items):
+        return 3
+    return 4 if rank == 3 else rank
+
+
 def evaluate(controls_doc, registry_doc, artifacts, sha, profile, now=None):
     now = now or datetime.now(timezone.utc)
     errors = validate_controls(controls_doc)
@@ -104,19 +128,11 @@ def evaluate(controls_doc, registry_doc, artifacts, sha, profile, now=None):
             errors.append(f"invalid_evidence_state:{e.get('control_id')}")
     by_type = {a.get("evidence_type"): a for a in artifacts}
     rows = []
-    rank = {
-        "not_implemented": 0,
-        "unknown": 0,
-        "blocked": 0,
-        "implemented": 1,
-        "local_tested": 2,
-        "hosted_tested": 3,
-        "independently_verified": 4,
-        "not_applicable": 5,
-    }
+    rank = STATE_RANK
     required_rank = {"development": 1, "standard": 2, "production": 3}[profile]
     for c in controls_doc.get("controls", []):
         states = []
+        valid_items = []
         ages = []
         reasons = []
         for et in c["required_evidence"]:
@@ -134,6 +150,8 @@ def evaluate(controls_doc, registry_doc, artifacts, sha, profile, now=None):
                 continue
             state, reason, age = verify_artifact(artifact, sha, now)
             states.append(state)
+            if state == "valid":
+                valid_items.append(artifact)
             if reason:
                 reasons.append(reason)
             if age is not None:
@@ -147,13 +165,20 @@ def evaluate(controls_doc, registry_doc, artifacts, sha, profile, now=None):
                 else ("stale" if "stale" in states else ("missing" if "missing" in states else "unvalidated"))
             )
         )
+        declared = rank.get(c["implementation_state"], 0)
+        if c["implementation_state"] == "not_applicable":
+            effective = declared
+        else:
+            effective = min(declared, evidence_rank(valid_items) if ev == "valid" else 0)
+        effective_state = c["implementation_state"] if effective == declared else RANK_STATE[effective]
         mandatory = profile in c["applicability"] and (c["release_gate"] or profile == "production")
-        blocker = mandatory and (rank.get(c["implementation_state"], 0) < required_rank or ev != "valid")
+        blocker = mandatory and (effective < required_rank or ev != "valid")
         rows.append(
             {
                 "control_id": c["id"],
                 "category": c["category"],
                 "state": c["implementation_state"],
+                "effective_state": effective_state,
                 "evidence_state": ev,
                 "evidence_age_days": max(ages) if ages else None,
                 "owner": c["owner_team"],

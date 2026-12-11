@@ -19,6 +19,8 @@ def runtime_reports(path: Path, sha: str = SHA_A) -> None:
     path.mkdir()
     for name in REQUIRED_REPORTS:
         body = {"repository": "Jagadeeshck/DataObs", "sha": sha, "status": "pass"}
+        if name == "evidence-inventory.json":
+            body["evidence"] = []
         if name == "security-posture-report.json":
             body["overall_state"] = "INCOMPLETE"
         if name == "security-release-gate.json":
@@ -179,3 +181,26 @@ def test_beta_tenant_isolation_attestation_has_an_executed_adversarial_suite():
     assert "pytest tests/security tests/certification" in commands
     suite = (root / "tests/security/test_oidc_rbac_tenant.py").read_text()
     assert "tenant-b" in suite and "fails_closed" in suite
+
+
+def test_bundle_has_seven_members_including_inventory(tmp_path, monkeypatch):
+    monkeypatch.chdir(Path(__file__).parents[2])
+    assert len(REQUIRED_REPORTS) == 7 and "evidence-inventory.json" in REQUIRED_REPORTS
+    bundle = _bundle(tmp_path)
+    assert (bundle / "evidence-inventory.json").is_file()
+
+
+def test_verifier_rejects_legacy_six_member_manifest(tmp_path, monkeypatch):
+    monkeypatch.chdir(Path(__file__).parents[2])
+    bundle = _bundle(tmp_path)
+    manifest = json.loads((bundle / "manifest.json").read_text())
+    manifest["files"] = [f for f in manifest["files"] if f["path"] != "evidence-inventory.json"]
+    (bundle / "manifest.json").write_text(json.dumps(manifest))
+    with pytest.raises(ValueError, match="exactly the required reports"):
+        verify(bundle, SHA_A, "Jagadeeshck/DataObs")
+
+
+def test_workflow_writes_sha_bound_inventory_into_bundle():
+    root = Path(__file__).parents[2]
+    text = (root / ".github/workflows/team-0-security-compliance-evidence-v1.yml").read_text()
+    assert "evidence-inventory.json" in text and "GITHUB_SHA" in text

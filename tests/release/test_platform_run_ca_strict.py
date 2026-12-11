@@ -13,7 +13,7 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPTS = ROOT / "scripts/platform_certification"
-LEAF_SCRIPTS = ("start_elasticsearch.sh", "start_keycloak.sh")
+LEAF_SCRIPTS = ("start_elasticsearch.sh", "start_keycloak.sh", "restore_drill.sh")
 
 
 def _printf_ext(text: str, target: str) -> str:

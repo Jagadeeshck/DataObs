@@ -21,6 +21,18 @@ SCHEMA_VERSION = "1.0"
 PHASE_RE = re.compile(r"^[a-z][a-z0-9-]*$")
 SHA_RE = re.compile(r"^[0-9a-f]{40}$")
 CHECK_STATES = {"pass", "fail", "skip"}
+# GitHub workflow commands (::add-mask::VALUE, ::error::...) must never reach an uploaded artifact: add-mask lines carry
+# the secret itself, and a captured copy is not interpreted by the runner anyway.
+WORKFLOW_COMMAND_RE = re.compile(r"::[A-Za-z][A-Za-z0-9-]*(?: [^:\s]*)?::\S*")
+ADD_MASK_RE = re.compile(r"::add-mask::(\S+)")
+# --from-literal=name=VALUE, --docker-password=VALUE and key=value / key: value pairs for credential-like keys.
+SECRET_PAIR_RE = re.compile(
+    r"(?i)(--from-literal=[\w.-]+=|--docker-password=|"
+    r"\b(?:[\w.-]*(?:password|passwd|secret|token|api[_-]?key|encryption[_-]?key|private[_-]?key)[\w.-]*)\s*[=:]\s*)"
+    r"[^\s\"',;]+"
+)
+REDACTED = "***"
+MIN_SECRET_LENGTH = 6
 REQUIRED_KEYS = {
     "schema_version",
     "phase",
@@ -56,6 +68,52 @@ def parse_checks(text: str) -> list[dict[str, str]]:
     return checks
 
 
+def known_secret_values(work_dir: Path | None) -> set[str]:
+    """Secret values generated for this run and kept under ``work_dir`` (never written to an artifact)."""
+    values: set[str] = set()
+    if work_dir is None:
+        return values
+    users = work_dir / "keycloak-users.env"
+    if users.is_file():
+        for line in users.read_text().splitlines():
+            if "=" in line and "PASSWORD" in line.split("=", 1)[0]:
+                values.add(line.split("=", 1)[1].strip())
+    restore = work_dir / "es-restore-password"
+    if restore.is_file():
+        values.add(restore.read_text().strip())
+    return {v for v in values if len(v) >= MIN_SECRET_LENGTH}
+
+
+def sanitize_text(text: str, secrets: set[str] | None = None) -> str:
+    """Drop workflow commands and redact masked, known and pattern-matched secrets from evidence text."""
+    known = {v for v in (secrets or set()) if len(v) >= MIN_SECRET_LENGTH}
+    known |= {m for m in ADD_MASK_RE.findall(text) if len(m) >= MIN_SECRET_LENGTH}
+    text = WORKFLOW_COMMAND_RE.sub("[workflow command removed]", text)
+    for value in sorted(known, key=len, reverse=True):
+        text = text.replace(value, REDACTED)
+    return SECRET_PAIR_RE.sub(lambda m: m.group(1) + REDACTED, text)
+
+
+def _masked_values(value: Any) -> set[str]:
+    if isinstance(value, str):
+        return set(ADD_MASK_RE.findall(value))
+    if isinstance(value, list):
+        return set().union(*(_masked_values(v) for v in value)) if value else set()
+    if isinstance(value, dict):
+        return set().union(*(_masked_values(v) for v in value.values())) if value else set()
+    return set()
+
+
+def sanitize_value(value: Any, secrets: set[str] | None = None) -> Any:
+    if isinstance(value, str):
+        return sanitize_text(value, secrets)
+    if isinstance(value, list):
+        return [sanitize_value(v, secrets) for v in value]
+    if isinstance(value, dict):
+        return {k: sanitize_value(v, secrets) for k, v in value.items()}
+    return value
+
+
 def _digest(document: dict[str, Any]) -> str:
     body = {key: value for key, value in document.items() if key != "checksum"}
     return hashlib.sha256(json.dumps(body, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
@@ -71,7 +129,12 @@ def build_phase(
     run_id: str,
     run_attempt: str,
     details: dict[str, Any] | None = None,
+    secrets: set[str] | None = None,
 ) -> dict[str, Any]:
+    # Secrets are collected from the raw check text first so a value printed anywhere in the phase is redacted everywhere.
+    secrets = set(secrets or set()) | _masked_values([checks, details or {}])
+    checks = sanitize_value(checks, secrets)
+    details = sanitize_value(details or {}, secrets)
     if not PHASE_RE.match(phase):
         raise ValueError("invalid phase name")
     if not SHA_RE.match(target_sha):
@@ -111,6 +174,8 @@ def validate_phase(document: Any, *, phase: str | None = None, target_sha: str |
         return [f"missing keys: {', '.join(sorted(missing))}"]
     if document["checksum"] != _digest(document):
         errors.append("checksum mismatch")
+    if "::add-mask::" in json.dumps(document) or WORKFLOW_COMMAND_RE.search(json.dumps(document)):
+        errors.append("phase document contains a GitHub workflow command (possible secret leak)")
     if phase is not None and document["phase"] != phase:
         errors.append("phase mismatch")
     if target_sha is not None and document["target_sha"] != target_sha:
@@ -163,6 +228,9 @@ def main(argv: list[str] | None = None) -> int:
             run_id=args.run_id,
             run_attempt=args.run_attempt,
             details=details,
+            secrets=known_secret_values(
+                Path(os.environ["PLATFORM_WORK_DIR"]) if "PLATFORM_WORK_DIR" in os.environ else None
+            ),
         )
         args.output.write_text(json.dumps(document, indent=2, sort_keys=True) + "\n")
         print(

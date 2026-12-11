@@ -43,8 +43,8 @@ COPY config ./config
 COPY scripts/release ./scripts/release
 
 # Non-root user for security
-RUN addgroup --system dataobs && adduser --system --ingroup dataobs dataobs
-USER dataobs
+RUN groupadd --system --gid 10001 dataobs && useradd --system --uid 10001 --gid 10001 --no-create-home --shell /usr/sbin/nologin dataobs
+USER 10001:10001
 
 EXPOSE 8080
 

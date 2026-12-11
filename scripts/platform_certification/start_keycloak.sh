@@ -11,7 +11,7 @@ CTX="kind-${KIND_CLUSTER}"
 tls="$PLATFORM_WORK_DIR/tls"; [[ -f "$tls/ca.crt" ]] || { echo "run start_elasticsearch.sh first (it creates the run CA)" >&2; exit 2; }
 KC_IP="$(kind_address 251)"
 openssl req -newkey rsa:3072 -nodes -keyout "$tls/keycloak.key" -out "$tls/keycloak.csr" -subj "/CN=keycloak" 2>/dev/null
-printf 'subjectAltName=IP:%s,DNS:localhost\nextendedKeyUsage=serverAuth\n' "$KC_IP" >"$tls/keycloak.ext"
+printf 'subjectAltName=IP:%s,DNS:localhost\nextendedKeyUsage=serverAuth\nkeyUsage=critical,digitalSignature,keyEncipherment\nauthorityKeyIdentifier=keyid,issuer\n' "$KC_IP" >"$tls/keycloak.ext"
 openssl x509 -req -in "$tls/keycloak.csr" -CA "$tls/ca.crt" -CAkey "$tls/ca.key" -CAcreateserial -out "$tls/keycloak.crt" -days 2 -extfile "$tls/keycloak.ext" 2>/dev/null
 chmod 644 "$tls/keycloak.crt" "$tls/keycloak.key"
 admin_password="$(random_secret)"; mask "$admin_password"

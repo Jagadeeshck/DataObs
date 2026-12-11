@@ -10,11 +10,15 @@ COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 COPY packages packages
 COPY services services
+# packages.domain_model.pillar imports src.core.pillars.
+COPY src src
 COPY config config
 
 # Non-root user for security
 RUN groupadd --system --gid 10001 dataobs && useradd --system --uid 10001 --gid 10001 --no-create-home --shell /usr/sbin/nologin dataobs
 USER 10001:10001
+# Build-time smoke test as the runtime uid: a package missing from this image fails the build, not the pod.
+RUN python -c "import services.pathway_worker.cli"
 
 ENTRYPOINT ["python", "-m", "services.pathway_worker.cli"]
 CMD ["run"]

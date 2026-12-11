@@ -2,7 +2,7 @@
 # Local DataObs pipeline runner.
 #
 # Reproduces the hosted CI certification + fast gates on this machine, against a
-# real Elasticsearch 9.5.5 stack in Docker. This exists because several release
+# real Elasticsearch 9.6.0 stack in Docker. This exists because several release
 # defects (e.g. the ES 9.x `_id`-fielddata sort 500s) are only observable against
 # a live stack and are invisible to the in-memory unit suites.
 #

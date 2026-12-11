@@ -7,7 +7,7 @@ import sys
 evidence = json.load(open(sys.argv[1], encoding="utf-8"))
 actual = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
 assert evidence["final_sha"] == actual
-assert evidence["elasticsearch_version"] == "9.5.5"
+assert evidence["elasticsearch_version"] == "9.6.0"
 # Independent check: compare with the checked-out SHA's executable migration registry,
 # never with a value trusted only because the producer wrote it.
 expected_terminal = subprocess.check_output(

@@ -59,7 +59,7 @@ def test_all_evidence_passes_and_validators_accept(tmp_path, recovery_ok):
     entry = {
         "workflow": "beta-1-release-candidate.yml",
         "evidence_schema_version": "1.0",
-        "expected_elasticsearch_version": "9.5.5",
+        "expected_elasticsearch_version": "9.6.0",
         "required_test_categories": list(asm.REQUIRED),
     }
     run = {"id": "7", "run_attempt": "1", "event": "workflow_dispatch"}

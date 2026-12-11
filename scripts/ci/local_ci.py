@@ -41,6 +41,9 @@ from typing import Any
 
 import yaml
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import local_platform  # noqa: E402
+
 ROOT = Path(__file__).resolve().parents[2]
 IMAGE = os.environ.get("DATAOBS_LOCAL_CI_IMAGE", "dataobs/local-ci-runner:dev")
 RUNNER_DOCKERFILE = ROOT / "scripts/ci/local-runner"
@@ -348,6 +351,9 @@ def condition(raw: Any, ctx: dict[str, Any], status: dict[str, bool]) -> bool:
 
 # --------------------------------------------------------------------------- run setup
 class Run:
+    github_token = ""  # class default; set per instance only by --github-token-from-gh
+    local: local_platform.LocalPlatform | None = None
+
     def __init__(self, args: argparse.Namespace):
         self.args = args
         stamp = dt.datetime.now().strftime("%Y%m%d-%H%M%S")
@@ -382,6 +388,8 @@ class Run:
         self.event_path = self.dir / "event.json"
         self.event_path.write_text(json.dumps(self._event(), indent=2))
         self.results: dict[str, dict[str, Any]] = {}
+        self.github_token = ""  # --github-token-from-gh only; redacted from logs, passed to docker by name
+        self.local: local_platform.LocalPlatform | None = None  # set only by --local-platform
         self.blanked_secrets: dict[str, list[str]] = {}
         self.call_inputs: dict[str, Any] | None = None  # set for a called reusable workflow
         self.prefix = ""  # job-key prefix of a called workflow ("<caller>--")
@@ -426,6 +434,8 @@ class Run:
                 "run_attempt": "1",
                 "workspace": str(self.dir / "ws" / key),
                 "job": job_id,
+                # Empty unless --github-token-from-gh; never a secret in a file, log or summary.
+                "token": self.github_token,
             },
             "inputs": inputs,
             "matrix": matrix or {},
@@ -492,7 +502,7 @@ class Job:
         self.services: list[str] = []
         self.kind_clusters: list[str] = []
         self.log = (run.logs / f"{self.key}.log").open("w")
-        self.path_prefix: list[str] = []
+        self.path_prefix: list[str] = list(run.local.path_prefix()) if run.local else []
         self.extra_env: dict[str, str] = {}
         self.steps_ctx: dict[str, Any] = {}
         self.status = {"failed": False}
@@ -504,6 +514,8 @@ class Job:
         return self.run.context(self.id, self.steps_ctx, self.key, self.matrix)
 
     def emit(self, text: str) -> None:
+        if self.run.github_token:
+            text = text.replace(self.run.github_token, "***")
         self.log.write(text + "\n")
         self.log.flush()
         if self.run.args.verbose:
@@ -540,7 +552,9 @@ class Job:
             "(no protection rules, reviewers, secrets or variables)"
         )
         refs = secret_references(self.spec)
-        if refs:
+        if getattr(self.run, "local", None):
+            self.emit("  --local-platform: environment secrets are not read; local stand-ins are used instead")
+        elif refs:
             raise Unsupported(f"environment job reads {refs[0]}; environment secrets do not exist locally")
 
     # ------------------------------------------------------------------ containers
@@ -584,6 +598,7 @@ class Job:
             "-v", "/var/run/docker.sock:/var/run/docker.sock",
             "-v", f"{ROOT}:{ROOT}",
             *self.git_common_mount(),
+            *(self.run.local.mounts() if self.run.local else []),
             "-v", "dataobs-localci-pip:/root/.cache/pip",
             "-v", "dataobs-localci-pnpm:/root/.local/share/pnpm",
             "-v", "dataobs-localci-trivy:/root/.cache/trivy",
@@ -637,6 +652,7 @@ class Job:
             "npm_config_store_dir": "/root/.local/share/pnpm/store",
             "PATH": ":".join(self.path_prefix + [self.base_path]),
             **self.declared_env(),
+            **(self.run.local.env() if self.run.local else {}),
             **self.extra_env,
             **step_env,
         }
@@ -647,10 +663,15 @@ class Job:
             self.emit("job timeout-minutes exceeded")
             return 124
         cmd = ["docker", "exec", "-w", str(workdir)]
+        proc_env = dict(os.environ)
         for key, value in env.items():
-            cmd += ["-e", f"{key}={value}"]
+            if self.run.github_token and value == self.run.github_token:
+                cmd += ["-e", key]  # by name: the value stays out of the process list and the command line
+                proc_env[key] = value
+            else:
+                cmd += ["-e", f"{key}={value}"]
         proc = subprocess.Popen(
-            cmd + [self.container, *command], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True
+            cmd + [self.container, *command], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, env=proc_env
         )
         assert proc.stdout is not None
         try:
@@ -726,10 +747,18 @@ class Job:
         self, step: dict[str, Any], ctx: dict, step_env: dict, output_file: Path, env_file: Path, workdir: Path
     ) -> int:
         uses = step["uses"].split("@")[0]
-        if uses in HOSTED_ONLY_ACTIONS:
+        # Hosted-only actions are refused unless --local-platform names a local stand-in for that exact action.
+        local = getattr(getattr(self, "run", None), "local", None)
+        if uses in HOSTED_ONLY_ACTIONS and not (local and uses in local_platform.LOCAL_ACTIONS):
             raise Unsupported(f"hosted-only action {uses}: {HOSTED_ONLY_ACTIONS[uses]}; never executed locally")
         with_ = {k: _to_text(render(v, ctx, self.status)) for k, v in (step.get("with") or {}).items()}
         env = self.env(step_env, output_file, env_file)
+        if local and uses in local_platform.LOCAL_ACTIONS:
+            try:
+                command = local.action(uses, with_, self.emit)
+            except local_platform.LocalPlatformError as error:
+                raise Unsupported(str(error)) from error
+            return 0 if command is None else self.exec(command, env, workdir)
         if uses == "actions/checkout":
             self.emit(f"  checkout: fresh worktree of {self.run.sha}")
             return 0
@@ -764,7 +793,9 @@ class Job:
                               ("scanners", "--scanners")):  # fmt: skip
                 if with_.get(key):
                     cmd += [flag, with_[key]]
-            return self.exec(cmd + [with_["image-ref"]], env, self.ws)
+            if with_.get("output"):
+                cmd += ["--output", with_["output"]]
+            return self.exec(cmd + [with_["image-ref"]], env, workdir)
         if uses == "raven-actions/actionlint":
             return self.exec(["actionlint"], env, self.ws)
         if uses == "actions/upload-artifact":
@@ -853,6 +884,8 @@ class Job:
             target = dest / f.relative_to(root)
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(f, target)
+        if self.run.local:
+            local_platform.mark_artifact(dest, self.run.run_id)
         self.emit(f"  upload {name}: {len(files)} file(s) -> {dest.relative_to(ROOT)}")
         return 0
 
@@ -1160,6 +1193,12 @@ def run_jobs(run: Run, order: list[str], report: dict[str, dict[str, Any]], labe
             run.results[job_id] = {"result": "hosted-only", "seconds": 0}
             report[name] = {"result": "hosted-only", "seconds": 0, "reason": hosted_only_reason}
             continue
+        substituted = local_platform.SUBSTITUTED_JOBS.get(job_id) if run.local else None
+        if substituted:
+            print(f"  skipped {name}: {substituted}")
+            run.results[job_id] = {"result": "skipped", "seconds": 0}
+            report[name] = {"result": "skipped", "seconds": 0, "reason": f"--local-platform: {substituted}"}
+            continue
         if getattr(run.args, "allow_missing_secrets", False):
             blanked = sorted(set(secret_references(spec)))
             if blanked:
@@ -1215,6 +1254,19 @@ def main() -> int:
         action="store_true",
         help="evaluate secrets.* as unset (empty), as GitHub does for unconfigured secrets; recorded in the summary",
     )
+    parser.add_argument(
+        "--local-platform",
+        action="store_true",
+        help="LOCAL NON-EVIDENCE mode for team-0-first-supported-platform-release-v1.yml: local registry and "
+        "throwaway key pair instead of GHCR and keyless cosign; every artifact is marked local_docker",
+    )
+    parser.add_argument(
+        "--github-token-from-gh",
+        action="store_true",
+        help="expose `gh auth token` as github.token (read-only API calls such as exact-SHA run inventory); "
+        "never combined with --local-platform; redacted from logs",
+    )
+    parser.add_argument("--local-registry-port", type=int, default=local_platform.DEFAULT_REGISTRY_PORT)
     parser.add_argument("--list", action="store_true", help="list jobs and exit")
     parser.add_argument("-v", "--verbose", action="store_true", help="stream step output")
     args = parser.parse_args()
@@ -1227,13 +1279,45 @@ def main() -> int:
             f"{args.workflow} is hosted-only and is never executed locally: {HOSTED_ONLY_WORKFLOWS[Path(args.workflow).name]}"
         )
         return 2
+    if args.local_platform:
+        if Path(args.workflow).name != local_platform.WORKFLOW_NAME:
+            print(f"--local-platform only supports {local_platform.WORKFLOW_NAME}", file=sys.stderr)
+            return 2
+        if args.event != "workflow_dispatch":
+            print("--local-platform requires --event workflow_dispatch (the workflow's only trigger)", file=sys.stderr)
+            return 2
+        args.allow_missing_secrets = True  # GITHUB_TOKEN etc. are never available locally
+    if args.github_token_from_gh and args.local_platform:
+        print("--github-token-from-gh cannot be combined with --local-platform", file=sys.stderr)
+        return 2
     preflight(args)
     run = Run(args)
+    if args.github_token_from_gh:
+        token = sh(["gh", "auth", "token"], capture_output=True)
+        if token.returncode != 0 or not token.stdout.strip():
+            print("gh auth token failed; run `gh auth login`", file=sys.stderr)
+            return 2
+        run.github_token = token.stdout.strip()
     order = run.order(args.jobs)
     print(f"local CI {run.run_id}: {args.workflow} @ {run.sha[:12]} ({run.sha_source})")
     print(f"event={run.event_name} base={run.base[:12]} jobs={len(order)} logs={run.logs.relative_to(ROOT)}")
     report: dict[str, dict[str, Any]] = {}
-    run_jobs(run, order, report)
+    if args.local_platform:
+        run.local = local_platform.LocalPlatform(run.run_id, IMAGE, args.local_registry_port)
+        print(
+            "LOCAL NON-EVIDENCE MODE: local registry + throwaway key pair; artifacts are marked local_docker "
+            "and release validators reject them"
+        )
+        try:
+            run.local.start()
+            run_jobs(run, order, report)
+        except local_platform.LocalPlatformError as error:
+            print(f"--local-platform: {error}", file=sys.stderr)
+            return 2
+        finally:
+            run.local.stop()
+    else:
+        run_jobs(run, order, report)
     summary = {
         "evidence_kind": "local",
         "note": "Local Docker run. Not hosted exact-SHA evidence; cannot certify a release.",
@@ -1249,6 +1333,9 @@ def main() -> int:
         "blanked_secrets": run.blanked_secrets,
         "hosted_only_jobs": sorted(j for j, r in report.items() if r["result"] == "hosted-only"),
     }
+    if run.local:
+        summary.update(run.local.summary())
+        summary["note"] = "LOCAL NON-EVIDENCE: local registry and throwaway key pair. Cannot certify a release."
     (run.dir / "summary.json").write_text(json.dumps(summary, indent=2))
     failed = [j for j, r in report.items() if r["result"] == "failure"]
     print(f"summary: {run.dir.relative_to(ROOT)}/summary.json; failed: {failed or 'none'}")

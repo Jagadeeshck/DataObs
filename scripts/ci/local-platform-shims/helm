@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+# LOCAL PLATFORM MODE ONLY. The local registry speaks plain HTTP; helm push needs --plain-http for it.
+set -Eeuo pipefail
+if [[ "${1:-}" == "push" && "${DATAOBS_LOCAL_PLATFORM:-}" == "1" ]]; then
+  exec /usr/local/bin/helm "$@" --plain-http
+fi
+exec /usr/local/bin/helm "$@"

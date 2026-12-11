@@ -189,3 +189,9 @@ What the runner models beyond plain jobs:
 If another local run holds host ports, `local_ci.py` exits 75 and `all` waits and retries; never pass
 `--allow-busy-ports` for compose or Kind jobs. All results are local evidence only (`GITHUB_ACTIONS` unset,
 `DATAOBS_LOCAL_CI=1`) and cannot certify a release.
+
+## Local platform mode (non-evidence)
+
+`python3 scripts/ci/local_ci.py --workflow .github/workflows/team-0-first-supported-platform-release-v1.yml --event workflow_dispatch --sha <sha> --input target_sha=<sha> --input candidate_version=1.0.0-rc.1 --local-platform`
+
+Replaces GHCR with a throwaway local registry and keyless cosign with a throwaway key pair (created outside the repo, deleted at the end). The `cleanup` job is reported `skipped`. Every uploaded artifact gets `LOCAL-NON-EVIDENCE.json`; `supported-platform.json` is rewritten to `evidence_class: local_docker`, `hosted_product_validation: false`. `scripts/release/local_evidence.py` makes the supported-platform loader, capability gate and release authorization reject such output. Not release evidence.

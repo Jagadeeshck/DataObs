@@ -8,6 +8,7 @@ import json
 import re
 from pathlib import Path
 
+from scripts.release.local_evidence import reject_local_evidence
 from scripts.release.release_metadata import REPOSITORY, terminal_migration
 
 TAG = re.compile(r"^v(\d+\.\d+\.\d+)(?:-((?:beta|rc)\.\d+))?$")
@@ -34,6 +35,7 @@ def capability_gate_binding(report: object, sha: str) -> dict:
     """
     if not isinstance(report, dict):
         raise ValueError("capability evidence report is missing or malformed")
+    reject_local_evidence(report, "capability evidence report")
     if report.get("target_sha") != sha:
         raise ValueError("capability evidence report is for a different target SHA")
     if report.get("release_decision") != "assemble" or report.get("status") != "pass":
@@ -48,6 +50,7 @@ def capability_gate_binding(report: object, sha: str) -> dict:
 
 
 def validate(document: dict, *, repository: str, sha: str, tag: str, run_id: str) -> None:
+    reject_local_evidence(document, "release authorization")
     if not TAG.fullmatch(tag):
         raise ValueError("tag must be a production, beta, or RC semantic version")
     if document.get("dry_run") is not False:

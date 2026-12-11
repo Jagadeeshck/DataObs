@@ -25,6 +25,8 @@ ARG ACTIONLINT_VERSION=1.7.8
 ARG KIND_VERSION=v0.27.0
 ARG KUBECTL_VERSION=v1.30.13
 ARG SYFT_VERSION=1.20.0
+# Used only by the explicit local platform mode (throwaway key pair, local registry; never keyless).
+ARG COSIGN_VERSION=v2.5.3
 ARG UV_VERSION=0.9.5
 
 ENV DEBIAN_FRONTEND=noninteractive \
@@ -84,7 +86,9 @@ RUN curl -fsSL "https://get.helm.sh/helm-${HELM_VERSION}-linux-amd64.tar.gz" \
     && curl -fsSL "https://github.com/anchore/syft/releases/download/v${SYFT_VERSION}/syft_${SYFT_VERSION}_linux_amd64.tar.gz" \
         | tar -xz -C /usr/local/bin syft \
     && helm version --short && terraform version && trivy --version | head -1 && actionlint --version | head -1 \
-    && kind version && kubectl version --client && syft version | head -3
+    && curl -fsSL -o /usr/local/bin/cosign.real "https://github.com/sigstore/cosign/releases/download/${COSIGN_VERSION}/cosign-linux-amd64" \
+    && chmod +x /usr/local/bin/cosign.real \
+    && kind version && kubectl version --client && syft version | head -3 && cosign.real version | head -8
 
 # Hosted runners do not have ripgrep; fail loudly if a base-image change adds it.
 RUN ! command -v rg

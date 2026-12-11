@@ -49,8 +49,12 @@ apply_secret() { kctl -n "$PLATFORM_NAMESPACE" create secret generic "$@" --dry-
 apply_secret dataobs-elasticsearch --from-literal=username=elastic --from-literal=password="$ES_PASSWORD"
 apply_secret dataobs-elasticsearch-ca --from-file=ca.crt="$tls/ca.crt"
 apply_secret dataobs-elasticsearch-fingerprint --from-literal=fingerprint="$fingerprint"
-api_secret() { mask "$1"; printf '%s' "$1"; }
-apply_secret dataobs-api --from-literal=cursor-secret="$(api_secret "$(random_secret)")" \
-  --from-literal=signing-secret="$(api_secret "$(random_secret)")" --from-literal=encryption-key="$(api_secret "$(random_secret)")"
+# Generate and mask at top level. A mask emitted inside $(...) or run_check is captured, never reaches the runner and
+# would end up in the secret value or in an uploaded check detail.
+declare -a api_literals=()
+for secret in cursor-secret signing-secret encryption-key; do
+  value="$(random_secret)"; mask "$value"; api_literals+=("--from-literal=${secret}=${value}")
+done
+apply_secret dataobs-api "${api_literals[@]}"
 printf '{"address":"%s","version":"%s","image":"%s","ca_fingerprint_sha256":"%s"}\n' "$ES_IP" "$version" "$ES_IMAGE" "$fingerprint" >"$PLATFORM_WORK_DIR/elasticsearch.json"
 echo "elasticsearch ${version} ready at ${ES_IP} (TLS, authenticated)"

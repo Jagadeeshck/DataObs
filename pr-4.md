@@ -60,3 +60,8 @@ After PR 3 (`team-0/platform-stage-sign`). Before PR 5 (security/tenant/browser 
 ## Hosted verification (needs approval of `release-candidate`; not dispatched)
 `gh workflow run team-0-first-supported-platform-release-v1.yml --ref team-0/platform-kind-es-oidc -f target_sha=<branch head sha> -f candidate_version=1.0.0-rc.1`
 Expected: build-stage-sign and install-and-certify pass phases install, upgrade and k8s; artifact `team-0-first-supported-platform-install-evidence`.
+
+## Security fix: secrets in captured output (defect 13; Team 0 review required)
+- `start_elasticsearch.sh` built the `dataobs-api` secret from `$(api_secret "$(random_secret)")`, where `api_secret` printed `::add-mask::<value>` and then the value. The command substitution captured both lines, so the stored secret value began with the mask command and the runner never masked anything. Values are now generated and masked at top level.
+- `phases.py` (defence in depth): `build_phase` drops GitHub workflow commands (`::add-mask::`, `::error::`), redacts values seen in `::add-mask::` lines, run secrets from `keycloak-users.env` and `es-restore-password`, `--from-literal=name=value`, `--docker-password=` and credential-like `key=value` pairs from check names, details and the details object. `validate_phase` fails any document that contains a workflow command.
+- Tests: captured `::add-mask::X` and X are absent from the phase JSON, known secrets and credential pairs are redacted, `validate_phase` rejects `::add-mask::`, the CLI writer redacts, and a static test fails if any phase script calls `mask` inside a function or `$(...)`. The restore drill fix is in #413.

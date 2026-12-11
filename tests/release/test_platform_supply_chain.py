@@ -173,3 +173,20 @@ def test_matrix_matches_beta_candidate_images():
     expected = beta["jobs"]["build-scan"]["strategy"]["matrix"]["include"]
     assert _wf()["jobs"]["build-scan"]["strategy"]["matrix"]["include"] == expected
     assert tuple(m["component"] for m in expected) == sc.REQUIRED_COMPONENTS
+
+
+def test_chart_revalidation_pins_the_supported_kubernetes_version():
+    # The chart pins kubeVersion >=1.30.0 <1.31.0; without the flag current Helm renders for its own default
+    # Kubernetes version and the revalidation step fails before authentication.
+    lines = [line.strip() for line in WORKFLOW.read_text().splitlines()]
+    helm_checks = [line for line in lines if line.startswith(("helm template ", "helm lint "))]
+    assert len(helm_checks) >= 2
+    assert all("--kube-version 1.30.0" in line for line in helm_checks), helm_checks
+    # The production profile rejects placeholder digests, so the render needs the structural digest overlay, and
+    # chart_assertions.sh imports yaml, so the job must install it before revalidating.
+    steps = _wf()["jobs"]["build-stage-sign"]["steps"]
+    names = [step.get("name") or step.get("run") or step.get("uses") for step in steps]
+    revalidate = next(step["run"] for step in steps if step.get("name") == "Revalidate chart before authentication")
+    assert names.index("pip install pyyaml") < names.index("Revalidate chart before authentication")
+    assert "write_structural_digest_values.py --output /tmp/structural-digests.yaml" in revalidate
+    assert "-f /tmp/structural-digests.yaml" in revalidate

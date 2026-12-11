@@ -16,7 +16,6 @@ REQUIRED = {
     "api",
     "console",
     "qualityWorker",
-    "scannerWorker",
     "pathwayWorker",
     "kafkaObserver",
     "otelCollector",

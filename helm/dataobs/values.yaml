@@ -86,7 +86,8 @@ api:
     allowedAuthorisedParties: []
     allowedTokenTypes: [Bearer, at+jwt]
     requireJtiForServiceTokens: true
-    # Opt in to export external.oidc.* as the DATAOBS_OIDC_* settings the API reads (OIDC_ISSUER/OIDC_AUDIENCE stay for compatibility).
+    # Retained for compatibility. DATAOBS_OIDC_ISSUER/AUDIENCE/CLIENT_ID are always exported from external.oidc.*;
+    # groupRoleMappings and platformAdminGroups are exported whenever non-empty.
     exportSettings: false
     groupRoleMappings: {}
     platformAdminGroups: []
@@ -146,7 +147,8 @@ api:
     allowedAuthorisedParties: []
     allowedTokenTypes: [Bearer, at+jwt]
     requireJtiForServiceTokens: true
-    # Opt in to export external.oidc.* as the DATAOBS_OIDC_* settings the API reads (OIDC_ISSUER/OIDC_AUDIENCE stay for compatibility).
+    # Retained for compatibility. DATAOBS_OIDC_ISSUER/AUDIENCE/CLIENT_ID are always exported from external.oidc.*;
+    # groupRoleMappings and platformAdminGroups are exported whenever non-empty.
     exportSettings: false
     groupRoleMappings: {}
     platformAdminGroups: []
@@ -319,7 +321,10 @@ qualityWorker:
   - src.quality.engine
   existingSecret: dataobs-qualityworker
 scannerWorker:
-  enabled: true
+  # Opt-in. The worker requires a scanner source configuration (/etc/dataobs-scanner/config.yaml) that the chart does not
+  # mount, so it exits at startup when enabled by default; it is not part of the v1.0.0 supported/certified component
+  # set (see docs/release/known-limitations.md).
+  enabled: false
   replicaCount: 1
   image:
     repository: jagadeeshck/dataobs-scanner-worker

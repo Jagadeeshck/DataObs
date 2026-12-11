@@ -56,20 +56,22 @@ spec:
             - {name: DATAOBS_OIDC_ALLOWED_AUTHORISED_PARTIES, value: {{ .Values.api.oidc.allowedAuthorisedParties | toJson | quote }}}
             - {name: DATAOBS_OIDC_ALLOWED_TOKEN_TYPES, value: {{ .Values.api.oidc.allowedTokenTypes | toJson | quote }}}
             - {name: DATAOBS_OIDC_REQUIRE_JTI_FOR_SERVICE_TOKENS, value: {{ .Values.api.oidc.requireJtiForServiceTokens | quote }}}
+            - {name: DATAOBS_AUTH_PROVIDER, value: oidc}
+            - {name: DATAOBS_ALLOW_UNAUTHENTICATED_DEV, value: "false"}
+            - {name: DATAOBS_OIDC_ISSUER, value: {{ .Values.external.oidc.issuer | quote }}}
+            - {name: DATAOBS_OIDC_AUDIENCE, value: {{ .Values.external.oidc.audience | quote }}}
+            - {name: DATAOBS_OIDC_CLIENT_ID, value: {{ .Values.external.oidc.clientId | quote }}}
             - name: OIDC_ISSUER
               value: {{ .Values.external.oidc.issuer | quote }}
             - name: OIDC_AUDIENCE
               value: {{ .Values.external.oidc.audience | quote }}
-{{- if .Values.api.oidc.exportSettings }}
-            - {name: DATAOBS_OIDC_ISSUER, value: {{ .Values.external.oidc.issuer | quote }}}
-            - {name: DATAOBS_OIDC_AUDIENCE, value: {{ .Values.external.oidc.audience | quote }}}
-            - {name: DATAOBS_OIDC_CLIENT_ID, value: {{ .Values.external.oidc.clientId | quote }}}
+{{- /* DATAOBS_OIDC_ISSUER/AUDIENCE/CLIENT_ID are always exported above (defect 14: the API always runs oidc), so
+       api.oidc.exportSettings no longer gates them; group variables are exported whenever they are set. */}}
 {{- if .Values.api.oidc.groupRoleMappings }}
             - {name: DATAOBS_OIDC_GROUP_ROLE_MAPPINGS, value: {{ .Values.api.oidc.groupRoleMappings | toJson | quote }}}
 {{- end }}
 {{- if .Values.api.oidc.platformAdminGroups }}
             - {name: DATAOBS_OIDC_PLATFORM_ADMIN_GROUPS, value: {{ .Values.api.oidc.platformAdminGroups | toJson | quote }}}
-{{- end }}
 {{- end }}
             - name: CURSOR_SECRET
               valueFrom: {secretKeyRef: {name: {{ .Values.api.secrets.cursorSecretName | quote }}, key: {{ .Values.api.secrets.cursorSecretKey | quote }}}}

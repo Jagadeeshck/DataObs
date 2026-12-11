@@ -30,7 +30,7 @@ def _final_user(dockerfile: Path) -> str | None:
 
 
 def test_every_production_image_is_built_by_the_platform_workflow():
-    assert len(_production_dockerfiles()) == 6
+    assert len(_production_dockerfiles()) == 5
     assert all(path.is_file() for path in _production_dockerfiles())
 
 
@@ -67,11 +67,21 @@ def test_monitor_runtime_is_not_a_supported_platform_component():
     assert "monitor-runtime" not in (ROOT / ".github/workflows/release.yml").read_text()
 
 
+def test_scanner_worker_is_not_a_supported_platform_component():
+    assert "scanner-worker" not in {entry["component"] for entry in _matrix()}
+    assert "scanner-worker" not in WORKFLOW.read_text()
+    assert "scanner-worker" not in (ROOT / ".github/workflows/release.yml").read_text()
+    for values in ("values.yaml", "values-production.yaml"):
+        chart_values = yaml.safe_load((ROOT / "helm/dataobs" / values).read_text())
+        assert chart_values["scannerWorker"]["enabled"] is False, values
+    limitations = (ROOT / "docs/release/known-limitations.md").read_text()
+    assert "scanner-worker is not part of the v1.0.0 supported platform" in limitations
+
+
 def test_every_python_image_smoke_imports_its_entrypoint_as_uid_10001_during_the_build():
     assert {e["component"] for e in _python_entries()} == {
         "api",
         "quality-worker",
-        "scanner-worker",
         "pathway-worker",
         "kafka-observer",
     }

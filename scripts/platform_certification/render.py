@@ -20,7 +20,6 @@ CHART_KEYS = {
     "api": "api",
     "console": "console",
     "quality-worker": "qualityWorker",
-    "scanner-worker": "scannerWorker",
     "pathway-worker": "pathwayWorker",
     "kafka-observer": "kafkaObserver",
 }

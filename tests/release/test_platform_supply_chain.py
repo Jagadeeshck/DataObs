@@ -173,9 +173,12 @@ def test_cleanup_always_runs_with_run_scoped_selection():
 
 def test_matrix_matches_beta_candidate_images():
     beta = yaml.safe_load((ROOT / ".github/workflows/beta-1-release-candidate.yml").read_text())
-    # monitor-runtime is opt-in and outside the v1.0.0 supported set, so the beta candidate carries one more image.
+    # monitor-runtime and scanner-worker are opt-in and outside the v1.0.0 supported set, so the beta candidate carries
+    # two more images.
     expected = [
-        m for m in beta["jobs"]["build-scan"]["strategy"]["matrix"]["include"] if m["component"] != "monitor-runtime"
+        m
+        for m in beta["jobs"]["build-scan"]["strategy"]["matrix"]["include"]
+        if m["component"] not in {"monitor-runtime", "scanner-worker"}
     ]
     actual = [
         {k: v for k, v in m.items() if k != "entry_module"}

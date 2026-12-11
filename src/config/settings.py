@@ -212,8 +212,15 @@ def _resolve_runtime_env() -> str:
     alias = os.getenv("DATAOBS_ENVIRONMENT")
     primary_value = primary.strip().lower() if primary and primary.strip() else None
     alias_value = alias.strip().lower() if alias and alias.strip() else None
-    if alias_value not in _RUNTIME_ENVS:
-        # DATAOBS_ENVIRONMENT also carries tenant environment names (e.g. staging) for monitors/collectors.
+    if alias_value is not None and alias_value not in _RUNTIME_ENVS:
+        if primary_value is None:
+            # Fail closed: without DATAOBS_ENV an unrecognised alias (e.g. a typo such as "prod") must not silently
+            # select development and skip production validation.
+            raise ConfigurationError(
+                "DATAOBS_ENVIRONMENT must be one of development|test|poc|production when DATAOBS_ENV is not set"
+            )
+        # With DATAOBS_ENV set, DATAOBS_ENVIRONMENT may carry a tenant environment name (e.g. staging) for
+        # monitors/collectors and is not a runtime mode.
         alias_value = None
     if primary_value and alias_value and primary_value != alias_value:
         raise ConfigurationError(

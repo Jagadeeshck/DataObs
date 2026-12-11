@@ -67,7 +67,11 @@ Runs, in order:
 
 Other local observation: `tests/workflows/test_resolve_ci_base.py` (3 tests) fails when run directly in the worktree with `fatal: ambiguous argument 'HEAD'`; it passes inside the CI job (isolated worktree), so it is a local-checkout artefact, not a 9.6 effect.
 
-### 5a. Final run
+### 5b. Clean full rerun (supersedes 5a)
+
+Run `local-20261211-083836` @ `491b910` (cold cache, Docker 10 CPUs / 23.6 GB, shared lock held): **all 21 jobs success, `failed: none`**. data-product-membership-contracts 82s, incident-migration-occ-gate 465s, python-quality 504s, docker-validation 6s, terraform-helm 187s, image-security 188s, incident-automation 381s, console-quality 147s, documentation-truth-gate 68s, certification-contracts 56s, integration-tests 229s, postgres-vertical-slice 287s, console-backend-contract 51s, certification-migrations-incidents 192s, certification-postgres 281s, certification-kafka 318s, certification-openlineage-product 272s, certification-security 248s, certification-browser 551s, team0-gate0-evidence 17s, certification-summary 24s. Local evidence only, not hosted exact-SHA evidence. Section 5a below is kept as history of the interrupted run.
+
+### 5a. Interrupted run
 
 Run `local-20261210-151529` @ `e9902b4c2a04f3b7cc1209f307002a6b08231236` (code commit; this report is added in a docs-only commit on top). Local evidence only.
 
@@ -88,7 +92,7 @@ Run `local-20261210-151529` @ `e9902b4c2a04f3b7cc1209f307002a6b08231236` (code c
 
 In the earlier run `local-20261210-125310` (commit `bfbf785`, before the manifest fix) certification-migrations-incidents, certification-postgres, certification-kafka, certification-openlineage-product, certification-security and certification-browser all passed on 9.6.0, but that is not evidence for the final commit.
 
-**Status: full-CI verification on the final commit is INCOMPLETE.** A clean rerun is needed once the shared Docker host is idle (the runner refuses busy ports, and other sessions' local CIs were running continuously when I stopped waiting). Command: `.venv/bin/python scripts/ci/local_ci.py --sha <commit> --event pull_request --cold-cache`.
+**Status of this run: INCOMPLETE (superseded by 5b).** A clean rerun is needed once the shared Docker host is idle (the runner refuses busy ports, and other sessions' local CIs were running continuously when I stopped waiting). Command: `.venv/bin/python scripts/ci/local_ci.py --sha <commit> --event pull_request --cold-cache`.
 
 ## 6. Probe evidence (raw)
 

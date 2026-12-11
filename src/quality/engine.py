@@ -39,6 +39,7 @@ from opentelemetry.sdk.resources import Resource
 from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export import BatchSpanProcessor
 
+from src.config.elasticsearch_trust import elasticsearch_trust_kwargs_from_env
 from src.quality.checks.registry import build_check
 from src.quality.runner import QualityRunner
 
@@ -105,6 +106,7 @@ def _make_es_client(cfg: Dict[str, Any]) -> Elasticsearch:
         basic_auth=(user, password),
         verify_certs=verify_certs,
         request_timeout=30,
+        **elasticsearch_trust_kwargs_from_env(),
     )
     logger.info("Elasticsearch client initialised — %s", url)
     return client

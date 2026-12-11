@@ -11,6 +11,8 @@ from uuid import uuid4
 
 from elasticsearch import Elasticsearch
 
+from src.config.elasticsearch_trust import elasticsearch_trust_kwargs_from_env
+
 from .elasticsearch_repository import APPROVAL_READ, OPERATION_READ, ElasticsearchAutomationRepository
 from .execution import ExecutionWorker, ExecutorRegistry
 from .reconciliation import AutomationReconciler
@@ -20,7 +22,9 @@ def _repository() -> ElasticsearchAutomationRepository:
     endpoint = os.environ.get("ELASTICSEARCH_URL")
     if not endpoint:
         raise RuntimeError("ELASTICSEARCH_URL is required; process-local production state is forbidden")
-    return ElasticsearchAutomationRepository(Elasticsearch(endpoint, request_timeout=10))
+    return ElasticsearchAutomationRepository(
+        Elasticsearch(endpoint, request_timeout=10, **elasticsearch_trust_kwargs_from_env())
+    )
 
 
 def main(argv: list[str] | None = None) -> int:

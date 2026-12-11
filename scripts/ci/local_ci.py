@@ -42,6 +42,7 @@ from typing import Any
 import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import local_lock  # noqa: E402
 import local_platform  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -1267,6 +1268,9 @@ def main() -> int:
         "never combined with --local-platform; redacted from logs",
     )
     parser.add_argument("--local-registry-port", type=int, default=local_platform.DEFAULT_REGISTRY_PORT)
+    parser.add_argument(
+        "--lock-timeout", type=float, default=7200, help="seconds to wait for /tmp/dataobs-local-ci.lock (default 7200)"
+    )
     parser.add_argument("--list", action="store_true", help="list jobs and exit")
     parser.add_argument("-v", "--verbose", action="store_true", help="stream step output")
     args = parser.parse_args()
@@ -1290,6 +1294,15 @@ def main() -> int:
     if args.github_token_from_gh and args.local_platform:
         print("--github-token-from-gh cannot be combined with --local-platform", file=sys.stderr)
         return 2
+    try:
+        with local_lock.held(args.lock_timeout):
+            return execute(args)
+    except local_lock.LockTimeout as error:
+        print(f"local CI lock: {error}", file=sys.stderr)
+        return 2
+
+
+def execute(args: argparse.Namespace) -> int:
     preflight(args)
     run = Run(args)
     if args.github_token_from_gh:

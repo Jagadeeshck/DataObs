@@ -201,3 +201,31 @@ def test_kind_shim_patches_a_copy_and_uses_node_reachable_registry():
     assert "hosts.toml" in shim and "docker network connect" in shim
     assert 'cat "${args[$((i + 1))]}" >"$patched"' in shim  # patches a copy, never the checked-in config
     assert 'if [[ "${DATAOBS_LOCAL_PLATFORM:-}" != "1"' in shim  # inert outside local mode
+
+
+def _lock_module():
+    spec = importlib.util.spec_from_file_location(
+        "local_lock", Path(__file__).resolve().parents[2] / "scripts/ci/local_lock.py"
+    )
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_lock_is_exclusive_names_owner_and_releases(tmp_path):
+    lock = _lock_module()
+    path = tmp_path / "x.lock"
+    with lock.held(1, path):
+        assert f"pid={os.getpid()} " in (path / "owner").read_text()
+        with pytest.raises(lock.LockTimeout, match="held by: session="):
+            lock.acquire(0.2, path, retry=0.05, log=lambda *_: None)
+    assert not path.exists()
+
+
+def test_release_never_removes_a_foreign_lock(tmp_path):
+    lock = _lock_module()
+    path = tmp_path / "y.lock"
+    path.mkdir()
+    (path / "owner").write_text("session=other pid=1 started=x\n")
+    lock.release(path)
+    assert path.exists()

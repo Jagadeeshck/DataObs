@@ -223,8 +223,9 @@ def test_every_job_installs_the_python_dependencies_its_repo_scripts_import():
         installed: set[str] = set()
         for step in job.get("steps", []):
             run = step.get("run", "")
-            if run.startswith("pip install"):
-                installed |= {re.split(r"[<>=]", pkg.strip("'\""))[0].lower() for pkg in run.split()[2:]}
+            pip = re.match(r"(?:python3? -m )?pip install (.+)", run.strip())
+            if pip:
+                installed |= {re.split(r"[<>=]", pkg.strip("'\""))[0].lower() for pkg in pip.group(1).split()}
                 continue
             refs = re.findall(r"scripts/[\w/.-]+\.(?:py|sh)", run)
             refs += [m.replace(".", "/") + ".py" for m in re.findall(r"-m (scripts\.[\w.]+)", run)]

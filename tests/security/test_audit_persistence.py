@@ -25,10 +25,22 @@ def _event(**overrides):
     return AuditEvent(**values)
 
 
-def test_repository_writes_scoped_redacted_bounded_document_to_security_stream():
+def test_repository_writes_scoped_redacted_bounded_document_to_security_stream(monkeypatch):
+    # Token redaction rules are proven in test_beta_security_hardening.py. Here prove the write path
+    # routes every document through redact() and persists only its output.
+    import services.security.elasticsearch_audit_repository as module
+
+    seen = []
+    real_redact = module.redact
+
+    def spy(value):
+        seen.append(value)
+        return {**real_redact(value), "reason_code": "redacted-marker"}
+
+    monkeypatch.setattr(module, "redact", spy)
     client = Mock()
     ElasticsearchAuditRepository(client, request_timeout=3).append(
-        _event(reason_code="Bearer abc.def.ghi", principal_subject="u" * 1000)
+        _event(reason_code="raw-reason-marker", principal_subject="u" * 1000)
     )
     client.options.assert_called_once_with(request_timeout=3)
     kwargs = client.options.return_value.index.call_args.kwargs
@@ -36,7 +48,8 @@ def test_repository_writes_scoped_redacted_bounded_document_to_security_stream()
     doc = kwargs["document"]
     assert kwargs["index"] == SECURITY_EVENT_DATA_STREAM == "logs-dataobs.security-event-default"
     assert (doc["tenant_id"], doc["environment"]) == ("t1", "test")
-    assert "abc.def.ghi" not in doc["reason_code"] and "Bearer [REDACTED]" in doc["reason_code"]
+    assert len(seen) == 1 and seen[0]["reason_code"] == "raw-reason-marker"
+    assert doc["reason_code"] == "redacted-marker"
     assert len(doc["principal_subject"]) == MAX_FIELD_LENGTH
     assert "@timestamp" in doc and "timestamp" not in doc
 
@@ -79,7 +92,7 @@ _BINDING = {
     "tenant_id": "t1",
     "environments": ["test"],
     "roles": ["viewer"],
-    "description": "Bearer should-not-leak",
+    "description": "description-should-not-leak",
 }
 _HEADERS = {"X-DataObs-Tenant": "t1", "Idempotency-Key": "k1"}
 

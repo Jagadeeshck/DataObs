@@ -86,7 +86,8 @@ api:
     allowedAuthorisedParties: []
     allowedTokenTypes: [Bearer, at+jwt]
     requireJtiForServiceTokens: true
-    # Opt in to export external.oidc.* as the DATAOBS_OIDC_* settings the API reads (OIDC_ISSUER/OIDC_AUDIENCE stay for compatibility).
+    # Retained for compatibility. DATAOBS_OIDC_ISSUER/AUDIENCE/CLIENT_ID are always exported from external.oidc.*;
+    # groupRoleMappings and platformAdminGroups are exported whenever non-empty.
     exportSettings: false
     groupRoleMappings: {}
     platformAdminGroups: []
@@ -146,7 +147,8 @@ api:
     allowedAuthorisedParties: []
     allowedTokenTypes: [Bearer, at+jwt]
     requireJtiForServiceTokens: true
-    # Opt in to export external.oidc.* as the DATAOBS_OIDC_* settings the API reads (OIDC_ISSUER/OIDC_AUDIENCE stay for compatibility).
+    # Retained for compatibility. DATAOBS_OIDC_ISSUER/AUDIENCE/CLIENT_ID are always exported from external.oidc.*;
+    # groupRoleMappings and platformAdminGroups are exported whenever non-empty.
     exportSettings: false
     groupRoleMappings: {}
     platformAdminGroups: []

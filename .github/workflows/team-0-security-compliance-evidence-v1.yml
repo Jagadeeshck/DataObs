@@ -35,7 +35,8 @@ jobs:
               report = json.loads(path.read_text())
               report.update(repository=os.environ['GITHUB_REPOSITORY'], sha=os.environ['GITHUB_SHA'])
               path.write_text(json.dumps(report, indent=2, sort_keys=True) + '\n')
-          Path('security-runtime/evidence-inventory.json').write_text('{"evidence": []}\n')
+          inventory = {"repository": os.environ['GITHUB_REPOSITORY'], "sha": os.environ['GITHUB_SHA'], "evidence": []}
+          Path('security-runtime/evidence-inventory.json').write_text(json.dumps(inventory, indent=2, sort_keys=True) + '\n')
           PY
       - uses: actions/upload-artifact@v4
         with:

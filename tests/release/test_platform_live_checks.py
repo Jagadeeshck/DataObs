@@ -618,7 +618,10 @@ def test_live_phase_script_handles_every_phase_and_verifies_certificates() -> No
 
 def test_default_playwright_run_never_collects_or_skips_the_live_spec() -> None:
     config = (ROOT / "ui/dataobs-console/playwright.certification.config.ts").read_text()
-    assert "testIgnore: live ? undefined" in config and "retries: live ? 0" in config
-    spec = (ROOT / "ui/dataobs-console/e2e/certification/live-oidc-journey.spec.ts").read_text()
+    assert 'testDir: live ? "./e2e-live" : "./e2e/certification"' in config and "retries: live ? 0" in config
+    default = (ROOT / "ui/dataobs-console/playwright.config.ts").read_text()
+    assert 'testDir: "./e2e"' in default
+    assert not list((ROOT / "ui/dataobs-console/e2e").rglob("live-*.spec.ts"))
+    spec = (ROOT / "ui/dataobs-console/e2e-live/live-oidc-journey.spec.ts").read_text()
     assert "test.skip" not in spec and "AxeBuilder" in spec and "code_challenge_method=S256" in spec
     assert "ignoreHTTPSErrors" not in config and "ignore-certificate-errors-spki-list" in config

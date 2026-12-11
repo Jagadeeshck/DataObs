@@ -44,6 +44,12 @@
           }
         }
       ]
+    },
+    {
+      "name": "dataobs",
+      "description": "Scope the DataObs API requires (oidc.required_scopes); emitted in the access token scope claim",
+      "protocol": "openid-connect",
+      "attributes": {"include.in.token.scope": "true", "display.on.consent.screen": "false"}
     }
   ],
   "clients": [
@@ -60,7 +66,7 @@
       "redirectUris": ["@@CONSOLE_ORIGIN@@/*"],
       "webOrigins": ["@@CONSOLE_ORIGIN@@"],
       "attributes": {"pkce.code.challenge.method": "S256", "post.logout.redirect.uris": "@@CONSOLE_ORIGIN@@/*"},
-      "defaultClientScopes": ["web-origins", "profile", "roles", "basic", "dataobs-api-access"],
+      "defaultClientScopes": ["web-origins", "profile", "roles", "basic", "dataobs", "dataobs-api-access"],
       "optionalClientScopes": []
     }
   ],
@@ -74,7 +80,7 @@
       "lastName": "Admin",
       "credentials": [{"type": "password", "value": "@@PASSWORD_PLATFORM_ADMIN@@", "temporary": false}],
       "groups": ["dataobs-platform-admins"],
-      "attributes": {"dataobs_access": []}
+      "attributes": {"dataobs_access": ["{\"tenant_id\":\"platform-no-tenant\",\"environments\":[]}"]}
     },
     {
       "username": "tenant-a-admin",

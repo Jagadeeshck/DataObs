@@ -221,3 +221,12 @@ def test_development_principal_unreachable_in_production_regardless_of_config(cl
             authenticator.authenticate(token)
     dev = dataclasses.replace(auth, runtime_env="development")
     assert Authenticator(dev).authenticate(None).subject == "local-development"
+
+
+def test_migration_job_metadata_carries_component_label_for_selectors(tmp_path):
+    docs = _render_production_chart(tmp_path)
+    jobs = [doc for doc in docs if doc.get("kind") == "Job" and "migration" in doc["metadata"]["name"]]
+    assert len(jobs) == 1
+    assert jobs[0]["metadata"]["labels"]["app.kubernetes.io/component"] == "migration"
+    # Pod template label (selector target) is unchanged.
+    assert jobs[0]["spec"]["template"]["metadata"]["labels"] == {"app.kubernetes.io/component": "migration"}

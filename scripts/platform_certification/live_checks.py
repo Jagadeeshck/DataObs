@@ -388,12 +388,16 @@ def phase_oidc(env: dict[str, Any], api_url: str, rec: Recorder) -> None:
             aud = payload.get("aud")
             require(payload.get("iss") == env["issuer"], f"{user}: iss")
             require(AUDIENCE in ([aud] if isinstance(aud, str) else aud or []), f"{user}: aud")
+            # Claim names only in messages: the API requires sub, exp, iat, iss and aud (Defect 21: sub was missing).
+            subject = payload.get("sub")
+            require(isinstance(subject, str) and bool(subject), f"{user}: sub claim missing")
+            require(all(isinstance(payload.get(c), int) for c in ("iat", "exp")), f"{user}: iat/exp claim missing")
             require(payload.get("groups"), f"{user}: groups claim missing")
             require("dataobs_access" in payload, f"{user}: dataobs_access claim missing")
-            require(payload.get("exp", 0) > payload.get("iat", 0), f"{user}: exp")
-        return "iss, aud, groups, dataobs_access, exp present"
+            require(payload["exp"] > payload["iat"], f"{user}: exp")
+        return "iss, aud, sub, iat, exp, groups, dataobs_access present"
 
-    rec.run("issued access tokens carry issuer, audience, groups and access claims", claims)
+    rec.run("issued access tokens carry issuer, audience, subject, iat, exp, groups and access claims", claims)
 
     def wrong_verifier() -> str:
         verifier, challenge = pkce_pair()
@@ -714,8 +718,8 @@ def phase_tls(
 
     def es_with_ca() -> str:
         status, _, text = http_request("GET", es, headers=auth, context=ca_context)
-        require(status == 200 and json.loads(text)["version"]["number"] == "9.5.5", f"status {status}")
-        return "9.5.5 over verified TLS"
+        require(status == 200 and json.loads(text)["version"]["number"] == "9.5.7", f"status {status}")
+        return "9.5.7 over verified TLS"
 
     rec.run("Elasticsearch answers over TLS verified against the run CA", es_with_ca)
 

@@ -181,7 +181,7 @@ class FakeStack(BaseHTTPRequestHandler):
             return self._send(
                 200,
                 {
-                    "subject": claims["sub"],
+                    "subject": claims.get("sub"),
                     "authentication_provider": "oidc",
                     "authorised_access": [{"tenant_id": claims["dataobs_access"], "environments": ["production"]}],
                     "active_tenant": tenant,
@@ -375,6 +375,27 @@ def test_oidc_phase_passes_against_a_compliant_provider(stack, tmp_path: Path) -
     assert names(rec, "fail") == [], rec.lines
     assert len(names(rec, "pass")) >= 16
     assert "an authorization code cannot be redeemed twice" in names(rec, "pass")
+
+
+def test_oidc_phase_fails_when_issued_tokens_lack_sub(stack, tmp_path: Path, monkeypatch) -> None:
+    """Defect 21: a realm without the `basic` scope issues tokens with no `sub`; the claims check must catch it."""
+    real = make_token
+
+    def without_sub(issuer: str, user: str, *, key: bytes = KEY) -> str:
+        header, payload, _ = real(issuer, user, key=key).split(".")
+        claims = json.loads(base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4)))
+        del claims["sub"]
+        body = _b64(json.dumps(claims).encode())
+        return f"{header}.{body}.{_b64(hmac.new(key, f'{header}.{body}'.encode(), hashlib.sha256).digest())}"
+
+    monkeypatch.setitem(globals(), "make_token", without_sub)
+    base = stack()
+    rec = lc.Recorder(list(USERS.values()))
+    lc.phase_oidc(fake_env(base, tmp_path), base, rec)
+    assert "issued access tokens carry issuer, audience, subject, iat, exp, groups and access claims" in names(
+        rec, "fail"
+    )
+    assert any("sub claim missing" in detail for _, _, detail in rec.lines)
 
 
 def test_oidc_phase_fails_when_api_accepts_unsigned_tokens(stack, tmp_path: Path, monkeypatch) -> None:

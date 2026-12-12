@@ -4,7 +4,7 @@
 # Creates the secrets named in helm/dataobs/values-production.yaml in $PLATFORM_NAMESPACE.
 set -Eeuo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/common.sh"
-ES_IMAGE="${ES_IMAGE:-docker.elastic.co/elasticsearch/elasticsearch:9.5.5@sha256:13b4a40bb095774f5fda635e45fd5677cc6a26565e42b24997b0c72b88e75984}"
+ES_IMAGE="${ES_IMAGE:-docker.elastic.co/elasticsearch/elasticsearch:9.5.7@sha256:8aa3b18f6a26880f4c2fa1ffb37a48213e201b0b6a1a47412c66b1f5d533de91}"
 ES_CONTAINER="${ES_CONTAINER:-dataobs-platform-es}"
 CTX="kind-${KIND_CLUSTER}"
 ES_IP="$(kind_address 250)"
@@ -42,7 +42,7 @@ for _ in $(seq 1 90); do
   [[ "$(docker inspect -f '{{.State.Running}}' "$ES_CONTAINER")" == true ]] || break
   sleep 2
 done
-[[ "${version:-}" == "9.5.5" ]] || { echo "Elasticsearch did not report 9.5.5 (got '${version:-none}')" >&2; docker logs --tail 20 "$ES_CONTAINER" 2>&1 | cut -c1-400 >&2 || true; exit 1; }
+[[ "${version:-}" == "9.5.7" ]] || { echo "Elasticsearch did not report 9.5.7 (got '${version:-none}')" >&2; docker logs --tail 20 "$ES_CONTAINER" 2>&1 | cut -c1-400 >&2 || true; exit 1; }
 # Unauthenticated access must be refused and plain HTTP must fail, otherwise this is not a TLS+auth endpoint.
 code="$(tls_curl -s -o /dev/null -w '%{http_code}' "https://${ES_IP}:9200")"; [[ "$code" == 401 ]] || { echo "anonymous request returned $code" >&2; exit 1; }
 fingerprint="$(openssl x509 -in "$tls/elasticsearch.crt" -noout -fingerprint -sha256 | cut -d= -f2 | tr -d : | tr 'A-F' 'a-f')"

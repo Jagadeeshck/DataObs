@@ -35,7 +35,7 @@ The immutable Elasticsearch migration registry currently spans `0001_product_fou
 
 The [current product baseline](docs/product/current-product-baseline.md) records the integrated implementation and outstanding release blockers.
 
-The CI workflows define Python, migration/OCC, Elasticsearch 9.4.2, Data Product foundation and reconciliation, end-to-end signal-path, PostgreSQL, Kafka/OpenLineage, Console, browser/accessibility, infrastructure, image-security, and documentation gates. Final-head hosted runs and retained artifacts—not test files or local output—are required before promotion to `validated` or release-ready.
+The CI workflows define Python, migration/OCC, Elasticsearch 9.5.7, Data Product foundation and reconciliation, end-to-end signal-path, PostgreSQL, Kafka/OpenLineage, Console, browser/accessibility, infrastructure, image-security, and documentation gates. Final-head hosted runs and retained artifacts—not test files or local output—are required before promotion to `validated` or release-ready.
 
 The production-representative signal-path contract is:
 

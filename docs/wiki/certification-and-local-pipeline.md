@@ -1,13 +1,13 @@
 # Certification and the local pipeline runner
 
 How DataObs is certified for release, and how to reproduce that certification
-locally against a real Elasticsearch 9.5.5 stack.
+locally against a real Elasticsearch 9.5.7 stack.
 
 ## Why real-stack certification matters
 
 DataObs's unit suites run against in-memory repositories. Several real,
 release-blocking defects are invisible to them and only appear against a live
-Elasticsearch 9.5.5 stack — for example:
+Elasticsearch 9.5.7 stack — for example:
 
 - ES 9.x disallows fielddata on the `_id` field, so any list/search sorting on
   `{"_id": …}` returns a 500 (was pervasive across domain repositories).
@@ -94,7 +94,7 @@ Backend profiles mirror the `ci.yml` certification jobs:
 The Helm-on-Kubernetes gate runs via the packaging scripts
 (`scripts/deployment/prepare_gate0_kind.sh`, `kind_smoke_test.sh`,
 `helm_upgrade_test.sh`) on a local Kind cluster: build + push API/Console images,
-install the chart against a real Elasticsearch 9.5.5, run the smoke, then a
+install the chart against a real Elasticsearch 9.5.7, run the smoke, then a
 rolling upgrade and rollback. See
 [`.github/workflows/beta-deployment-packaging.yml`](../../.github/workflows/beta-deployment-packaging.yml)
 for the canonical flow.

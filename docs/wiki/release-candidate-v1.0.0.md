@@ -19,7 +19,7 @@ install and verify it.
 |---|---|
 | Candidate version | `1.0.0-rc.1` |
 | Frozen candidate SHA | `d1cad175e5d6b2cb662530f781ba4ea13f64a271` |
-| Elasticsearch / Kibana | 9.5.5 |
+| Elasticsearch / Kibana | 9.5.7 |
 | Python ES client | `elasticsearch[async]==9.5.0` |
 | DataObs API / Console | 1.0.0 |
 | Terminal migration | `0036_openlineage_strict_mapping_fields` (36 migrations, additive) |
@@ -66,7 +66,7 @@ authority returns GO.
 Intended supported core — each included only to the extent its hosted exact-SHA
 gate passes on the frozen SHA:
 
-- Secure, tenant-scoped platform and Console on Elasticsearch 9.5.5
+- Secure, tenant-scoped platform and Console on Elasticsearch 9.5.7
 - Elasticsearch migrations (first apply + idempotent repeat)
 - OpenTelemetry ingestion and the quality → finding → deduplicated incident path
 - Data Quality monitoring; Jobs / Runs / OpenLineage; dataset and column lineage
@@ -93,11 +93,11 @@ The quickest supported local path is the MVP Docker Compose stack. Follow
 
 ```sh
 cp .env.mvp.example .env.mvp
-# set ELASTIC_PASSWORD, DATAOBS_API_TOKEN; ELASTICSEARCH_VERSION=9.5.5; DATAOBS_VERSION=1.0.0
+# set ELASTIC_PASSWORD, DATAOBS_API_TOKEN; ELASTICSEARCH_VERSION=9.5.7; DATAOBS_VERSION=1.0.0
 docker compose --env-file .env.mvp -f docker-compose.mvp.yml up --build
 ```
 
-Services come up as: Elasticsearch 9.5.5 → migrations (apply then exit) →
+Services come up as: Elasticsearch 9.5.7 → migrations (apply then exit) →
 demo-seed → API (`:8080`) → Console (`:3000`). Verify:
 
 ```sh

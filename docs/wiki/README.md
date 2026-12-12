@@ -23,14 +23,14 @@ verify, certify, operate).
 - **[Certification and the local pipeline runner](certification-and-local-pipeline.md)**
   — how DataObs is certified (the 29 mandatory exact-SHA gates and why hosted
   evidence is required), and how to reproduce the certification pipeline locally
-  against a real Elasticsearch 9.5.5 stack.
+  against a real Elasticsearch 9.5.7 stack.
 - **[Operations wiki](operations-wiki.md)** — daily operator tasks, standard
   runbooks, and the weekly governance review.
 
 ## Platform at a glance
 
 DataObs is an Elasticsearch-native Data Observability and Data Streams Monitoring
-platform. Target stack: **Elasticsearch / Kibana 9.5.5**, Python client
+platform. Target stack: **Elasticsearch / Kibana 9.5.7**, Python client
 `elasticsearch[async]==9.5.0`, DataObs API and Console **1.0.0**. OpenTelemetry
 and OpenLineage are the primary ingestion standards.
 

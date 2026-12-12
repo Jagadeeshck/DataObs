@@ -1,6 +1,6 @@
 """Live Elasticsearch proof that a role-binding create is durably audited, redacted and tenant scoped.
 
-Run against a disposable Elasticsearch 9.5.5 (security may be disabled)::
+Run against a disposable Elasticsearch 9.5.7 (security may be disabled)::
 
     DATAOBS_AUDIT_ES_URL=http://localhost:9200 RUN_INTEGRATION_TESTS=1 \
         pytest tests/integration/test_security_audit_persistence_live.py -s

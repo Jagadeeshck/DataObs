@@ -1,11 +1,11 @@
 # Sourced by live_phase.sh (phase restore-drill). Bounded restore-to-clean-environment drill:
-#   1. start a NEW single-node Elasticsearch 9.5.5 (TLS + auth, run CA) holding no DataObs data,
+#   1. start a NEW single-node Elasticsearch 9.5.7 (TLS + auth, run CA) holding no DataObs data,
 #   2. restore the snapshot taken by the backup-restore phase into it and verify marker data and migration ledger,
 #   3. reinstall DataObs from the staged digests into a new namespace against the new Elasticsearch and check readiness.
 # Scope is dataobs-* concrete indices on one node. Nothing here claims multi-node, data-stream or cross-version recovery.
 RESTORE_NS="${RESTORE_NAMESPACE:-dataobs-restore}"
 ES2_CONTAINER="${ES2_CONTAINER:-dataobs-platform-es-restore}"
-ES_IMAGE_PINNED="${ES_IMAGE:-docker.elastic.co/elasticsearch/elasticsearch:9.5.5@sha256:13b4a40bb095774f5fda635e45fd5677cc6a26565e42b24997b0c72b88e75984}"
+ES_IMAGE_PINNED="${ES_IMAGE:-docker.elastic.co/elasticsearch/elasticsearch:9.5.7@sha256:8aa3b18f6a26880f4c2fa1ffb37a48213e201b0b6a1a47412c66b1f5d533de91}"
 tls="$PLATFORM_WORK_DIR/tls"
 es2_ip="$(kind_address 252)"
 kc_ip="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["address"])' "$PLATFORM_WORK_DIR/keycloak.json")"
@@ -34,13 +34,13 @@ start_new_es() {
     [[ -n "$version" ]] && break
     sleep 2
   done
-  [[ "${version:-}" == "9.5.5" ]]
+  [[ "${version:-}" == "9.5.7" ]]
 }
 # Generate and mask the password in this shell: run_check captures its command's output, so a mask emitted inside it
 # would never reach the runner and could land in the failure detail written to the phase checks.
 ES2_PASSWORD="$(random_secret)"; mask "$ES2_PASSWORD"
 (umask 077 && printf '%s' "$ES2_PASSWORD" >"$PLATFORM_WORK_DIR/es-restore-password")
-run_check "a new Elasticsearch 9.5.5 with TLS and authentication starts" start_new_es
+run_check "a new Elasticsearch 9.5.7 with TLS and authentication starts" start_new_es
 
 live_py scripts.platform_certification.dr restore-drill --es-url "https://${es2_ip}:9200" --password-file "$PLATFORM_WORK_DIR/es-restore-password" \
   --ca-file "$tls/ca.crt" --checks "$PHASE_CHECKS" --state "$PLATFORM_WORK_DIR/dr-state.json" --run-id "${GITHUB_RUN_ID:-0}"

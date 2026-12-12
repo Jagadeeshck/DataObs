@@ -3,6 +3,7 @@ from __future__ import annotations
 import logging
 import time
 import uuid
+from collections import deque
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Dict, List, Literal, Optional
@@ -42,6 +43,7 @@ from services.incident_manager.repository import VersionConflict
 from services.monitoring.elasticsearch_repository import ElasticsearchMonitorRepository
 from services.product_query import ElasticsearchConsoleRepository
 from services.product_query.path_search import search_paths
+from services.security.audit_repository import AuditEvent
 from services.security.role_binding_repository import (
     LastAdministratorError,
     RoleBinding,
@@ -76,7 +78,6 @@ from src.platform_operations.supportability import (
     readiness_view,
     support_view,
 )
-from src.security.audit import security_event
 from src.security.authentication import Authenticator
 from src.security.authorization import authorize
 from src.security.errors import SecurityError
@@ -276,6 +277,68 @@ def _request_id(request: Request) -> str:
     return getattr(request.state, "request_id", "unknown")
 
 
+_AUDIT_BUFFER_MAX = 1000
+
+
+def _record_security_event(
+    request: Request,
+    *,
+    action: str,
+    reason_code: str,
+    category: str,
+    route: str,
+    binding_id: str | None = None,
+    required: bool = True,
+) -> None:
+    """Persist a tenant/environment-scoped security event through the audit repository.
+
+    Policy: security mutations (required=True) fail closed. The mutation has already committed, so an
+    unpersisted audit write is surfaced as HTTP 503 ``audit_unavailable`` and the event is retained in
+    ``app.state.security_audit_unpersisted``. Read-only events (required=False) log an error and bump the
+    failure counter. No event is ever dropped without an error signal.
+    """
+    state = request.app.state
+    principal = request.state.principal
+    event = AuditEvent(
+        event_action=action,
+        event_outcome="success",
+        reason_code=reason_code,
+        request_id=_request_id(request),
+        event_category=category,
+        principal_subject=principal.subject,
+        principal_type=getattr(principal, "principal_type", None),
+        issuer=getattr(principal, "issuer", None),
+        tenant_id=request.state.tenant_id,
+        environment=request.state.environment,
+        binding_id=binding_id,
+        route=route,
+        http_method=request.method,
+    )
+    state.security_audit_events.append(event.document())
+    repository = state.audit_repository
+    if repository is None:
+        return
+    try:
+        repository.append(event)
+    except Exception as exc:
+        state.security_audit_write_failures += 1
+        state.security_audit_unpersisted.append(event.document())
+        logger.error(
+            "security audit write failed action=%s request_id=%s error=%s",
+            action,
+            _request_id(request),
+            type(exc).__name__,
+        )
+        if required:
+            raise HTTPException(
+                status_code=503,
+                detail={
+                    "code": "audit_unavailable",
+                    "message": "Security audit record could not be persisted",
+                },
+            ) from exc
+
+
 def _paginate(items: List[Dict[str, Any]], limit: int, offset: int) -> Dict[str, Any]:
     total = len(items)
     sliced = items[offset : offset + limit]
@@ -373,7 +436,9 @@ def create_app(*, settings: AppSettings | None = None, store_bundle: StoreBundle
         target_incidents,
         TargetAuthorityRegistry(target_incidents, CapabilityTargetOwnerReader(repo, app.state.monitor_repository)),
     )
-    app.state.security_audit_events = []
+    app.state.security_audit_events = deque(maxlen=_AUDIT_BUFFER_MAX)
+    app.state.security_audit_unpersisted = deque(maxlen=_AUDIT_BUFFER_MAX)
+    app.state.security_audit_write_failures = 0
     if resolved_settings.store_backend.lower() == "elasticsearch":
         from services.security.elasticsearch_audit_repository import ElasticsearchAuditRepository
         from services.security.elasticsearch_role_binding_repository import ElasticsearchRoleBindingRepository
@@ -608,17 +673,13 @@ def create_app(*, settings: AppSettings | None = None, store_bundle: StoreBundle
             document = request.app.state.role_binding_repository.create(document)
         except RoleBindingConflict as exc:
             raise HTTPException(status_code=409, detail={"code": "idempotency_conflict", "message": str(exc)}) from exc
-        request.app.state.security_audit_events.append(
-            security_event(
-                event_type="iam.binding.created",
-                outcome="success",
-                reason_code="binding_created",
-                principal_id=request.state.principal.subject,
-                tenant_id=request.state.tenant_id,
-                environment=request.state.environment,
-                request_id=_request_id(request),
-                route_template="/api/v1/iam/role-bindings",
-            )
+        _record_security_event(
+            request,
+            action="role_binding_created",
+            reason_code="binding_created",
+            category="iam",
+            route="/api/v1/iam/role-bindings",
+            binding_id=document.binding_id,
         )
         return document.document()
 
@@ -655,13 +716,13 @@ def create_app(*, settings: AppSettings | None = None, store_bundle: StoreBundle
             )
         except RoleBindingConflict as exc:
             raise HTTPException(status_code=409, detail={"code": "etag_mismatch", "message": str(exc)}) from exc
-        request.app.state.security_audit_events.append(
-            {
-                "event_action": "binding_updated",
-                "principal_subject": request.state.principal.subject,
-                "tenant_id": request.state.tenant_id,
-                "binding_id": binding_id,
-            }
+        _record_security_event(
+            request,
+            action="role_binding_updated",
+            reason_code="binding_updated",
+            category="iam",
+            route="/api/v1/iam/role-bindings/{binding_id}",
+            binding_id=binding_id,
         )
         return document.document()
 
@@ -685,17 +746,13 @@ def create_app(*, settings: AppSettings | None = None, store_bundle: StoreBundle
             raise HTTPException(status_code=409, detail={"code": "last_administrator", "message": str(exc)}) from exc
         except RoleBindingConflict as exc:
             raise HTTPException(status_code=409, detail={"code": "etag_mismatch", "message": str(exc)}) from exc
-        request.app.state.security_audit_events.append(
-            security_event(
-                event_type="iam.binding.disabled",
-                outcome="success",
-                reason_code="binding_disabled",
-                principal_id=request.state.principal.subject,
-                tenant_id=request.state.tenant_id,
-                environment=request.state.environment,
-                request_id=_request_id(request),
-                route_template="/api/v1/iam/role-bindings/{binding_id}",
-            )
+        _record_security_event(
+            request,
+            action="role_binding_disabled",
+            reason_code="binding_disabled",
+            category="iam",
+            route="/api/v1/iam/role-bindings/{binding_id}",
+            binding_id=binding_id,
         )
         return Response(status_code=204)
 
@@ -804,17 +861,13 @@ def create_app(*, settings: AppSettings | None = None, store_bundle: StoreBundle
         return {"status": "ok", "store_backend": settings.store_backend, "migration_status": st}
 
     def _platform_view(request: Request, section: str, payload: Dict[str, Any]) -> Dict[str, Any]:
-        request.app.state.security_audit_events.append(
-            security_event(
-                event_type="platform.operations.viewed",
-                outcome="success",
-                reason_code=f"{section}_viewed",
-                principal_id=request.state.principal.subject,
-                tenant_id=request.state.tenant_id,
-                environment=request.state.environment,
-                request_id=_request_id(request),
-                route_template=f"/api/v1/platform/{section}",
-            )
+        _record_security_event(
+            request,
+            action="platform_operations_viewed",
+            reason_code=f"{section}_viewed",
+            category="platform",
+            route=f"/api/v1/platform/{section}",
+            required=False,
         )
         return payload
 

@@ -53,6 +53,11 @@ spec:
             - {name: DATAOBS_OIDC_ALLOWED_AUTHORISED_PARTIES, value: {{ .Values.api.oidc.allowedAuthorisedParties | toJson | quote }}}
             - {name: DATAOBS_OIDC_ALLOWED_TOKEN_TYPES, value: {{ .Values.api.oidc.allowedTokenTypes | toJson | quote }}}
             - {name: DATAOBS_OIDC_REQUIRE_JTI_FOR_SERVICE_TOKENS, value: {{ .Values.api.oidc.requireJtiForServiceTokens | quote }}}
+            - {name: DATAOBS_AUTH_PROVIDER, value: oidc}
+            - {name: DATAOBS_ALLOW_UNAUTHENTICATED_DEV, value: "false"}
+            - {name: DATAOBS_OIDC_ISSUER, value: {{ .Values.external.oidc.issuer | quote }}}
+            - {name: DATAOBS_OIDC_AUDIENCE, value: {{ .Values.external.oidc.audience | quote }}}
+            - {name: DATAOBS_OIDC_CLIENT_ID, value: {{ .Values.external.oidc.clientId | quote }}}
             - name: OIDC_ISSUER
               value: {{ .Values.external.oidc.issuer | quote }}
             - name: OIDC_AUDIENCE

@@ -135,6 +135,20 @@ def node_version_matches(actual: str, wanted: str) -> bool:
     return actual == wanted or ("." not in wanted and actual.split(".")[0] == wanted)
 
 
+SHELL_ARGV = {
+    # GitHub: no ``shell:`` on Linux -> ``bash -e {0}``; ``shell: bash`` -> ``bash --noprofile --norc -eo pipefail {0}``.
+    None: ["bash", "-e"],
+    "bash": ["bash", "--noprofile", "--norc", "-eo", "pipefail"],
+}
+
+
+def shell_command(shell: Any, script: str) -> list[str]:
+    """argv for a ``run:`` step; any ``shell:`` value other than ``bash`` fails closed."""
+    if shell not in SHELL_ARGV:
+        raise Unsupported(f"step shell {shell!r} not modelled (only 'bash')")
+    return [*SHELL_ARGV[shell], script]
+
+
 class Unsupported(Exception):
     """A workflow feature this executor does not model. Fails the job closed."""
 
@@ -747,6 +761,8 @@ class Job:
         step_id = step.get("id")
         if extra:
             raise Unsupported(f"step {name!r} keys not modelled: {sorted(extra)}")
+        if "shell" in step and "run" not in step:
+            raise Unsupported(f"step {name!r}: 'shell' is only valid on run steps")
         if not condition(step.get("if"), ctx, self.status):
             self.emit(f"--- skip  [{index}] {name}")
             return
@@ -763,7 +779,7 @@ class Job:
                 script = self.tmp / f"step-{index}.sh"
                 script.write_text(render(step["run"], ctx, self.status))
                 code = self.exec(
-                    shell_command(step.get("shell"), script), self.env(step_env, output_file, env_file), workdir
+                    shell_command(step.get("shell"), str(script)), self.env(step_env, output_file, env_file), workdir
                 )
             else:
                 code = self.action(step, ctx, step_env, output_file, env_file, workdir)
@@ -1042,16 +1058,6 @@ def sbom_command(with_: dict[str, str]) -> list[str]:
     source = with_["image"] if with_.get("image") else f"dir:{with_.get('path') or '.'}"
     output = f"{with_.get('format') or 'spdx-json'}" + (f"={with_['output-file']}" if with_.get("output-file") else "")
     return ["syft", source, "-o", output]
-
-
-def shell_command(shell: str | None, script: Path) -> list[str]:
-    """GitHub's Linux run-step shells: default is `bash -e {0}`; explicit `shell: bash` adds
-    --noprofile --norc and pipefail. Anything else is not modelled and fails closed."""
-    if shell is None:
-        return ["bash", "-e", str(script)]
-    if shell == "bash":
-        return ["bash", "--noprofile", "--norc", "-eo", "pipefail", str(script)]
-    raise Unsupported(f"step shell {shell!r} is not modelled")
 
 
 def _parse_kv(text: str) -> dict[str, str]:

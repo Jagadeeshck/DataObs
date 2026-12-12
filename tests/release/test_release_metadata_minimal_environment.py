@@ -26,8 +26,8 @@ def guarded_import(name, *args, **kwargs):
 builtins.__import__ = guarded_import
 from scripts.release.release_metadata import ELASTICSEARCH_VERSION, terminal_migration
 
-assert ELASTICSEARCH_VERSION == "9.5.5"
-assert terminal_migration() == "0039_kafka_observer_strict_mapping_fields"
+assert ELASTICSEARCH_VERSION == "9.5.7"
+assert terminal_migration() == "0040_security_event_audit_fields"
 """.format(root=str(ROOT))
     result = subprocess.run(
         [sys.executable, "-I", "-c", script],

@@ -3,6 +3,8 @@ import json
 import sys
 from pathlib import Path
 
+import pytest
+
 sys.path.insert(0, str(Path(__file__).parents[2] / "scripts/security"))
 from validate_kubernetes_contracts import evidence, exceptions, scan
 from validate_kubernetes_images import check_image
@@ -140,6 +142,52 @@ def test_secret_rules():
             }
         ]
     )
+
+
+def _env_doc(name, value):
+    return {
+        "kind": "Deployment",
+        "metadata": {"name": "api"},
+        "spec": {"template": {"spec": {"containers": [{"env": [{"name": name, "value": value}]}]}}},
+    }
+
+
+def _config_doc(key, value):
+    return {"kind": "ConfigMap", "metadata": {"name": "shared"}, "data": {key: value}}
+
+
+@pytest.mark.parametrize(
+    "doc",
+    [
+        _config_doc("authorization-source", "claims"),
+        _env_doc("DATAOBS_AUTHORIZATION_SOURCE", "intersection"),
+        _env_doc("DATAOBS_CORS_ALLOW_CREDENTIALS", "false"),
+        _env_doc("DATAOBS_CORS_ALLOW_CREDENTIALS", "true"),
+    ],
+)
+def test_named_non_secret_settings_with_known_values_pass(doc):
+    assert scan([doc]) == []
+
+
+@pytest.mark.parametrize(
+    "doc",
+    [
+        # Exempt names with a value outside the known non-secret set are still flagged.
+        _config_doc("authorization-source", " ".join(["Bearer", "abc.def.ghi"])),
+        _env_doc("DATAOBS_AUTHORIZATION_SOURCE", "-".join(["opaque", "value"])),
+        _env_doc("DATAOBS_CORS_ALLOW_CREDENTIALS", ":".join(["user", "word"])),
+        # Near-miss names are not exempt.
+        _env_doc("DATAOBS_AUTHORIZATION_SOURCE_TOKEN", "claims"),
+        _env_doc("dataobs_cors_allow_credentials", "true"),
+        _config_doc("authorization", "claims"),
+        # Real secret names stay flagged.
+        _env_doc("DATAOBS_OIDC_CLIENT_SECRET", "false"),
+        _env_doc("ELASTICSEARCH_PASSWORD", "claims"),
+        _config_doc("api-key", "true"),
+    ],
+)
+def test_secret_like_keys_outside_the_exemption_are_flagged(doc):
+    assert scan([doc])
 
 
 def test_exceptions(tmp_path):

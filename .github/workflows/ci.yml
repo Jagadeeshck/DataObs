@@ -36,7 +36,7 @@ jobs:
     runs-on: ubuntu-latest
     services:
       elasticsearch:
-        image: docker.elastic.co/elasticsearch/elasticsearch:9.5.5
+        image: docker.elastic.co/elasticsearch/elasticsearch:9.5.7
         ports:
           - 9200:9200
         env:
@@ -75,10 +75,11 @@ jobs:
           curl -fsS http://localhost:9200/_mapping > incident-mappings-before.json
       - name: Unit migration and incident tests
         run: python -m pytest tests/elastic_store tests/unit/test_incident_automation.py tests/unit/test_incident_occ.py tests/unit/test_incident_workbench_safety.py -q --junitxml=incident-unit.xml
-      - name: Elasticsearch 9.5.5 migration and concurrency tests
+      - name: Elasticsearch 9.5.7 migration and concurrency tests
         env:
           RUN_INTEGRATION_TESTS: "1"
           ELASTICSEARCH_URL: http://localhost:9200
+        shell: bash
         run: |
           python -m pytest tests/integration/incident_migration_occ -q --junitxml=incident-migration-occ.xml | tee concurrency-test-summary.txt
       - name: Capture redacted mapping snapshots
@@ -815,6 +816,7 @@ jobs:
         env:
           REQUESTED_SCOPE: ${{ github.event_name == 'workflow_dispatch' && inputs.certification_scope || 'all' }}
           JOB_RESULTS: '{"contracts":"${{ needs.certification-contracts.result }}","migrations-incidents":"${{ needs.certification-migrations-incidents.result }}","postgres":"${{ needs.certification-postgres.result }}","kafka":"${{ needs.certification-kafka.result }}","openlineage-product":"${{ needs.certification-openlineage-product.result }}","browser":"${{ needs.certification-browser.result }}","security":"${{ needs.certification-security.result }}"}'
+        shell: bash
         run: |
           python scripts/certification/validate_job_results.py "$REQUESTED_SCOPE" "$JOB_RESULTS" | tee artifacts/job-results.json
           python scripts/certification/redact_artifacts.py artifacts

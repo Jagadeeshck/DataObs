@@ -44,6 +44,7 @@ jobs:
           pnpm exec vitest run --reporter=junit --outputFile=../../evidence/vitest.xml
       - name: Production bundle
         working-directory: ui/dataobs-console
+        shell: bash
         run: mkdir -p ../../evidence && pnpm build 2>&1 | tee ../../evidence/build.log && pnpm bundle:check 2>&1 | tee ../../evidence/bundle.log
       - name: Browser matrix and axe
         working-directory: ui/dataobs-console

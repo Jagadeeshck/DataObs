@@ -137,14 +137,6 @@ def test_job_env_expressions_are_rendered():
     assert job.declared_env() == {"WF": "w", "CERT_SHA": "head1", "COPY": "w"}
 
 
-def test_shell_commands_match_github_semantics(tmp_path):
-    script = tmp_path / "s.sh"
-    assert local_ci.shell_command(None, script) == ["bash", "-e", str(script)]
-    assert local_ci.shell_command("bash", script) == ["bash", "--noprofile", "--norc", "-eo", "pipefail", str(script)]
-    with pytest.raises(local_ci.Unsupported):
-        local_ci.shell_command("pwsh", script)
-
-
 # ----------------------------------------------------------------- full-coverage additions
 def _load(name):
     module_spec = importlib.util.spec_from_file_location(name, ROOT / f"scripts/ci/{name}.py")

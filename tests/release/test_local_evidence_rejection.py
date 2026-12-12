@@ -145,3 +145,38 @@ def test_cli_rejects_marked_files_and_directories(tmp_path):
     local_platform.mark_artifact(marked, "local-x")
     assert local_evidence.main([str(marked)]) == 1
     assert local_evidence.main([str(marked / local_evidence.MARKER_FILE)]) == 1
+
+
+LOCAL_MARKS = [
+    {"environment_class": "local_docker"},
+    {"evidence_class": "local_docker"},
+    {"hosted_product_validation": False},
+    {"evidence_kind": "local"},
+    {"non_evidence": True},
+    {"run_id": "local-20261210-1"},
+    {"image": f"localhost:55055/dataobs-staging/api@{DIGEST}"},
+]
+
+
+@pytest.mark.parametrize("mark", LOCAL_MARKS, ids=lambda m: next(iter(m)))
+def test_structurally_valid_authorization_is_rejected_by_content(mark):
+    base = authorization()
+    validate(base, repository="Jagadeeshck/DataObs", sha=SHA, tag="v0.2.0", run_id="42")  # structurally valid
+    marked = {**base, "supported_platform_evidence": {"nested": [mark]}}
+    with pytest.raises(ValueError, match="LOCAL_EVIDENCE"):
+        validate(marked, repository="Jagadeeshck/DataObs", sha=SHA, tag="v0.2.0", run_id="42")
+
+
+@pytest.mark.parametrize("mark", LOCAL_MARKS, ids=lambda m: next(iter(m)))
+def test_structurally_valid_capability_report_is_rejected_by_content(mark):
+    assert capability_gate_binding(_report(), SHA)["target_sha"] == SHA
+    marked = _report(results=[{"mandatory": True, "status": "pass", "details": {"x": [mark]}}])
+    with pytest.raises(ValueError, match="LOCAL_EVIDENCE"):
+        capability_gate_binding(marked, SHA)
+
+
+@pytest.mark.parametrize("mark", LOCAL_MARKS, ids=lambda m: next(iter(m)))
+def test_structurally_valid_supported_platform_is_rejected_by_content(mark):
+    assert _load(platform_doc())["status"] == "pass"
+    with pytest.raises(SelectionError, match="platform_local_non_evidence"):
+        _load(platform_doc(extra_local_mark=[mark]))

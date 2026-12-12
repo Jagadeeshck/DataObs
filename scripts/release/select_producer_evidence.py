@@ -21,11 +21,14 @@ import urllib.parse
 import urllib.request
 import zipfile
 from collections.abc import Callable, Mapping, Sequence
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
 from scripts.release.local_evidence import MARKER_FILE, local_evidence_reasons
 from scripts.release.verify_beta_candidate import _get_json, github_request
+from scripts.security.evaluate_security_posture import evaluate as evaluate_posture
+from scripts.security.evaluate_security_posture import load as load_yaml
 from scripts.security.verify_security_evidence import REQUIRED_REPORTS
 from scripts.security.verify_security_evidence import verify as verify_security_bundle
 
@@ -37,6 +40,8 @@ PLATFORM_ARTIFACT = "team-0-first-supported-platform-release-v1-evidence"
 PLATFORM_FILE = "supported-platform.json"
 MAX_MEMBER = 25_000_000
 MAX_ARCHIVE = 50_000_000
+ROOT = Path(__file__).resolve().parents[2]
+CONTROL_KEYS = ("state", "effective_state", "evidence_state", "blocker")
 
 
 class SelectionError(ValueError):
@@ -102,6 +107,33 @@ def _safe_members(archive: zipfile.ZipFile) -> dict[str, bytes]:
     return members
 
 
+def _reevaluate(inventory: Mapping[str, Any], posture: Mapping[str, Any]) -> dict[str, Any]:
+    try:
+        now = datetime.fromisoformat(str(posture["generated_at"]))
+    except (KeyError, ValueError) as error:
+        raise SelectionError("security_posture_generated_at_invalid") from error
+    evidence = inventory.get("evidence")
+    if not isinstance(evidence, list):
+        raise SelectionError("security_inventory_invalid")
+    return evaluate_posture(
+        load_yaml(ROOT / "docs/security/security-controls.yaml"),
+        load_yaml(ROOT / "docs/security/security-evidence-registry.yaml"),
+        evidence,
+        str(posture.get("sha")),
+        str(posture.get("profile")),
+        now=now,
+    )
+
+
+def _posture_matches(posture: Mapping[str, Any], expected: Mapping[str, Any]) -> bool:
+    if posture.get("overall_state") != expected["overall_state"]:
+        return False
+    rows = {r.get("control_id"): r for r in posture.get("controls", [])}
+    if set(rows) != {r["control_id"] for r in expected["controls"]}:
+        return False
+    return all(all(rows[r["control_id"]].get(k) == r[k] for k in CONTROL_KEYS) for r in expected["controls"])
+
+
 def load_security(zip_bytes: bytes, *, target_sha: str, repository: str, run: Mapping[str, Any]) -> dict[str, Any]:
     """Return {'posture': ..., 'gate': ...} verbatim after verifying the producer bundle."""
     try:
@@ -128,6 +160,12 @@ def load_security(zip_bytes: bytes, *, target_sha: str, repository: str, run: Ma
         raise SelectionError("security_profile_not_production")
     if posture.get("validation_errors") != []:
         raise SelectionError("security_posture_validation_errors")
+    try:
+        expected = _reevaluate(json.loads(members["evidence-inventory.json"]), posture)
+    except (json.JSONDecodeError, AttributeError, TypeError, KeyError) as error:
+        raise SelectionError("security_inventory_invalid") from error
+    if not _posture_matches(posture, expected):
+        raise SelectionError("security_posture_inventory_mismatch")
     return {"posture": posture, "gate": gate}
 
 

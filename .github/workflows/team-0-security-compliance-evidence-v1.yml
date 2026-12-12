@@ -6,6 +6,7 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+  actions: read
 env:
   RUNTIME_ARTIFACT: team-0-security-runtime-reports
   # Artifact *name*. Never use it as an output directory: a committed historical
@@ -20,7 +21,11 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with: {python-version: '3.13'}
-      - run: pip install -r requirements.txt
+      - uses: pnpm/action-setup@v4
+        with: {version: 10.28.1}
+      - uses: actions/setup-node@v4
+        with: {node-version: '24'}
+      - run: pip install -r requirements.txt pip-audit==2.9.0
       - name: Generate current-run raw reports
         run: |
           mkdir security-runtime
@@ -28,6 +33,7 @@ jobs:
           python scripts/security/validate_sensitive_outputs.py docs/security/security-controls.yaml docs/security/security-exceptions.yaml --output security-runtime/secret-handling-report.json
           python scripts/security/validate_sensitive_outputs.py docs/security/security-findings.yaml --output security-runtime/audit-safety-report.json
           python scripts/security/validate_workflow_security.py --output security-runtime/workflow-security-report.json
+          python scripts/security/build_dependency_report.py --sha "$GITHUB_SHA" --repository "$GITHUB_REPOSITORY" --output security-runtime/dependency-report.json
           python - <<'PY'
           import json, os
           from pathlib import Path
@@ -35,20 +41,55 @@ jobs:
               report = json.loads(path.read_text())
               report.update(repository=os.environ['GITHUB_REPOSITORY'], sha=os.environ['GITHUB_SHA'])
               path.write_text(json.dumps(report, indent=2, sort_keys=True) + '\n')
-          Path('security-runtime/evidence-inventory.json').write_text('{"evidence": []}\n')
           PY
       - uses: actions/upload-artifact@v4
         with:
           name: ${{ env.RUNTIME_ARTIFACT }}-raw
           path: security-runtime
           if-no-files-found: error
-  posture:
+  inventory:
     needs: validation
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.13'}
+      - run: pip install pyyaml
+      - name: Build the inventory from exact-SHA producer runs
+        env: {GH_TOKEN: '${{ github.token }}'}
+        run: python -m scripts.security.build_evidence_inventory --repository "$GITHUB_REPOSITORY" --sha "$GITHUB_SHA" --run-id "$GITHUB_RUN_ID" --output inventory-built/evidence-inventory.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: team-0-security-inventory-built
+          path: inventory-built
+          if-no-files-found: error
+  verify-inventory:
+    needs: inventory
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: {name: team-0-security-inventory-built, path: inventory-built}
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.13'}
+      - run: pip install pyyaml
+      - name: Independently re-verify every inventory item
+        env: {GH_TOKEN: '${{ github.token }}'}
+        run: python -m scripts.security.verify_evidence_inventory --repository "$GITHUB_REPOSITORY" --sha "$GITHUB_SHA" --run-id "$GITHUB_RUN_ID" --workflow ".github/workflows/team-0-security-compliance-evidence-v1.yml" --inventory inventory-built/evidence-inventory.json --output inventory-verified/evidence-inventory.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: team-0-security-inventory-verified
+          path: inventory-verified
+          if-no-files-found: error
+  posture:
+    needs: verify-inventory
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with: {name: team-0-security-runtime-reports-raw, path: security-runtime}
+      - uses: actions/download-artifact@v4
+        with: {name: team-0-security-inventory-verified, path: security-runtime}
       - run: pip install pyyaml
       - name: Evaluate posture and render a non-enforcing gate decision
         run: |

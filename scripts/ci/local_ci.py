@@ -924,14 +924,17 @@ class Job:
             ],
             capture_output=True,
         ).stdout.splitlines()
-        stage = self.tmp / "upload-abs" / hashlib.sha256(pattern.encode()).hexdigest()[:12]
-        stage.mkdir(parents=True, exist_ok=True)
+        # Mirror each absolute path under one stage root so upload()'s common ancestor matches the
+        # least common ancestor actions/upload-artifact uses (e.g. phases/ stays at the artifact root).
+        stage = self.tmp / "upload-abs"
         found: list[Path] = []
         for remote in listed:
-            copied = sh(["docker", "cp", f"{self.container}:{remote}", str(stage) + "/"], capture_output=True)
+            local = stage / Path(remote).relative_to("/")
+            shutil.rmtree(local, ignore_errors=True) if local.is_dir() else local.unlink(missing_ok=True)
+            local.parent.mkdir(parents=True, exist_ok=True)
+            copied = sh(["docker", "cp", f"{self.container}:{remote}", str(local)], capture_output=True)
             if copied.returncode != 0:
                 continue
-            local = stage / Path(remote).name
             found += [f for f in local.rglob("*") if f.is_file()] if local.is_dir() else [local]
         return found
 

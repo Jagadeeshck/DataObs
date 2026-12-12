@@ -101,3 +101,51 @@ def test_dockerfile_bakes_identity_and_does_not_need_repo_paths():
     assert "release-identity.json" in text and "DATAOBS_RELEASE_SHA" in text
     for wf in ("ci.yml", "release.yml"):
         assert "DATAOBS_RELEASE_SHA" in (REPO / ".github/workflows" / wf).read_text()
+
+
+def _platform_client() -> TestClient:
+    app = create_app()
+    app.state.authenticator = Mock()
+    app.state.authenticator.authenticate.return_value = Principal(
+        subject="t",
+        issuer="https://identity.example.test",
+        principal_type="service",
+        permissions=frozenset({Permission.PLATFORM_OPERATIONS_READ, Permission.PLATFORM_ADMIN}),
+        tenant_access=frozenset({TenantAccess("t1", frozenset({"test"}))}),
+    )
+    return TestClient(app)
+
+
+def _get_configuration(client: TestClient):
+    return client.get(
+        "/api/v1/platform/configuration",
+        headers={"X-DataObs-Tenant": "t1", "X-DataObs-Environment": "test", "Authorization": "Bearer x"},
+    )
+
+
+def test_configuration_endpoint_200_with_only_baked_metadata(tmp_path, monkeypatch):
+    """Image layout: only config/release-identity.json exists; helm/ and docs/ are absent."""
+    (tmp_path / "config").mkdir()
+    sha = "b" * 40
+    (tmp_path / "config" / "release-identity.json").write_text(
+        json.dumps({"dataobs_version": "9.9.9", "release_sha": sha})
+    )
+    monkeypatch.setattr(sup, "ROOT", tmp_path)
+    monkeypatch.setattr(sup, "IDENTITY_FILE", tmp_path / "config" / "release-identity.json")
+    r = _get_configuration(_platform_client())
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["dataobs_version"] == "9.9.9"
+    assert body["release_sha"] == sha
+    assert body["identity_state"] == "known"
+
+
+def test_configuration_endpoint_200_unknown_when_no_identity_source(tmp_path, monkeypatch):
+    monkeypatch.setattr(sup, "ROOT", tmp_path)
+    monkeypatch.setattr(sup, "IDENTITY_FILE", tmp_path / "config" / "release-identity.json")
+    r = _get_configuration(_platform_client())
+    assert r.status_code == 200, r.text
+    body = r.json()
+    assert body["identity_state"] == "unknown"
+    assert body["identity_reason"] == "release_identity_source_unavailable"
+    assert body["release_sha"] == "unknown"

@@ -742,3 +742,18 @@ def test_reinstall_fails_clearly_without_the_password_file(tmp_path: Path) -> No
     (tmp_path / "es-restore-password").write_text("x")
     present = subprocess.run(["bash", "-c", script], capture_output=True, text=True)
     assert present.returncode == 0 and present.stdout.strip() == "read" and "x" not in present.stderr
+
+
+def test_audit_event_check_uses_event_outcome_field() -> None:
+    # Shape written by src/api/app.py audit emission (event_outcome, not outcome).
+    event = {
+        "tenant_id": "tenant-a",
+        "event_outcome": "success",
+        "request_id": "r-1",
+        "action": "iam.role_binding.create",
+    }
+    assert lc.audit_event_is_tenant_a_success(event)
+    assert not lc.audit_event_is_tenant_a_success({**event, "event_outcome": "failure"})
+    assert not lc.audit_event_is_tenant_a_success({**event, "tenant_id": "tenant-b"})
+    # The legacy wrong field name must not satisfy the check.
+    assert not lc.audit_event_is_tenant_a_success({"tenant_id": "tenant-a", "outcome": "success"})

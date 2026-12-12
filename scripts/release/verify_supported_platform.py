@@ -18,6 +18,7 @@ from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from scripts.platform_certification.phases import validate_phase
 from scripts.platform_certification.supply_chain import REQUIRED_COMPONENTS
 from scripts.platform_certification.supply_chain import validate as validate_supply_chain

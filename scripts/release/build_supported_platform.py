@@ -16,6 +16,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from scripts.platform_certification.phases import validate_phase
 from scripts.release.verify_supported_platform import (
     K8S_REPORT_FILE,

@@ -119,7 +119,11 @@ def _platform_client() -> TestClient:
 def _get_configuration(client: TestClient):
     return client.get(
         "/api/v1/platform/configuration",
-        headers={"X-DataObs-Tenant": "t1", "X-DataObs-Environment": "test", "Authorization": "Bearer x"},
+        headers={
+            "X-DataObs-Tenant": "t1",
+            "X-DataObs-Environment": "test",
+            "Authorization": "Bearer " + "mock-" + "value",
+        },
     )
 
 

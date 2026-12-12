@@ -6,7 +6,7 @@ disabled on the test cluster. Run with::
     RUN_ML_DATAFEED_ISOLATION=1 DATAOBS_ML_ES_URL=http://localhost:9200 \
         RUN_INTEGRATION_TESTS=1 pytest tests/integration/test_ml_datafeed_tenant_isolation_live.py -s
 
-The CI workflow that should run this is the Elasticsearch 9.5.5 trial-licence integration job
+The CI workflow that should run this is the Elasticsearch 9.5.7 trial-licence integration job
 (``docker-compose.certification.yml`` with ``xpack.license.self_generated.type=trial``).
 """
 

@@ -98,6 +98,8 @@ jobs:
           load: true
           tags: dataobs-release-candidate:${{ matrix.component }}
           labels: ${{ steps.meta.outputs.labels }}
+          build-args: |
+            DATAOBS_RELEASE_SHA=${{ github.sha }}
           provenance: mode=max
           sbom: true
           cache-from: type=gha,scope=${{ matrix.image }}

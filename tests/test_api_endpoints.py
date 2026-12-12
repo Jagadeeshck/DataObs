@@ -175,7 +175,7 @@ def test_request_id_generated(client: TestClient):
 def test_401_structured_error_and_request_id(client: TestClient):
     r = client.get("/rules")
     assert r.status_code == 401
-    assert r.json()["error"]["code"] == "unauthorized"
+    assert r.json()["error"]["code"] == "token_missing"
     assert r.json()["request_id"]
 
 

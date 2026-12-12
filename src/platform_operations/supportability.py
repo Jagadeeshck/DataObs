@@ -114,15 +114,51 @@ def _yaml(path: str) -> dict[str, Any]:
     return yaml.safe_load((ROOT / path).read_text())
 
 
-def identities() -> dict[str, str]:
-    chart = _yaml("helm/dataobs/Chart.yaml")
-    candidate = _yaml("docs/release/first-supported-platform-candidate.yaml")
+IDENTITY_FILE = ROOT / "config" / "release-identity.json"
+
+
+def _identity_from_metadata() -> dict[str, str] | None:
+    """Read build-time identity baked into the image (config/release-identity.json)."""
+    try:
+        data = json.loads(IDENTITY_FILE.read_text())
+    except (OSError, ValueError):
+        return None
+    if not isinstance(data, dict) or not data.get("dataobs_version"):
+        return None
     return {
-        "dataobs_version": str(chart["appVersion"]),
-        "release_sha": str(candidate.get("candidate_source_sha") or "unknown"),
-        "terminal_migration": terminal_migration_id(),
-        "release_decision": "NO_GO",
+        "dataobs_version": str(data["dataobs_version"]),
+        "release_sha": str(data.get("release_sha") or "unknown"),
     }
+
+
+def _identity_from_repo() -> dict[str, str] | None:
+    """Source-checkout fallback; these repo-only files are absent from the packaged image."""
+    try:
+        chart = _yaml("helm/dataobs/Chart.yaml")
+        try:
+            candidate = _yaml("docs/release/first-supported-platform-candidate.yaml")
+        except (OSError, yaml.YAMLError):
+            candidate = {}
+        return {
+            "dataobs_version": str(chart["appVersion"]),
+            "release_sha": str((candidate or {}).get("candidate_source_sha") or "unknown"),
+        }
+    except (OSError, yaml.YAMLError, KeyError, TypeError):
+        return None
+
+
+def identities() -> dict[str, str]:
+    base = _identity_from_metadata() or _identity_from_repo()
+    if base is None:
+        base = {"dataobs_version": "unknown", "release_sha": "unknown"}
+        identity = {"identity_state": "unknown", "identity_reason": "release_identity_source_unavailable"}
+    else:
+        identity = {"identity_state": "known"}
+    try:
+        migration = terminal_migration_id()
+    except Exception:  # noqa: BLE001 - report an explicit unknown instead of failing the endpoint
+        migration = "unknown"
+    return {**base, "terminal_migration": migration, "release_decision": "NO_GO", **identity}
 
 
 def support_view() -> dict[str, Any]:

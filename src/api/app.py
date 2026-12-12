@@ -765,9 +765,22 @@ def create_app(*, settings: AppSettings | None = None, store_bundle: StoreBundle
             405: "method_not_allowed",
             409: "version_conflict",
         }
+        detail = exc.detail
+        if isinstance(detail, dict) and isinstance(detail.get("code"), str) and detail["code"]:
+            # Structured detail raised by the security layer: keep its specific reason code.
+            code = detail["code"][:100]
+            raw_message = detail.get("message")
+            message = raw_message[:300] if isinstance(raw_message, str) and raw_message else "Request denied"
+        elif isinstance(detail, str):
+            code = code_map.get(exc.status_code, "http_error")
+            message = detail
+        else:
+            # Never expose a Python repr of an arbitrary detail object.
+            code = code_map.get(exc.status_code, "http_error")
+            message = "Request failed"
         return JSONResponse(
             status_code=exc.status_code,
-            content=_error_payload(code_map.get(exc.status_code, "http_error"), str(exc.detail), _request_id(request)),
+            content=_error_payload(code, message, _request_id(request)),
             headers=exc.headers,
         )
 

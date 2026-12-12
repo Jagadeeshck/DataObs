@@ -15,7 +15,7 @@ from scripts.release.promote_images import (
     release_tags,
     signer_identity_regexp,
 )
-from scripts.release.verify_release_authorization import staged_images_binding
+from scripts.release.verify_release_authorization import COMPONENTS, staged_images_binding
 from tests.release.test_unified_release_authority import SHA, STAGED, authorization
 
 ROOT = Path(__file__).parents[2]
@@ -80,7 +80,7 @@ def test_authorized_digests_are_verified_then_copied_and_reverified():
     result, fake = _run()
     assert [r["digest"] for r in result] == [i["digest"] for i in STAGED]
     first_write = next(i for i, c in enumerate(fake.commands) if c[1] in WRITES)
-    assert all(c[:2] == ["cosign", "verify"] for c in fake.commands[:first_write]) and first_write == 7
+    assert all(c[:2] == ["cosign", "verify"] for c in fake.commands[:first_write]) and first_write == len(COMPONENTS)
     assert not any("build" == c[1] or c[:3] == ["docker", "buildx", "build"] for c in fake.commands)
     assert result[0]["tags"] == ["1.0.0", "1.0", "1", f"sha-{SHA}"]
 
@@ -109,7 +109,7 @@ def test_digest_not_in_authorization_rejected_before_any_registry_call():
     assert fake.commands == []
 
 
-@pytest.mark.parametrize("drop", [0, 3, 6])
+@pytest.mark.parametrize("drop", [0, 2, len(COMPONENTS) - 1])
 def test_missing_component_rejected_before_any_registry_call(drop):
     auth = authorization(staged_images=[i for n, i in enumerate(STAGED) if n != drop])
     fake = FakeRegistry()

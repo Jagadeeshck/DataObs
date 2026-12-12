@@ -2,17 +2,13 @@ from pathlib import Path
 
 import pytest
 
+from scripts.platform_certification.supply_chain import REQUIRED_COMPONENTS
 from scripts.release.release_metadata import terminal_migration
 from scripts.release.verify_release_authorization import select, validate
 
 ROOT = Path(__file__).parents[2]
 SHA = "a" * 40
-STAGED = [
-    {"component": name, "digest": "sha256:" + f"{i:064x}"}
-    for i, name in enumerate(
-        ["api", "console", "quality-worker", "scanner-worker", "monitor-runtime", "pathway-worker", "kafka-observer"], 1
-    )
-]
+STAGED = [{"component": name, "digest": "sha256:" + f"{i:064x}"} for i, name in enumerate(REQUIRED_COMPONENTS, 1)]
 
 
 def authorization(**updates):

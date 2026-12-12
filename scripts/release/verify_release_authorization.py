@@ -8,21 +8,15 @@ import json
 import re
 from pathlib import Path
 
+from scripts.platform_certification.supply_chain import REQUIRED_COMPONENTS
 from scripts.release.local_evidence import reject_local_evidence
 from scripts.release.release_metadata import REPOSITORY, terminal_migration
 
 TAG = re.compile(r"^v(\d+\.\d+\.\d+)(?:-((?:beta|rc)\.\d+))?$")
 CANDIDATE = re.compile(r"^(\d+\.\d+\.\d+)-(beta|rc)\.\d+$")
 AUTHORIZATION_FILE = "dataobs-release-authorization.json"
-COMPONENTS = (
-    "api",
-    "console",
-    "quality-worker",
-    "scanner-worker",
-    "monitor-runtime",
-    "pathway-worker",
-    "kafka-observer",
-)
+# Single source of truth: the components the platform producer stages, signs and emits in images[].
+COMPONENTS = tuple(REQUIRED_COMPONENTS)
 DIGEST = re.compile(r"^sha256:[0-9a-f]{64}$")
 
 

@@ -106,9 +106,11 @@ jobs:
         run: |
           python - <<'PY'
           import datetime, glob, json, os
+          from scripts.platform_certification.supply_chain import REQUIRED_COMPONENTS
+          from scripts.release.release_metadata import ELASTICSEARCH_VERSION
           migration=json.loads(os.popen('python scripts/release/current_terminal_migration.py --json').read())
           images = [json.load(open(path)) for path in sorted(glob.glob("release-images/**/image.json", recursive=True))]
-          expected = {"api", "console", "quality-worker", "scanner-worker", "monitor-runtime", "pathway-worker", "kafka-observer"}
+          expected = set(REQUIRED_COMPONENTS)
           components = [image.get("component") for image in images]
           if set(components) != expected or len(components) != len(expected):
               raise SystemExit(f"release image inventory must contain every component exactly once: {components}")
@@ -119,7 +121,7 @@ jobs:
               "product_version": os.environ["GITHUB_REF_NAME"].removeprefix("v"),
               "git_commit_sha": os.environ["GITHUB_SHA"],
               "build_timestamp": datetime.datetime.now(datetime.timezone.utc).isoformat(),
-              "elastic_stack_compatibility": "9.5.5",
+              "elastic_stack_compatibility": ELASTICSEARCH_VERSION,
               "migration_range": {"first": migration["ordered_migration_ids"][0], "latest": migration["terminal_migration"]},
               "openapi_version": json.load(open("openapi.json"))["info"]["version"],
               "console_version": json.load(open("ui/dataobs-console/package.json"))["version"],

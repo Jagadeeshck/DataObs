@@ -459,3 +459,26 @@ def test_is_local_mode_detects_env_and_marker(tmp_path, monkeypatch):
     (tmp_path / "LOCAL-NON-EVIDENCE.json").unlink()
     monkeypatch.setenv("DATAOBS_LOCAL_PLATFORM", "1")
     assert builder.is_local_mode(tmp_path) is True
+
+
+def test_release_component_set_matches_platform_producer_images(tmp_path):
+    """Authorization validator and release manifest use the producer's set, not a private list."""
+    from scripts.release import verify_release_authorization as authz
+
+    supply_dir, install_dir = make_inputs(tmp_path)
+    verification = run_verify(supply_dir, install_dir)
+    assert verification["status"] == "pass", verification["failures"]
+    _out, document = emit(tmp_path, supply_dir, install_dir, verification)
+    assert {i["component"] for i in document["images"]} == set(sc.REQUIRED_COMPONENTS) == set(authz.COMPONENTS)
+    assert authz.staged_images_binding(document["images"]) == document["images"]
+    workflow = (Path(__file__).parents[2] / ".github/workflows/release.yml").read_text()
+    assert "expected = set(REQUIRED_COMPONENTS)" in workflow
+    assert "scanner-worker" not in workflow and "monitor-runtime" not in workflow
+
+
+def test_release_manifest_elastic_version_is_configured_target():
+    from scripts.release.release_metadata import ELASTICSEARCH_VERSION
+
+    workflow = (Path(__file__).parents[2] / ".github/workflows/release.yml").read_text()
+    assert '"elastic_stack_compatibility": ELASTICSEARCH_VERSION' in workflow
+    assert ELASTICSEARCH_VERSION == "9.5.7"

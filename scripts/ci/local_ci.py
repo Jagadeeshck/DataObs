@@ -909,11 +909,40 @@ class Job:
             host.mkdir(parents=True, exist_ok=True)
             sh(["docker", "cp", f"{self.container}:{self.ws / d}/.", str(host)], capture_output=True)
 
+    def stage_container_paths(self, pattern: str) -> list[Path]:
+        """Absolute upload paths (e.g. /tmp/x.json) live on the job container, not the host: copy them out."""
+        listed = sh(
+            [
+                "docker",
+                "exec",
+                self.container,
+                "bash",
+                "-c",
+                'shopt -s nullglob globstar; for f in $1; do printf "%s\\n" "$f"; done',
+                "_",
+                pattern,
+            ],
+            capture_output=True,
+        ).stdout.splitlines()
+        stage = self.tmp / "upload-abs" / hashlib.sha256(pattern.encode()).hexdigest()[:12]
+        stage.mkdir(parents=True, exist_ok=True)
+        found: list[Path] = []
+        for remote in listed:
+            copied = sh(["docker", "cp", f"{self.container}:{remote}", str(stage) + "/"], capture_output=True)
+            if copied.returncode != 0:
+                continue
+            local = stage / Path(remote).name
+            found += [f for f in local.rglob("*") if f.is_file()] if local.is_dir() else [local]
+        return found
+
     def upload(self, with_: dict[str, str]) -> int:
         self.sync_container_local_outputs()
         name = with_.get("name", "artifact")
         files: list[Path] = []
         for pattern in [p.strip() for p in with_.get("path", "").splitlines() if p.strip()]:
+            if pattern.startswith("/") and not Path(pattern).is_relative_to(self.ws):
+                files += self.stage_container_paths(pattern)
+                continue
             for match in glob.glob(str(self.ws / pattern), recursive=True):
                 path = Path(match)
                 files += [f for f in path.rglob("*") if f.is_file()] if path.is_dir() else [path]

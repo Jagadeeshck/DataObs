@@ -38,6 +38,8 @@ FAILED = {"failed": True}
         ("github.event_name == 'workflow_dispatch' && inputs.certification_scope || 'all'", "all"),
         ("github.event_name == 'PULL_REQUEST'", True),  # GitHub string comparison is case-insensitive
         ("inputs.missing", None),
+        ("format('A={0};B={1}', github.sha, true)", "A=abc;B=true"),
+        ("format('{{x}}{0}', inputs.missing)", "{x}"),
     ],
 )
 def test_expression_values(expr, expected):

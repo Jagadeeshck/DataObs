@@ -144,7 +144,18 @@ TOKEN = re.compile(
     r"\s*(?:(?P<str>'(?:[^']|'')*')|(?P<num>-?\d+(?:\.\d+)?)|(?P<op>==|!=|&&|\|\||<=|>=|[!()\[\],.<>])"
     r"|(?P<id>[A-Za-z_][A-Za-z0-9_-]*))"
 )
-FUNCTIONS = {"always", "success", "failure", "cancelled", "toJSON", "fromJSON", "contains", "startsWith", "endsWith"}
+FUNCTIONS = {
+    "always",
+    "success",
+    "failure",
+    "cancelled",
+    "toJSON",
+    "fromJSON",
+    "contains",
+    "startsWith",
+    "endsWith",
+    "format",
+}
 CONTEXTS = {"github", "inputs", "steps", "needs", "env", "runner", "job", "matrix"}
 
 
@@ -291,6 +302,24 @@ class Expr:
                 return json.loads(args[0])
             except json.JSONDecodeError as error:
                 raise Unsupported(f"fromJSON() argument is not valid JSON: {error}") from error
+        if name == "format":
+
+            def _fmt_arg(value: Any) -> str:
+                if value is None:
+                    return ""
+                if isinstance(value, bool):
+                    return "true" if value else "false"
+                return str(value)
+
+            def _sub(match: re.Match[str]) -> str:
+                if match.group(0) in ("{{", "}}"):
+                    return match.group(0)[0]
+                index = int(match.group(1))
+                if index + 1 >= len(args):
+                    raise Unsupported(f"format() references missing argument {{{index}}}")
+                return _fmt_arg(args[index + 1])
+
+            return re.sub(r"\{\{|\}\}|\{(\d+)\}", _sub, _fmt_arg(args[0]))
         a, b = (str(x if x is not None else "") for x in args[:2])
         if name == "contains":
             return b.lower() in a.lower()

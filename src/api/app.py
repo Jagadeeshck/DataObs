@@ -62,6 +62,7 @@ from src.api.reliability_routes import create_reliability_router
 from src.api.store import StoreProtocol
 from src.api.stream_intelligence_routes import create_stream_intelligence_router
 from src.api.stream_routes import create_stream_router
+from src.config.elasticsearch_trust import elasticsearch_trust_kwargs
 from src.config.settings import AppSettings, load_settings
 from src.core.enterprise_blueprint import enterprise_backlog
 from src.core.pillars import PILLAR_REGISTRY
@@ -248,10 +249,7 @@ def make_es_client(settings: AppSettings) -> Elasticsearch:
         "retry_on_status": (429, 502, 503, 504),
         "retry_on_timeout": False,
     }
-    if es.ca_certs:
-        kwargs["ca_certs"] = es.ca_certs
-    if es.ssl_assert_fingerprint:
-        kwargs["ssl_assert_fingerprint"] = es.ssl_assert_fingerprint
+    kwargs.update(elasticsearch_trust_kwargs(es.ca_certs, es.ssl_assert_fingerprint))
     if es.api_key:
         kwargs["api_key"] = es.api_key
     elif es.user or es.password:
@@ -591,6 +589,10 @@ def create_app(*, settings: AppSettings | None = None, store_bundle: StoreBundle
                 detail={"code": "permission_policy_missing", "message": "Route access is not configured"},
             ) from exc
         except SecurityError as exc:
+            # Reason code only: never the token, its claims or the exception message.
+            logger.warning(
+                "authentication or authorisation denied: code=%s status=%s", exc.reason_code, exc.status_code
+            )
             raise HTTPException(
                 status_code=exc.status_code,
                 detail={"code": exc.reason_code, "message": str(exc)},
@@ -765,9 +767,22 @@ def create_app(*, settings: AppSettings | None = None, store_bundle: StoreBundle
             405: "method_not_allowed",
             409: "version_conflict",
         }
+        detail = exc.detail
+        if isinstance(detail, dict) and isinstance(detail.get("code"), str) and detail["code"]:
+            # Structured detail raised by the security layer: keep its specific reason code.
+            code = detail["code"][:100]
+            raw_message = detail.get("message")
+            message = raw_message[:300] if isinstance(raw_message, str) and raw_message else "Request denied"
+        elif isinstance(detail, str):
+            code = code_map.get(exc.status_code, "http_error")
+            message = detail
+        else:
+            # Never expose a Python repr of an arbitrary detail object.
+            code = code_map.get(exc.status_code, "http_error")
+            message = "Request failed"
         return JSONResponse(
             status_code=exc.status_code,
-            content=_error_payload(code_map.get(exc.status_code, "http_error"), str(exc.detail), _request_id(request)),
+            content=_error_payload(code, message, _request_id(request)),
             headers=exc.headers,
         )
 

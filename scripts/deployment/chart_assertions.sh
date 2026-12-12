@@ -4,7 +4,11 @@ CHART=helm/dataobs; tmp=$(mktemp); digest_values=$(mktemp); trap 'rm -f "$tmp" "
 python scripts/deployment/write_structural_digest_values.py --output "$digest_values"
 helm lint "$CHART" --kube-version 1.30.0 -f "$CHART/values-production.yaml" -f "$digest_values"
 helm template dataobs "$CHART" --kube-version 1.30.0 -f "$CHART/values-production.yaml" -f "$digest_values" >"$tmp"
-for component in api console quality-worker scanner-worker monitor-runtime pathway-worker kafka-observer otel-collector; do grep -q "app.kubernetes.io/component: $component" "$tmp"; done
+for component in api console quality-worker pathway-worker kafka-observer otel-collector; do grep -q "app.kubernetes.io/component: $component" "$tmp"; done
+# monitor-runtime is opt-in and outside the v1.0.0 supported component set.
+! grep -q 'app.kubernetes.io/component: monitor-runtime' "$tmp"
+# scanner-worker is opt-in (it needs a scanner source config the chart does not mount) and outside the v1.0.0 set.
+! grep -q 'app.kubernetes.io/component: scanner-worker' "$tmp"
 [[ $(grep -c '^kind: Job$' "$tmp") -eq 1 ]]
 ! grep -E 'image: .*:latest([[:space:]]|$)' "$tmp"
 images=$(grep -c '^[[:space:]]*image: ' "$tmp")

@@ -99,8 +99,12 @@ def test_identities_from_baked_metadata_without_repo_files(tmp_path, monkeypatch
 def test_dockerfile_bakes_identity_and_does_not_need_repo_paths():
     text = (REPO / "Dockerfile.api").read_text()
     assert "release-identity.json" in text and "DATAOBS_RELEASE_SHA" in text
-    for wf in ("ci.yml", "release.yml"):
+    # Every workflow that builds the api image must bake the release SHA. The released images are built and
+    # signed by the supported-platform workflow; release.yml promotes those exact digests and never rebuilds.
+    for wf in ("ci.yml", "team-0-first-supported-platform-release-v1.yml"):
         assert "DATAOBS_RELEASE_SHA" in (REPO / ".github/workflows" / wf).read_text()
+    release = (REPO / ".github/workflows/release.yml").read_text()
+    assert "docker/build-push-action" not in release and "docker build" not in release
 
 
 def _platform_client() -> TestClient:

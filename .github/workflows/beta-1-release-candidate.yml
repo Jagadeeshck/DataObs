@@ -324,10 +324,12 @@ jobs:
           platform=json.load(open('certification-evidence/supported-platform.json'))
           assert gate['state']=='PASS' and gate['release_authorized'] is True
           # Fail closed unless the exact-commit capability evidence gate passed for this very SHA.
-          from scripts.release.verify_release_authorization import capability_gate_binding
+          from scripts.release.verify_release_authorization import capability_gate_binding, staged_images_binding
           capability=capability_gate_binding(json.load(open('certification-evidence/capability-evidence-report.json')),os.environ['TARGET_SHA'])
           assert platform.get('status')=='pass' and platform.get('platform')
-          auth={'schema_version':'1.0','repository':os.environ['GITHUB_REPOSITORY'],'producer_sha':os.environ['TARGET_SHA'],'candidate_version':os.environ['CANDIDATE_VERSION'],'dry_run':os.environ['DRY_RUN']=='true','terminal_migration':__import__('scripts.release.release_metadata',fromlist=['terminal_migration']).terminal_migration(),'security_gate':'PASS','beta_certification':'PASS','capability_gate':capability,'supported_platform':platform['platform'],'workflow_run_id':os.environ['GITHUB_RUN_ID'],'run_attempt':os.environ['GITHUB_RUN_ATTEMPT'],'release_authorized':True}
+          # Digests staged, tested and signed by the platform run; release.yml promotes exactly these.
+          staged=staged_images_binding(platform.get('images'))
+          auth={'schema_version':'1.0','repository':os.environ['GITHUB_REPOSITORY'],'producer_sha':os.environ['TARGET_SHA'],'candidate_version':os.environ['CANDIDATE_VERSION'],'dry_run':os.environ['DRY_RUN']=='true','terminal_migration':__import__('scripts.release.release_metadata',fromlist=['terminal_migration']).terminal_migration(),'security_gate':'PASS','beta_certification':'PASS','capability_gate':capability,'supported_platform':platform['platform'],'staged_images':staged,'workflow_run_id':os.environ['GITHUB_RUN_ID'],'run_attempt':os.environ['GITHUB_RUN_ATTEMPT'],'release_authorized':True}
           pathlib.Path('dataobs-release-authorization.json').write_text(json.dumps(auth,sort_keys=True,indent=2)+'\n')
           PY
       - uses: actions/upload-artifact@v4

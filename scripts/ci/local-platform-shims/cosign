@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+# LOCAL PLATFORM MODE ONLY. Replaces keyless cosign (GitHub OIDC + Fulcio + Rekor) with a throwaway
+# local key pair and no transparency log. Signatures carry local/non-evidence annotations, and verify
+# requires them, so a local signature can never satisfy a hosted identity check.
+set -Eeuo pipefail
+real="${DATAOBS_COSIGN_REAL:-/usr/local/bin/cosign.real}"
+if [[ "${DATAOBS_LOCAL_PLATFORM:-}" != "1" || "${DATAOBS_ENVIRONMENT_CLASS:-}" != "local_docker" ]]; then
+  echo "local cosign shim refuses to run outside --local-platform mode" >&2
+  exit 2
+fi
+key="${DATAOBS_LOCAL_COSIGN_KEY:?}"
+pub="${DATAOBS_LOCAL_COSIGN_PUB:?}"
+sub="${1:-}"
+shift || true
+args=()
+while (($#)); do
+  case "$1" in
+    --certificate-identity|--certificate-oidc-issuer|--certificate-identity-regexp|--certificate-oidc-issuer-regexp) shift 2 ;;
+    --certificate-identity=*|--certificate-oidc-issuer=*|--certificate-identity-regexp=*|--certificate-oidc-issuer-regexp=*) shift ;;
+    *) args+=("$1"); shift ;;
+  esac
+done
+export COSIGN_PASSWORD=""
+marks=(-a environment_class=local_docker -a hosted_product_validation=false -a evidence_kind=local)
+case "$sub" in
+  sign) exec "$real" sign --key "$key" --tlog-upload=false "${marks[@]}" "${args[@]}" ;;
+  attest) exec "$real" attest --key "$key" --tlog-upload=false "${args[@]}" ;;
+  verify) exec "$real" verify --key "$pub" --insecure-ignore-tlog=true "${marks[@]}" "${args[@]}" ;;
+  verify-attestation) exec "$real" verify-attestation --key "$pub" --insecure-ignore-tlog=true "${args[@]}" ;;
+  *) echo "local cosign shim: unsupported subcommand '$sub'" >&2; exit 2 ;;
+esac

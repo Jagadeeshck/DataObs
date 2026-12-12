@@ -156,3 +156,42 @@ fresh git worktree of one exact commit. Unmodelled workflow features fail closed
 - Stop other DataObs stacks first (`scripts/ci/run_local_pipeline.sh down`); jobs start
   their own compose projects and remove them afterwards.
 - Run it before every push.
+
+
+## Running every workflow locally (`all`, `coverage`)
+
+`scripts/ci/run_local_pipeline.sh all [--sha X | --working-tree]` runs every runnable workflow under
+`.github/workflows/` in local Docker, sequentially, through `scripts/ci/local_ci.py`, and writes one
+combined summary to `.local-ci/all-<stamp>/summary.{json,md}` (per workflow and per job). Use `all --dry-run`
+to see the classification and chosen event without starting Docker, `--only/--skip <file.yml>` to narrow it,
+and `ci --workflow .github/workflows/<file>.yml [job...]` to run one workflow.
+`scripts/ci/run_local_pipeline.sh coverage [--json]` prints the classification.
+
+| Outcome | Meaning |
+| --- | --- |
+| runnable | Every job, step, action, expression and called workflow is modelled and runs as written. |
+| hosted-only | Publishes, signs, releases or needs repository secrets: `release.yml` (registry push, signing, GitHub release), `team-0-release-candidate.yml` (registry login, cosign, `GITHUB_TOKEN`), `beta-1-release-candidate.yml` (registry publish, secrets). Listed with the reason; never executed. |
+| blocked | Something is not modelled. Must be zero (`coverage` exits 1 otherwise). |
+
+Extra statuses in the `all` summary: `callee-only` (a `workflow_call` file, run inside its callers),
+`needs-input` (a `workflow_dispatch` workflow with a required input that has no default; pass `--input name=value`),
+and `not-run` (host ports stayed busy). The event is `pull_request` if the workflow has it, else `push`, else
+`workflow_dispatch` (inputs are declared defaults, `target_sha`, then `--input`).
+
+What the runner models beyond plain jobs:
+
+- Local reusable workflows (`uses: ./.github/workflows/x.yml` with `with:`, defaults, `secrets: inherit` only because no callee reads a secret). Called workflow outputs are not modelled.
+- `strategy.matrix` (`include`, `exclude`, `fromJSON`, `fail-fast`); instances run one after another, `max-parallel` is ignored.
+- `environment:` has no local meaning (no reviewers, secrets or variables); a job that reads `secrets.*` fails closed.
+- `helm/kind-action` (Kind cluster in Docker; Kind jobs need the free `127.0.0.1:5001` registry port) and `anchore/sbom-action` (syft).
+- Hosted-only actions (`docker/login-action`, `docker/build-push-action`, `docker/metadata-action`, `sigstore/cosign-installer`, `softprops/action-gh-release`, `actions/github-script`) are refused even in a copied workflow. Nothing is pushed, signed, released or sent to GitHub.
+
+If another local run holds host ports, `local_ci.py` exits 75 and `all` waits and retries; never pass
+`--allow-busy-ports` for compose or Kind jobs. All results are local evidence only (`GITHUB_ACTIONS` unset,
+`DATAOBS_LOCAL_CI=1`) and cannot certify a release.
+
+## Local platform mode (non-evidence)
+
+`python3 scripts/ci/local_ci.py --workflow .github/workflows/team-0-first-supported-platform-release-v1.yml --event workflow_dispatch --sha <sha> --input target_sha=<sha> --input candidate_version=1.0.0-rc.1 --local-platform`
+
+Replaces GHCR with a throwaway local registry and keyless cosign with a throwaway key pair (created outside the repo, deleted at the end). The `cleanup` job is reported `skipped`. Every uploaded artifact gets `LOCAL-NON-EVIDENCE.json`; `supported-platform.json` is rewritten to `evidence_class: local_docker`, `hosted_product_validation: false`. `scripts/release/local_evidence.py` makes the supported-platform loader, capability gate and release authorization reject such output. Not release evidence.

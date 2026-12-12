@@ -20,6 +20,9 @@
 #   scripts/ci/run_local_pipeline.sh up <profile>         # bring up a profile stack and leave it running
 #   scripts/ci/run_local_pipeline.sh down                 # tear everything down
 #   scripts/ci/run_local_pipeline.sh ci [job...] [flags]  # run .github/workflows/ci.yml itself in local Docker
+#   scripts/ci/run_local_pipeline.sh ci --workflow .github/workflows/<file>.yml [job...]  # any one workflow
+#   scripts/ci/run_local_pipeline.sh all [--sha X | --working-tree] [flags]  # every runnable workflow, one summary
+#   scripts/ci/run_local_pipeline.sh coverage [--json]    # runnable / hosted-only / blocked per workflow
 #
 # `ci` executes the real workflow steps (scripts/ci/local_ci.py) job by job in a fresh
 # runner container (scripts/ci/local-runner/Dockerfile, hosted toolchain) on a fresh
@@ -30,6 +33,19 @@
 #   ci --list | ci --help
 # Results land in .local-ci/<run>/ (logs, artifacts, summary.json). They are LOCAL
 # evidence only and never substitute for hosted exact-SHA certification.
+#
+# `all` (scripts/ci/local_ci_all.py) runs EVERY workflow under .github/workflows sequentially
+# through the same runner and writes one combined .local-ci/all-<stamp>/summary.{json,md}
+# (per workflow and per job; reusable-workflow calls and matrix instances included):
+#   all --dry-run                 # classification + chosen event per workflow, no Docker
+#   all --sha <sha> | --working-tree
+#   all --only <file.yml> --skip <file.yml> --input name=value
+# Event per workflow: pull_request if it has that trigger, else push, else workflow_dispatch
+# (inputs = declared defaults + target_sha + --input; a required input with no value gives
+# status needs-input, not a pass). hosted-only workflows (release.yml, team-0-release-candidate.yml,
+# beta-1-release-candidate.yml: registry push, signing, releases, repository secrets) are listed
+# with their reason and never executed; workflow_call-only files are callee-only. If another run
+# holds host ports, `all` waits and retries; it never passes --allow-busy-ports.
 #
 # Backend certification profiles (match ci.yml jobs):
 #   migrations | postgres | kafka | product | security
@@ -234,6 +250,11 @@ case "$cmd" in
   ci)
     shift; require_docker
     exec python "$ROOT/scripts/ci/local_ci.py" "$@" ;;
+  all)
+    shift; require_docker
+    exec python "$ROOT/scripts/ci/local_ci_all.py" "$@" ;;
+  coverage)
+    exec python "$ROOT/scripts/ci/local_ci_coverage.py" "$@" ;;
   help|*)
-    sed -n '2,52p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' ;;
+    sed -n '2,70p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' ;;
 esac

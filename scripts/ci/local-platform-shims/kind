@@ -1,0 +1,38 @@
+#!/usr/bin/env bash
+# LOCAL PLATFORM MODE ONLY. Standard kind local-registry pattern so Kind nodes can pull the digest-pinned images the
+# workflow stages in the throwaway local registry (image references stay localhost:<port>/...@sha256:...):
+#   1. containerd config_path patch is added to a COPY of the cluster config (the checked-in file is untouched);
+#   2. after creation each node gets certs.d/localhost:<port>/hosts.toml pointing at the registry container's
+#      name on the kind network, and the registry container is connected to that network.
+set -Eeuo pipefail
+REAL=/usr/local/bin/kind
+if [[ "${DATAOBS_LOCAL_PLATFORM:-}" != "1" || "${1:-}" != "create" || "${2:-}" != "cluster" ]]; then exec "$REAL" "$@"; fi
+: "${DATAOBS_LOCAL_REGISTRY_NAME:?}" "${DATAOBS_LOCAL_REGISTRY_PORT:?}"
+args=("$@"); name=kind
+for i in "${!args[@]}"; do
+  case "${args[$i]}" in
+    --name) name="${args[$((i + 1))]}" ;;
+    --config)
+      patched="$(mktemp "${TMPDIR:-/tmp}/kind-config-local.XXXXXX")"
+      cat "${args[$((i + 1))]}" >"$patched"
+      if grep -q '^containerdConfigPatches:' "$patched"; then echo "kind shim: config already patches containerd" >&2; exit 2; fi
+      cat >>"$patched" <<'YAML'
+containerdConfigPatches:
+  - |-
+    [plugins."io.containerd.grpc.v1.cri".registry]
+      config_path = "/etc/containerd/certs.d"
+YAML
+      args[$((i + 1))]="$patched"
+      ;;
+  esac
+done
+"$REAL" "${args[@]}"
+network=kind
+docker network connect "$network" "$DATAOBS_LOCAL_REGISTRY_NAME" 2>/dev/null || docker network inspect "$network" -f '{{json .Containers}}' | grep -q "$DATAOBS_LOCAL_REGISTRY_NAME"
+host="localhost:${DATAOBS_LOCAL_REGISTRY_PORT}"
+for node in $("$REAL" get nodes --name "$name"); do
+  docker exec "$node" mkdir -p "/etc/containerd/certs.d/${host}"
+  printf 'server = "http://%s:5000"\n\n[host."http://%s:5000"]\n  capabilities = ["pull", "resolve"]\n' \
+    "$DATAOBS_LOCAL_REGISTRY_NAME" "$DATAOBS_LOCAL_REGISTRY_NAME" | docker exec -i "$node" tee "/etc/containerd/certs.d/${host}/hosts.toml" >/dev/null
+  echo "kind shim: node ${node} pulls ${host} via ${DATAOBS_LOCAL_REGISTRY_NAME}:5000 (kind network)"
+done

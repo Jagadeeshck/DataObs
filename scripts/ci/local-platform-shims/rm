@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+# LOCAL PLATFORM MODE ONLY. Some job output dirs (CONTAINER_LOCAL_OUTPUT_DIRS in local_ci.py) are per-job Docker
+# volume mount points, so `rm -rf <dir>` empties them but rmdir fails with EBUSY. On a hosted VM the same command
+# succeeds. Tolerate exactly that case: the real rm ran, and every operand still present is one of those mount
+# points and is now empty. Anything else keeps rm's real exit status.
+/bin/rm "$@" && exit 0
+status=$?
+IFS=: read -r -a mounts <<<"${DATAOBS_LOCAL_OUTPUT_MOUNTS:-}"
+((${#mounts[@]})) || exit "$status"
+operands=(); end=0
+for arg in "$@"; do
+  if ((end)) || [[ "$arg" != -* ]]; then operands+=("$arg"); elif [[ "$arg" == "--" ]]; then end=1; fi
+done
+for path in "${operands[@]}"; do
+  [[ -e "$path" || -L "$path" ]] || continue
+  real="$(cd "$path" 2>/dev/null && pwd -P)" || exit "$status"
+  ok=0
+  for m in "${mounts[@]}"; do [[ "$real" == "$m" ]] && ok=1; done
+  ((ok)) && [[ -z "$(ls -A "$path")" ]] || exit "$status"
+done
+exit 0

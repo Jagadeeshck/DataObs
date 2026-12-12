@@ -15,6 +15,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from scripts.release.local_evidence import local_evidence_reasons
+
 SHA = re.compile(r"^[0-9a-f]{40}$")
 DIGEST = re.compile(r"^sha256:[0-9a-f]{64}$")
 PASS = "PASS"
@@ -32,6 +34,8 @@ def verify_evidence(items: list[dict[str, Any]], expected_sha: str, now: datetim
         if key in seen:
             failures.append(f"{category}:DUPLICATE_EVIDENCE")
         seen.add(key)
+        if local_evidence_reasons(item):
+            failures.append(f"{category}:LOCAL_NON_EVIDENCE")
         if item.get("exact_sha") != expected_sha:
             failures.append(f"{category}:WRONG_SHA")
         expires = item.get("expires_at")
@@ -54,6 +58,8 @@ def verify_evidence(items: list[dict[str, Any]], expected_sha: str, now: datetim
 
 def verify_artifacts(manifest: dict[str, Any], installed: dict[str, Any] | None = None) -> list[str]:
     failures: list[str] = []
+    if local_evidence_reasons(manifest) or local_evidence_reasons(installed):
+        failures.append("LOCAL_NON_EVIDENCE")
     for image in manifest.get("images", []):
         if image.get("tag") == "latest" or not DIGEST.fullmatch(str(image.get("digest", ""))):
             failures.append("MUTABLE_OR_MISSING_IMAGE_DIGEST")

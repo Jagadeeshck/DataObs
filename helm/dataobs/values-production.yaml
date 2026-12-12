@@ -32,7 +32,9 @@ external:
     verifyCertificates: true
     caSecretName: dataobs-elasticsearch-ca
     caKey: ca.crt
-    fingerprintSecretName: dataobs-elasticsearch-fingerprint
+    # CA verification is the default trust mode. To pin a fingerprint instead, set this and clear caSecretName;
+    # configuring both fails the render because the Elasticsearch client rejects the combination.
+    fingerprintSecretName: ''
     fingerprintKey: fingerprint
   oidc:
     issuer: https://identity.example.invalid
@@ -282,7 +284,10 @@ qualityWorker:
   - src.quality.engine
   existingSecret: dataobs-qualityworker
 scannerWorker:
-  enabled: true
+  # Opt-in. The worker requires a scanner source configuration (/etc/dataobs-scanner/config.yaml) that the chart does not
+  # mount, so it exits at startup when enabled by default; it is not part of the v1.0.0 supported/certified component
+  # set (see docs/release/known-limitations.md).
+  enabled: false
   replicaCount: 1
   image:
     repository: jagadeeshck/dataobs-scanner-worker
@@ -326,7 +331,9 @@ scannerWorker:
     tls:
       enabled: true
 monitorRuntime:
-  enabled: true
+  # Opt-in. The runtime reports not-ready until a production observation provider is configured; it is not part of
+  # the v1.0.0 supported/certified component set (see docs/release/known-limitations.md).
+  enabled: false
   replicaCount: 1
   image:
     repository: jagadeeshck/dataobs-monitor-runtime

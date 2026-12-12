@@ -83,16 +83,23 @@
               "type": "boolean"
             },
             "caSecretName": {
-              "type": "string",
-              "minLength": 1
+              "type": "string"
             },
             "fingerprintSecretName": {
-              "type": "string",
-              "minLength": 1
+              "type": "string"
             },
             "fingerprintKey": {
               "type": "string",
               "minLength": 1
+            }
+          }
+        },
+        "trust": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": {
+              "type": "boolean"
             }
           }
         },
@@ -473,6 +480,24 @@
             },
             "requireJtiForServiceTokens": {
               "type": "boolean"
+            },
+            "exportSettings": {
+              "type": "boolean"
+            },
+            "groupRoleMappings": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "platformAdminGroups": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
             }
           }
         }

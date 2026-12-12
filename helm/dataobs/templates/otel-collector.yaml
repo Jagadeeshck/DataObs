@@ -21,7 +21,7 @@ spec:
   replicas: {{ .Values.otelCollector.replicaCount }}
   selector: {matchLabels: {app.kubernetes.io/name: {{ include "dataobs.name" . }}, app.kubernetes.io/instance: {{ .Release.Name }}, app.kubernetes.io/component: otel-collector}}
   template:
-    metadata: {labels: {app.kubernetes.io/name: {{ include "dataobs.name" . }}, app.kubernetes.io/instance: {{ .Release.Name }}, app.kubernetes.io/component: otel-collector}, annotations: {checksum/config: {{ toYaml .Values.external | sha256sum | quote }}}}
+    metadata: {labels: {app.kubernetes.io/name: {{ include "dataobs.name" . }}, app.kubernetes.io/instance: {{ .Release.Name }}, app.kubernetes.io/component: otel-collector}, annotations: {checksum/config: {{ toYaml (omit .Values.external "trust") | sha256sum | quote }}}}
     spec:
       serviceAccountName: {{ include "dataobs.fullname" . }}-otel-collector
       automountServiceAccountToken: false

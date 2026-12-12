@@ -26,6 +26,9 @@ spec:
       securityContext: {{ toYaml .Values.global.podSecurityContext | nindent 8 }}
       terminationGracePeriodSeconds: {{ .Values.pathwayWorker.terminationGracePeriodSeconds }}
       imagePullSecrets: {{ toYaml .Values.global.imagePullSecrets | nindent 8 }}
+{{- if eq (include "dataobs.trustMode" .) "ca" }}
+{{ include "dataobs.trustVolumes" . | indent 6 }}
+{{- end }}
       containers:
         - name: pathway-worker
           image: {{ include "dataobs.image" (dict "root" . "image" .Values.pathwayWorker.image) | quote }}
@@ -41,6 +44,9 @@ spec:
 {{- end }}
           envFrom: {{ toYaml .Values.pathwayWorker.envFrom | nindent 12 }}
           securityContext: {{ toYaml .Values.global.securityContext | nindent 12 }}
+{{- if eq (include "dataobs.trustMode" .) "ca" }}
+{{ include "dataobs.trustMounts" . | indent 10 }}
+{{- end }}
           resources: {{ toYaml .Values.pathwayWorker.resources | nindent 12 }}
       nodeSelector: {{ toYaml (default .Values.global.nodeSelector .Values.pathwayWorker.nodeSelector) | nindent 8 }}
       affinity: {{ toYaml (default .Values.global.affinity .Values.pathwayWorker.affinity) | nindent 8 }}

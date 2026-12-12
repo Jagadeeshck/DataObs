@@ -55,7 +55,11 @@ class OIDCValidator:
         except jwt.InvalidAudienceError as exc:
             raise SecurityError("audience_mismatch", "Access token audience is invalid") from exc
         except jwt.MissingRequiredClaimError as exc:
-            raise SecurityError("mandatory_claim_missing", "Access token is missing a mandatory claim") from exc
+            raise SecurityError(
+                "mandatory_claim_missing",
+                "Access token is missing a mandatory claim",
+                claim=str(exc.claim) if isinstance(getattr(exc, "claim", None), str) else None,
+            ) from exc
         except jwt.PyJWTError as exc:
             raise SecurityError("signature_invalid", "Access token validation failed") from exc
         if int(claims["iat"]) > int(datetime.now(timezone.utc).timestamp()) + self.settings.clock_skew_seconds:

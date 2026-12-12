@@ -38,7 +38,7 @@ def principal_from_claims(claims: dict[str, Any], settings: AuthSettings) -> Pri
             raise SecurityError("mandatory_claim_malformed", "Configured tenant claim is malformed")
     subject = claims.get(oidc.subject_claim)
     if not isinstance(subject, str) or not subject:
-        raise SecurityError("mandatory_claim_missing", "Access token subject is missing")
+        raise SecurityError("mandatory_claim_missing", "Access token subject is missing", claim=oidc.subject_claim)
     client_id = claims.get("azp") or claims.get("client_id")
     explicit_service = isinstance(client_id, str) and client_id in oidc.allowed_service_clients
     principal_type = "service" if explicit_service else "user"

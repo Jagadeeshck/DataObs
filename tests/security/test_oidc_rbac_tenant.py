@@ -106,3 +106,56 @@ def test_malformed_tenant_claim_or_selector_fails_closed(value):
     if value:
         with pytest.raises(SecurityError):
             resolve_tenant_context(principal, value, None, "request", None)
+
+
+def test_authentication_failure_logs_reason_code_but_never_the_token(caplog):
+    import logging
+    from dataclasses import replace
+
+    from fastapi.testclient import TestClient
+
+    from src.api.app import create_app
+    from src.config.settings import AuthSettings, OIDCSettings, load_settings
+
+    oidc = OIDCSettings(issuer="https://issuer.invalid", audience="dataobs-api", jwks_url="https://issuer.invalid/jwks")
+    settings = replace(load_settings(), auth=AuthSettings(provider="oidc", oidc=oidc), store_backend="memory")
+    secret_token = "not-a-jwt-SECRET-MARKER-123"
+    with TestClient(create_app(settings=settings)) as client, caplog.at_level(logging.WARNING, logger="src.api.app"):
+        response = client.get("/rules", headers={"Authorization": f"Bearer {secret_token}"})
+    assert response.status_code == 401
+    assert "token_malformed" in caplog.text
+    assert "SECRET-MARKER" not in caplog.text
+
+
+def test_missing_claim_denial_logs_the_claim_name_but_no_token_or_claim_value(caplog, monkeypatch):
+    import json
+    import logging
+    import time
+    from dataclasses import replace
+
+    import jwt
+    from cryptography.hazmat.primitives.asymmetric import rsa
+    from fastapi.testclient import TestClient
+
+    from src.api.app import create_app
+    from src.config.settings import load_settings
+    from src.security.jwks import JWKSClient
+
+    key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    jwk = {"kid": "k1", **json.loads(jwt.algorithms.RSAAlgorithm.to_jwk(key.public_key()))}
+    monkeypatch.setattr(JWKSClient, "get", lambda self, kid: jwk)
+    issuer = "https://issuer.invalid"
+    oidc = OIDCSettings(issuer=issuer, audience="dataobs-api", jwks_url=issuer + "/jwks")
+    settings = replace(load_settings(), auth=AuthSettings(provider="oidc", oidc=oidc), store_backend="memory")
+    now = int(time.time())
+    # No `sub`; other claims carry marker values that must never reach the log.
+    payload = {"iss": issuer, "aud": "dataobs-api", "iat": now, "exp": now + 300, "scope": "VALUE-MARKER-SCOPE"}
+    payload["groups"] = ["VALUE-MARKER-GROUP"]
+    token = jwt.encode(payload, key, algorithm="RS256", headers={"kid": "k1"})
+    with TestClient(create_app(settings=settings)) as client, caplog.at_level(logging.WARNING, logger="src.api.app"):
+        response = client.get("/rules", headers={"Authorization": f"Bearer {token}"})
+    assert response.status_code == 401
+    assert "mandatory_claim_missing" in response.text
+    assert "code=mandatory_claim_missing" in caplog.text and "claim=sub" in caplog.text
+    for forbidden in (token, token.split(".")[1], "VALUE-MARKER", "Bearer"):
+        assert forbidden not in caplog.text

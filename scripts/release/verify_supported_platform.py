@@ -22,6 +22,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from scripts.platform_certification.phases import validate_phase
 from scripts.platform_certification.supply_chain import REQUIRED_COMPONENTS
 from scripts.platform_certification.supply_chain import validate as validate_supply_chain
+from scripts.release.local_evidence import MARKER_FILE, reject_local_evidence
 
 SCHEMA_VERSION = "1.0"
 OIDC_ISSUER = "https://token.actions.githubusercontent.com"
@@ -60,8 +61,15 @@ def member_files() -> list[str]:
 
 
 def run_cosign(args: list[str]) -> bool:
-    """Run cosign and return True only on exit code 0."""
-    return subprocess.run(["cosign", *args], check=False, capture_output=True).returncode == 0  # noqa: S603,S607
+    """Run cosign and return True only on exit code 0. A missing or unrunnable cosign is a failed verification."""
+    try:
+        return subprocess.run(["cosign", *args], check=False, capture_output=True).returncode == 0  # noqa: S603,S607
+    except OSError as error:  # FileNotFoundError is an OSError: cosign not installed or not executable
+        raise CosignUnavailableError(f"cosign unavailable: {error.__class__.__name__}") from error
+
+
+class CosignUnavailableError(RuntimeError):
+    """The cosign binary could not be executed; verification cannot succeed."""
 
 
 def _load(path: Path, failures: list[str], label: str) -> Any:
@@ -89,6 +97,23 @@ def _cosign_failures(supply: Mapping[str, Any], cosign: CosignRunner) -> list[st
         for kind in ("cyclonedx", "slsaprovenance"):
             if not cosign(["verify-attestation", ref, "--type", kind, *base]):
                 failures.append(f"{name}: cosign verify-attestation {kind} failed")
+    return failures
+
+
+def _local_evidence_failures(files: Mapping[str, Path], directories: tuple[Path, ...]) -> list[str]:
+    """Reject any input that is, or sits beside, local-Docker non-evidence (never hosted exact-SHA evidence)."""
+    failures: list[str] = []
+    for directory in directories:
+        if (directory / MARKER_FILE).exists():
+            failures.append(f"local evidence: {MARKER_FILE} present in {directory.name}")
+    for name, path in files.items():
+        try:
+            reject_local_evidence(json.loads(path.read_text()), name)
+        except ValueError as error:
+            if "local non-evidence" in str(error):
+                failures.append(f"local evidence: {error}")
+        except OSError:
+            continue
     return failures
 
 
@@ -133,6 +158,7 @@ def verify(
             checksums[name] = sha256_file(path)
         else:
             failures.append(f"{name}: missing")
+    failures += _local_evidence_failures(files, (supply_dir, install_dir))
     supply = _load(files[SUPPLY_CHAIN_FILE], failures, SUPPLY_CHAIN_FILE) if SUPPLY_CHAIN_FILE in checksums else None
     migration = _load(files[MIGRATION_FILE], failures, MIGRATION_FILE) if MIGRATION_FILE in checksums else None
     report = _load(files[K8S_REPORT_FILE], failures, K8S_REPORT_FILE) if K8S_REPORT_FILE in checksums else None
@@ -149,7 +175,10 @@ def verify(
         if not set(REQUIRED_COMPONENTS) <= names:
             failures.append("supply-chain: required components missing")
         if not failures:
-            failures += _cosign_failures(supply, cosign)
+            try:
+                failures += _cosign_failures(supply, cosign)
+            except (CosignUnavailableError, OSError) as error:
+                failures.append(f"cosign unavailable: signatures and attestations were not verified ({error})")
 
     terminal = migration.get("terminal_migration") if isinstance(migration, dict) else None
     if not terminal:

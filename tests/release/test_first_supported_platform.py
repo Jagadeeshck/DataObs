@@ -367,3 +367,95 @@ def test_scanner_worker_is_not_a_supported_component() -> None:
     assert sc.REQUIRED_COMPONENTS == ("api", "console", "quality-worker", "pathway-worker", "kafka-observer")
     limitations = (Path(__file__).resolve().parents[2] / "docs/release/known-limitations.md").read_text()
     assert "scanner-worker is not part of the v1.0.0 supported platform" in limitations
+
+
+# --- local-evidence guards (F-4, F-3, F-2) ---
+
+
+def _mark(path: Path, **markers) -> None:
+    document = json.loads(path.read_text())
+    document.update(markers)
+    _write(path, document)
+
+
+@pytest.mark.parametrize(
+    ("target", "markers"),
+    [
+        ("supply-chain.json", {"non_evidence": True}),
+        ("supply-chain.json", {"evidence_class": "local_docker"}),
+        ("phase-tenant.json", {"non_evidence": True}),
+        ("phase-browser.json", {"evidence_class": "local_docker"}),
+        ("kubernetes-report.json", {"non_evidence": True}),
+    ],
+)
+def test_valid_but_local_marked_input_is_rejected(tmp_path, target, markers):
+    supply_dir, install_dir = make_inputs(tmp_path)
+    assert run_verify(supply_dir, install_dir)["status"] == "pass"  # structurally valid before marking
+    _mark((supply_dir if target == "supply-chain.json" else install_dir) / target, **markers)
+    result = run_verify(supply_dir, install_dir)
+    assert result["status"] == "fail"
+    assert any(f.startswith("local evidence:") and "LOCAL_EVIDENCE" in f for f in result["failures"])
+
+
+@pytest.mark.parametrize("where", ["supply", "install"])
+def test_local_marker_sidecar_is_rejected(tmp_path, where):
+    supply_dir, install_dir = make_inputs(tmp_path)
+    _write((supply_dir if where == "supply" else install_dir) / "LOCAL-NON-EVIDENCE.json", {"note": "x"})
+    result = run_verify(supply_dir, install_dir)
+    assert result["status"] == "fail"
+    assert any("LOCAL-NON-EVIDENCE.json" in f and f.startswith("local evidence:") for f in result["failures"])
+
+
+def test_missing_cosign_binary_is_a_recorded_failure(tmp_path, monkeypatch):
+    def no_binary(*_args, **_kwargs):
+        raise FileNotFoundError(2, "No such file or directory: 'cosign'")
+
+    monkeypatch.setattr(verifier.subprocess, "run", no_binary)
+    supply_dir, install_dir = make_inputs(tmp_path)
+    out = tmp_path / "verification.json"
+    code = verifier.main(
+        [
+            "--supply-dir", str(supply_dir),
+            "--install-dir", str(install_dir),
+            "--target-sha", SHA,
+            "--run-id", RUN_ID,
+            "--output", str(out),
+        ]
+    )  # fmt: skip
+    assert code == 1 and out.is_file()
+    written = json.loads(out.read_text())
+    assert written["status"] == "fail"
+    assert any("cosign unavailable" in f for f in written["failures"])
+
+
+def test_producer_hosted_output_is_unchanged(tmp_path, monkeypatch):
+    monkeypatch.delenv("DATAOBS_LOCAL_PLATFORM", raising=False)
+    supply_dir, install_dir = make_inputs(tmp_path)
+    _, document = emit(tmp_path, supply_dir, install_dir, run_verify(supply_dir, install_dir))
+    assert document["evidence_class"] == "hosted" and document["platform"].endswith("ephemeral GitHub-hosted")
+    assert "non_evidence" not in document
+
+
+def test_producer_marks_its_own_output_local_and_load_platform_rejects_it(tmp_path):
+    supply_dir, install_dir = make_inputs(tmp_path)
+    verification = run_verify(supply_dir, install_dir)
+    out = tmp_path / "out"
+    out.mkdir()
+    ver = tmp_path / "verification.json"
+    _write(ver, verification)
+    builder._stage(out, supply_dir, install_dir, ver)  # noqa: SLF001
+    document = builder.build(output_dir=out, target_sha=SHA, run_id=RUN_ID, run_attempt="1", local=True)
+    assert document["evidence_class"] == "local_docker" and document["non_evidence"] is True
+    assert document["hosted_product_validation"] is False and "ephemeral GitHub-hosted" not in document["platform"]
+    with pytest.raises(SelectionError):
+        load_platform(as_zip(out, document), target_sha=SHA, run={"id": int(RUN_ID)})
+
+
+def test_is_local_mode_detects_env_and_marker(tmp_path, monkeypatch):
+    monkeypatch.delenv("DATAOBS_LOCAL_PLATFORM", raising=False)
+    assert builder.is_local_mode(tmp_path) is False
+    _write(tmp_path / "LOCAL-NON-EVIDENCE.json", {})
+    assert builder.is_local_mode(tmp_path) is True
+    (tmp_path / "LOCAL-NON-EVIDENCE.json").unlink()
+    monkeypatch.setenv("DATAOBS_LOCAL_PLATFORM", "1")
+    assert builder.is_local_mode(tmp_path) is True

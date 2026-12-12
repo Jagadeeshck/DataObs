@@ -80,3 +80,11 @@ Thumbs.db
 
 # Local CI runs (scripts/ci/local_ci.py): per-job worktrees, logs, artifacts
 .local-ci/
+
+# Local agent and workflow working files: never commit
+.agents/
+.worktrees/
+.kiro/
+README-KIRO.md
+/pr-[0-9]*.md
+.ruff_cache/

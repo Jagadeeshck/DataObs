@@ -4,8 +4,8 @@
   "chart_version": "0.2.0",
   "application_version": "0.2.0",
   "created_at": "2026-08-01T00:00:00Z",
-  "Elasticsearch_version": "9.5.5",
-  "Kibana_version": "9.5.5",
+  "Elasticsearch_version": "9.5.7",
+  "Kibana_version": "9.5.7",
   "terminal_migration": "0040_security_event_audit_fields",
   "components": {
     "api": {

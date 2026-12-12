@@ -32,6 +32,6 @@ run_check "api readyz via service proxy" "${KCTL[@]}" -n "$PLATFORM_NAMESPACE" g
 python3 - "$PHASE_DETAILS" "$terminal" "$(helm --kube-context "kind-${KIND_CLUSTER}" -n "$PLATFORM_NAMESPACE" list -o json)" <<'PY'
 import json, sys
 releases = json.loads(sys.argv[3])
-json.dump({"terminal_migration": sys.argv[2], "helm": releases[0] if releases else None, "elasticsearch": "9.5.5 TLS+auth external", "identity_provider": "keycloak realm dataobs"}, open(sys.argv[1], "w"))
+json.dump({"terminal_migration": sys.argv[2], "helm": releases[0] if releases else None, "elasticsearch": "9.5.7 TLS+auth external", "identity_provider": "keycloak realm dataobs"}, open(sys.argv[1], "w"))
 PY
 phase_end

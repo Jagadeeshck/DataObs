@@ -467,6 +467,48 @@ def test_console_token_scope_carries_every_scope_the_api_requires_and_advertises
     assert all(scope["protocol"] == "openid-connect" for scope in realm["clientScopes"])
 
 
+def test_every_default_client_scope_is_defined_in_the_realm() -> None:
+    """Keycloak ignores a referenced scope that the realm's own clientScopes array does not define (Defect 21)."""
+    realm = _realm()
+    defined = {scope["name"] for scope in realm["clientScopes"]}
+    for client in realm["clients"]:
+        for name in (*client["defaultClientScopes"], *client.get("optionalClientScopes", [])):
+            assert name in defined, f"client scope {name!r} is referenced but not defined; Keycloak would ignore it"
+
+
+def _access_token_claims_issued(realm: dict, client: dict) -> set[str]:
+    """Claim names an access token carries: Keycloak always sets exp/iat/iss; the rest come from default-scope mappers."""
+    claims = {"exp", "iat", "iss"}
+    defined = {scope["name"]: scope for scope in realm["clientScopes"]}
+    for name in client["defaultClientScopes"]:
+        for mapper in defined[name].get("protocolMappers", []):
+            config = mapper["config"]
+            if config.get("access.token.claim") != "true":
+                continue
+            if mapper["protocolMapper"] == "oidc-sub-mapper":
+                claims.add("sub")
+            elif mapper["protocolMapper"] == "oidc-audience-mapper":
+                claims.add("aud")
+            elif config.get("claim.name"):
+                claims.add(config["claim.name"])
+    return claims
+
+
+def test_realm_access_token_carries_every_claim_the_api_requires() -> None:
+    realm = _realm()
+    client = realm["clients"][0]
+    oidc = _api_oidc_settings()
+    required = {"exp", "iat", "iss", "aud", oidc.subject_claim}
+    issued = _access_token_claims_issued(realm, client)
+    assert required <= issued, f"realm would issue tokens missing {sorted(required - issued)}"
+    assert {oidc.groups_claim, oidc.tenants_claim, oidc.username_claim} <= issued
+    # auth_time feeds Principal.authentication_time.
+    assert "auth_time" in issued
+    # Dropping the `basic` scope reproduces Defect 21: the API would answer 401 mandatory_claim_missing.
+    without_basic = {**client, "defaultClientScopes": [n for n in client["defaultClientScopes"] if n != "basic"]}
+    assert oidc.subject_claim not in _access_token_claims_issued(realm, without_basic)
+
+
 def test_api_validator_accepts_realm_scope_and_rejects_the_pre_fix_scope_claim(monkeypatch) -> None:  # type: ignore[no-untyped-def]
     import time
     from dataclasses import replace
@@ -654,7 +696,7 @@ def test_shell_scripts_parse_and_pin_inputs(script: str) -> None:
         assert "@sha256:" in text and "disableDefaultCNI: true" in text and "v1.30" in text
     if script == "start_elasticsearch.sh":
         assert "add-mask" in text or "mask " in text
-        assert "xpack.security.http.ssl.enabled=true" in text and "9.5.5" in text
+        assert "xpack.security.http.ssl.enabled=true" in text and "9.5.7" in text
 
 
 # --- Console CSP connect-src for the OIDC issuer (defect fix: browser could not reach the issuer under connect-src 'self') ---

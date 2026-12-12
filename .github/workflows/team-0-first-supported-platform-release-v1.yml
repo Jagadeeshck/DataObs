@@ -209,7 +209,7 @@ jobs:
         with: {name: team-0-first-supported-platform-supply-chain, path: supply-chain-in}
       - name: Kind 1.30 with Calico
         run: bash scripts/platform_certification/bootstrap_kind.sh
-      - name: External Elasticsearch 9.5.5 with TLS and authentication
+      - name: External Elasticsearch 9.5.7 with TLS and authentication
         run: bash scripts/platform_certification/start_elasticsearch.sh
       - name: Keycloak realm
         env:

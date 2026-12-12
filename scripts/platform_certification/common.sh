@@ -13,7 +13,7 @@ random_secret() { openssl rand -base64 33 | tr -d '/+=\n' | cut -c1-32; }
 # curl from inside the kind docker network using the run CA (works on Linux runners and Docker Desktop alike).
 tls_curl() {
   docker run --rm --network "$KIND_NETWORK" --entrypoint curl -v "$PLATFORM_WORK_DIR/tls/ca.crt:/tls/ca.crt:ro" \
-    "${ES_IMAGE:-docker.elastic.co/elasticsearch/elasticsearch:9.5.5@sha256:13b4a40bb095774f5fda635e45fd5677cc6a26565e42b24997b0c72b88e75984}" --cacert /tls/ca.crt "$@"
+    "${ES_IMAGE:-docker.elastic.co/elasticsearch/elasticsearch:9.5.7@sha256:8aa3b18f6a26880f4c2fa1ffb37a48213e201b0b6a1a47412c66b1f5d533de91}" --cacert /tls/ca.crt "$@"
 }
 # Static address inside the kind docker network (offset from the network base), so certificates can carry an IP SAN.
 kind_address() {

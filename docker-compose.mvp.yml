@@ -2,7 +2,7 @@ name: dataobs-mvp
 
 services:
   elasticsearch:
-    image: docker.elastic.co/elasticsearch/elasticsearch:${ELASTICSEARCH_VERSION:-9.5.5}
+    image: docker.elastic.co/elasticsearch/elasticsearch:${ELASTICSEARCH_VERSION:-9.5.7}
     environment:
       discovery.type: single-node
       xpack.security.enabled: "true"

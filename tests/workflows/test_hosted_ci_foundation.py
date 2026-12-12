@@ -187,7 +187,7 @@ def test_elasticsearch_jobs_wait_before_application_interaction_without_sleeps()
     for path, _ in workflow_texts():
         for job_name, job in workflow_jobs(path):
             service = job.get("services", {}).get("elasticsearch", {})
-            if "elasticsearch:9.5.5" not in str(service.get("image", "")):
+            if "elasticsearch:9.5.7" not in str(service.get("image", "")):
                 continue
             commands = [str(step.get("run", "")) for step in job.get("steps", [])]
             interactions = [

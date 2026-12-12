@@ -67,7 +67,7 @@ def build(*, output_dir: Path, target_sha: str, run_id: str, run_attempt: str, l
     """Evaluate the staged members in ``output_dir`` and return the document (never mutates members).
 
     ``local`` marks the document itself as local non-evidence (``evidence_class: local_docker`` plus LOCAL_MARKERS),
-    consistent with the runner's rewrite in ``scripts/ci/local_platform.py``. Hosted output is unchanged.
+    consistent with the local runner's rewrite. Hosted output is unchanged.
     """
     reasons: list[str] = []
     verification = _read(output_dir / VERIFICATION_FILE, reasons)

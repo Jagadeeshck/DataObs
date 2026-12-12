@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Detect local-Docker, non-evidence artifacts so release validators can refuse them.
 
-``scripts/ci/local_ci.py --local-platform`` runs the supported-platform workflow against a local
+The local CI runner in ``--local-platform`` mode runs the supported-platform workflow against a local
 registry with a throwaway key pair. Everything it produces carries LOCAL_MARKERS. This module is the
 single detector used by evidence validators and the release capability gate. It only rejects; it never
 upgrades or certifies anything, and a missing marker is not proof of hosted origin (hosted contracts

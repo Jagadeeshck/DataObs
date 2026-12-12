@@ -155,6 +155,9 @@ def test_hosted_only_classification_is_explicit_and_blocks_nothing_else():
     report = coverage.classify()
     assert report["blocked"] == {}
     assert set(report["hosted_only"]) == {"release.yml"}
+    # The supported-platform workflow is modelled only by --local-platform; classified explicitly, never blocked.
+    assert set(report["local_platform_only"]) == {"team-0-first-supported-platform-release-v1.yml"}
+    assert all(report["local_platform_only"].values())
     assert all(report["hosted_only"].values())
     # Release-candidate workflows: certification jobs run locally, publishing jobs never do.
     partial = report["partially_hosted_only"]

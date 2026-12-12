@@ -88,3 +88,7 @@ Thumbs.db
 README-KIRO.md
 /pr-[0-9]*.md
 .ruff_cache/
+/review.json
+/artifacts/e2e-signal-path/
+/artifacts/local/
+/artifacts/migrations-incidents/

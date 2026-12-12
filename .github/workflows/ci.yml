@@ -284,7 +284,7 @@ jobs:
           mypy services/scanner_worker integrations/databases/postgres
       - name: Build API and scanner images
         run: |
-          docker build -f Dockerfile.api -t dataobs/api:${{ github.sha }} .
+          docker build -f Dockerfile.api --build-arg DATAOBS_RELEASE_SHA=${{ github.sha }} -t dataobs/api:${{ github.sha }} .
           docker build -f Dockerfile.scanner -t dataobs/scanner:${{ github.sha }} .
       - name: Validate demo compose
         run: docker compose -f docker-compose.postgres-demo.yml config
@@ -383,9 +383,9 @@ jobs:
       - uses: docker/setup-buildx-action@v3
       - name: Build production images
         run: |
-          docker build -f Dockerfile.api -t dataobs/api:${{ github.sha }} .
+          docker build -f Dockerfile.api --build-arg DATAOBS_RELEASE_SHA=${{ github.sha }} -t dataobs/api:${{ github.sha }} .
           docker build -f Dockerfile.quality -t dataobs/quality:${{ github.sha }} .
-          docker build -f Dockerfile.api -t dataobs/collection-manager:${{ github.sha }} .
+          docker build -f Dockerfile.api --build-arg DATAOBS_RELEASE_SHA=${{ github.sha }} -t dataobs/collection-manager:${{ github.sha }} .
           docker build -f Dockerfile.scanner -t dataobs/scanner:${{ github.sha }} .
       - name: Scan API image
         uses: aquasecurity/trivy-action@0.35.0

@@ -11,6 +11,7 @@ from elasticsearch import Elasticsearch
 
 from services.data_products.elasticsearch_repository import ElasticsearchDataProductRepository
 from services.data_products.reconciliation import DataProductOperationService, OperationReconciliationRegistry
+from src.config.elasticsearch_trust import elasticsearch_trust_kwargs_from_env
 
 
 def parser() -> argparse.ArgumentParser:
@@ -36,7 +37,9 @@ def parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> int:
     args = parser().parse_args(argv)
     repository = ElasticsearchDataProductRepository(
-        Elasticsearch(os.environ.get("ELASTICSEARCH_URL", "http://127.0.0.1:9200"))
+        Elasticsearch(
+            os.environ.get("ELASTICSEARCH_URL", "http://127.0.0.1:9200"), **elasticsearch_trust_kwargs_from_env()
+        )
     )
     interrupted = False
 

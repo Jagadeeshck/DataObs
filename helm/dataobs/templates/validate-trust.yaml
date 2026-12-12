@@ -1,0 +1,2 @@
+{{- /* Fail fast on an ambiguous Elasticsearch trust configuration, whatever workloads are enabled. */ -}}
+{{- $_ := include "dataobs.trustMode" . -}}

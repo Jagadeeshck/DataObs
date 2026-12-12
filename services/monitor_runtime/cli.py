@@ -22,6 +22,7 @@ from services.monitoring.elasticsearch_repository import ElasticsearchMonitorRep
 from services.monitoring.providers.postgres_executor import PostgresAggregateExecutor
 from services.monitoring.providers.postgres_monitor import PostgresMonitorProvider
 from services.monitoring.providers.registry import ProviderRegistry
+from src.config.elasticsearch_trust import elasticsearch_trust_kwargs
 from src.config.settings import load_settings
 
 
@@ -36,6 +37,7 @@ def compose() -> MonitorRuntime:
         api_key=settings.elasticsearch.api_key,
         verify_certs=settings.elasticsearch.verify_tls,
         request_timeout=10,
+        **elasticsearch_trust_kwargs(settings.elasticsearch.ca_certs, settings.elasticsearch.ssl_assert_fingerprint),
     )
     if not client.ping():
         raise RuntimeError("Elasticsearch is unavailable")

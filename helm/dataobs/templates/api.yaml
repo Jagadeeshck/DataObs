@@ -26,6 +26,9 @@ spec:
       securityContext: {{ toYaml .Values.global.podSecurityContext | nindent 8 }}
       terminationGracePeriodSeconds: {{ .Values.api.terminationGracePeriodSeconds }}
       imagePullSecrets: {{ toYaml .Values.global.imagePullSecrets | nindent 8 }}
+{{- if eq (include "dataobs.trustMode" .) "ca" }}
+{{ include "dataobs.trustVolumes" . | indent 6 }}
+{{- end }}
       containers:
         - name: api
           image: {{ include "dataobs.image" (dict "root" . "image" .Values.api.image) | quote }}
@@ -62,6 +65,14 @@ spec:
               value: {{ .Values.external.oidc.issuer | quote }}
             - name: OIDC_AUDIENCE
               value: {{ .Values.external.oidc.audience | quote }}
+{{- /* DATAOBS_OIDC_ISSUER/AUDIENCE/CLIENT_ID are always exported above (defect 14: the API always runs oidc), so
+       api.oidc.exportSettings no longer gates them; group variables are exported whenever they are set. */}}
+{{- if .Values.api.oidc.groupRoleMappings }}
+            - {name: DATAOBS_OIDC_GROUP_ROLE_MAPPINGS, value: {{ .Values.api.oidc.groupRoleMappings | toJson | quote }}}
+{{- end }}
+{{- if .Values.api.oidc.platformAdminGroups }}
+            - {name: DATAOBS_OIDC_PLATFORM_ADMIN_GROUPS, value: {{ .Values.api.oidc.platformAdminGroups | toJson | quote }}}
+{{- end }}
             - name: CURSOR_SECRET
               valueFrom: {secretKeyRef: {name: {{ .Values.api.secrets.cursorSecretName | quote }}, key: {{ .Values.api.secrets.cursorSecretKey | quote }}}}
             - name: SIGNING_SECRET
@@ -75,6 +86,9 @@ spec:
 {{- end }}
           envFrom: {{ toYaml .Values.api.envFrom | nindent 12 }}
           securityContext: {{ toYaml .Values.global.securityContext | nindent 12 }}
+{{- if eq (include "dataobs.trustMode" .) "ca" }}
+{{ include "dataobs.trustMounts" . | indent 10 }}
+{{- end }}
           resources: {{ toYaml .Values.api.resources | nindent 12 }}
       nodeSelector: {{ toYaml (default .Values.global.nodeSelector .Values.api.nodeSelector) | nindent 8 }}
       affinity: {{ toYaml (default .Values.global.affinity .Values.api.affinity) | nindent 8 }}

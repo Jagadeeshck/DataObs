@@ -58,105 +58,40 @@ jobs:
           python scripts/release/current_terminal_migration.py --json > terminal-migration.json
 
 
-  build-scan-push:
-    name: Build, scan & attest (${{ matrix.component }})
+  promote:
+    name: Promote authorized signed digests
     needs: certification-gate
     runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - {component: api, image: dataobs-api, dockerfile: Dockerfile.api, context: .}
-          - {component: console, image: dataobs-console, dockerfile: ui/dataobs-console/Dockerfile, context: ui/dataobs-console}
-          - {component: quality-worker, image: dataobs-quality-worker, dockerfile: Dockerfile.quality, context: .}
-          - {component: scanner-worker, image: dataobs-scanner-worker, dockerfile: Dockerfile.scanner, context: .}
-          - {component: monitor-runtime, image: dataobs-monitor-runtime, dockerfile: Dockerfile.monitor-runtime, context: .}
-          - {component: pathway-worker, image: dataobs-pathway-worker, dockerfile: Dockerfile.pathway-worker, context: .}
-          - {component: kafka-observer, image: dataobs-kafka-observer, dockerfile: Dockerfile.kafka-observer, context: .}
     steps:
       - uses: actions/checkout@v6.0.2
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.13'}
+      - run: pip install pyyaml
+      - uses: sigstore/cosign-installer@v3
+      - name: Download the authorization selected by certification-gate
+        env:
+          GH_TOKEN: ${{ github.token }}
+          AUTHORIZATION_RUN_ID: ${{ needs.certification-gate.outputs.run_id }}
+        run: gh run download "$AUTHORIZATION_RUN_ID" --repo "$GITHUB_REPOSITORY" -n dataobs-release-authorization -D authorization
       - uses: docker/setup-buildx-action@v4.0.0
-      - id: meta
-        uses: docker/metadata-action@v6.0.0
-        with:
-          images: ${{ env.REGISTRY }}/${{ env.OWNER }}/${{ matrix.image }}
-          tags: |
-            type=semver,pattern={{version}}
-            type=semver,pattern={{major}}.{{minor}}
-            type=semver,pattern={{major}}
-            type=sha,format=long
-          labels: |
-            org.opencontainers.image.description=${{ env.PRODUCT_DESCRIPTION }}
-            org.opencontainers.image.vendor=KJC InfoTech Limited
-            org.opencontainers.image.licenses=LicenseRef-Proprietary
-            org.opencontainers.image.revision=${{ github.sha }}
-      - id: build
-        uses: docker/build-push-action@v7.1.0
-        with:
-          context: ${{ matrix.context }}
-          file: ${{ matrix.dockerfile }}
-          load: true
-          tags: dataobs-release-candidate:${{ matrix.component }}
-          labels: ${{ steps.meta.outputs.labels }}
-          provenance: mode=max
-          sbom: true
-          cache-from: type=gha,scope=${{ matrix.image }}
-          cache-to: type=gha,mode=max,scope=${{ matrix.image }}
-      - name: Generate candidate SBOM
-        uses: anchore/sbom-action@v0.21.0
-        with:
-          image: dataobs-release-candidate:${{ matrix.component }}
-          format: cyclonedx-json
-          output-file: ${{ matrix.component }}.sbom.cdx.json
-      - name: Fail on critical vulnerabilities before publication
-        uses: aquasecurity/trivy-action@0.35.0
-        with:
-          image-ref: dataobs-release-candidate:${{ matrix.component }}
-          severity: CRITICAL
-          ignore-unfixed: true
-          exit-code: "1"
       - uses: docker/login-action@v4.1.0
         with:
           registry: ${{ env.REGISTRY }}
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - name: Publish scanned candidate and resolve immutable digest
-        id: publish
-        env:
-          TAGS: ${{ steps.meta.outputs.tags }}
-          CANDIDATE: dataobs-release-candidate:${{ matrix.component }}
+      - name: Verify signatures, then copy exact staged digests (no image build)
         run: |
-          while IFS= read -r tag; do
-            test -n "$tag" || continue
-            docker tag "$CANDIDATE" "$tag"
-            docker push "$tag"
-          done <<< "$TAGS"
-          image="${REGISTRY}/${OWNER}/${{ matrix.image }}"
-          digest="$(docker buildx imagetools inspect "$image:sha-${GITHUB_SHA}" --format '{{json .Manifest.Digest}}' | tr -d '"')"
-          test -n "$digest"
-          echo "digest=$digest" >> "$GITHUB_OUTPUT"
-      - name: Record immutable image result
-        env:
-          COMPONENT: ${{ matrix.component }}
-          IMAGE: ${{ env.REGISTRY }}/${{ env.OWNER }}/${{ matrix.image }}
-          DIGEST: ${{ steps.publish.outputs.digest }}
-        run: |
-          mkdir -p image-result
-          python - <<'PY'
-          import json, os
-          result = {"component": os.environ["COMPONENT"], "image": os.environ["IMAGE"], "digest": os.environ["DIGEST"], "sbom": f"{os.environ['COMPONENT']}.sbom.cdx.json"}
-          open("image-result/image.json", "w").write(json.dumps(result, indent=2) + "\n")
-          PY
-          cp "${COMPONENT}.sbom.cdx.json" image-result/
+          python scripts/release/promote_images.py authorization/dataobs-release-authorization.json \
+            --repository "$GITHUB_REPOSITORY" --sha "$GITHUB_SHA" --tag "$GITHUB_REF_NAME" --output-dir image-result
       - uses: actions/upload-artifact@v4
         with:
-          name: release-image-${{ matrix.component }}
+          name: release-image-promoted
           path: image-result
           retention-days: 90
 
   release-manifest:
     name: Publish release manifest
-    needs: [certification-gate, build-scan-push]
+    needs: [certification-gate, promote]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v6.0.2
@@ -189,6 +124,7 @@ jobs:
               "openapi_version": json.load(open("openapi.json"))["info"]["version"],
               "console_version": json.load(open("ui/dataobs-console/package.json"))["version"],
               "component_images": images,
+              "image_provenance": "promoted staged digests; signature verified and digest re-checked after copy; no release-time build",
               "licence": "Proprietary - All Rights Reserved, KJC InfoTech Limited",
               "certification_workflow_runs": [os.environ["AUTHORIZATION_RUN_ID"]],
               "authorization_artifact": "dataobs-release-authorization",
@@ -207,7 +143,6 @@ jobs:
           prerelease: true
           files: |
             dataobs-release-manifest.json
-            release-images/**/*.sbom.cdx.json
           body: |
             ## Proprietary release candidate
             ${{ env.PRODUCT_DESCRIPTION }} — Copyright KJC InfoTech Limited. All Rights Reserved.

@@ -87,6 +87,11 @@ def require(condition: object, message: str) -> None:
         raise AssertionError(message)
 
 
+def audit_event_is_tenant_a_success(event: dict[str, Any]) -> bool:
+    """Security events carry the outcome in ``event_outcome`` (see elastic_store manifest and api app)."""
+    return event.get("tenant_id") == "tenant-a" and event.get("event_outcome") == "success"
+
+
 # --- HTTP --------------------------------------------------------------------------------------------------------
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, *_args: Any, **_kwargs: Any) -> None:
@@ -1102,10 +1107,7 @@ def phase_audit(env: dict[str, Any], api_url: str, rec: Recorder, *, kube_contex
             )
             if status == 200 and json.loads(text)["hits"]["hits"]:
                 event = json.loads(text)["hits"]["hits"][0]["_source"]
-                require(
-                    event.get("tenant_id") == "tenant-a" and event.get("outcome") == "success",
-                    f"unexpected event {sorted(event)}",
-                )
+                require(audit_event_is_tenant_a_success(event), f"unexpected event {sorted(event)}")
                 return "event found with tenant, outcome and request id"
             import time
 

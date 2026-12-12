@@ -64,6 +64,8 @@ jobs:
           load: true
           push: false
           tags: dataobs-platform-candidate:${{ matrix.component }}
+          # D-24: bake the exact release SHA into the API image (Dockerfile.api identity stage).
+          build-args: ${{ matrix.component == 'api' && format('DATAOBS_RELEASE_SHA={0}', inputs.target_sha) || '' }}
       - name: Smoke-test the image entrypoint imports as the runtime user
         run: |
           set -Eeuo pipefail

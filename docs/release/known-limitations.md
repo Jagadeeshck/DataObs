@@ -26,7 +26,7 @@ scope. `docs/release/supported-platform-matrix.yaml` stays `supported: []` until
 hosted passing run exists and a separate docs change cites its run ID.
 
 * Infrastructure class is `ephemeral-ci`: a single-node Kind cluster on a GitHub-hosted
-  runner with a disposable external Elasticsearch 9.5.5 and a disposable Keycloak.
+  runner with a disposable external Elasticsearch 9.5.7 and a disposable Keycloak.
   It is not a production or customer environment.
 * Single node, small capacity, non-HA. No multi-node, multi-zone or HA behavior is claimed.
 * Upgrade evidence is same-version only (`upgrade_source: null`); no N-1 upgrade or rollback.
@@ -56,4 +56,6 @@ hosted passing run exists and a separate docs change cites its run ID.
 * The API requires scope `dataobs` (`auth.oidc.required_scopes`) and reads tenant access from the `dataobs_access` claim.
   A deployment whose identity provider does not issue them gets HTTP 401 for every request, and the Console sign-in can fail
   with `invalid_scope`. Configure the provider as described in `docs/security/oidc-configuration.md`.
+* The API also requires `sub`, `exp`, `iat`, `iss` and `aud` in the access token (a token without `sub` gets 401 `mandatory_claim_missing`;
+  the denial log names the missing claim). The Keycloak test realm defines the `basic` scope for `sub`.
 * Only the Keycloak test realm used by platform certification is exercised. No identity-provider compatibility claim is made.

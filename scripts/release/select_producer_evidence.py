@@ -25,6 +25,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+from scripts.release.local_evidence import MARKER_FILE, local_evidence_reasons
 from scripts.release.verify_beta_candidate import _get_json, github_request
 from scripts.security.evaluate_security_posture import evaluate as evaluate_posture
 from scripts.security.evaluate_security_posture import load as load_yaml
@@ -168,6 +169,21 @@ def load_security(zip_bytes: bytes, *, target_sha: str, repository: str, run: Ma
     return {"posture": posture, "gate": gate}
 
 
+def _reject_local_members(members: Mapping[str, bytes]) -> None:
+    """Local-Docker runs are never evidence: refuse the marker file or any marked/local-registry JSON member."""
+    if MARKER_FILE in members:
+        raise SelectionError("platform_local_non_evidence")
+    for name, data in members.items():
+        if not name.endswith(".json"):
+            continue
+        try:
+            document = json.loads(data)
+        except ValueError:
+            continue
+        if local_evidence_reasons(document):
+            raise SelectionError("platform_local_non_evidence")
+
+
 def load_platform(zip_bytes: bytes, *, target_sha: str, run: Mapping[str, Any]) -> dict[str, Any]:
     """Validate the supported-platform artifact contract; data comes only from the downloaded archive."""
     try:
@@ -177,6 +193,7 @@ def load_platform(zip_bytes: bytes, *, target_sha: str, run: Mapping[str, Any]) 
         raise SelectionError("invalid_archive") from error
     if PLATFORM_FILE not in members:
         raise SelectionError("platform_file_missing")
+    _reject_local_members(members)
     doc = json.loads(members[PLATFORM_FILE])
     if not isinstance(doc, dict):
         raise SelectionError("platform_not_object")

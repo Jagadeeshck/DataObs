@@ -17,8 +17,12 @@ chmod 644 "$tls/keycloak.crt" "$tls/keycloak.key"
 admin_password="$(random_secret)"; mask "$admin_password"
 declare -a sets=("CONSOLE_ORIGIN=${CONSOLE_ORIGIN}")
 : >"$PLATFORM_WORK_DIR/keycloak-users.env"; chmod 600 "$PLATFORM_WORK_DIR/keycloak-users.env"
-for name in PLATFORM_ADMIN TENANT_A TENANT_B TENANT_C; do
+for name in PLATFORM_ADMIN TENANT_A TENANT_B TENANT_C TENANT_A_REQUESTER TENANT_A_APPROVER_1 TENANT_A_APPROVER_2 TENANT_B_APPROVER; do
   value="$(random_secret)"; mask "$value"; sets+=("PASSWORD_${name}=${value}"); printf 'PASSWORD_%s=%s\n' "$name" "$value" >>"$PLATFORM_WORK_DIR/keycloak-users.env"
+done
+# TOTP secrets for the privileged-access step-up users (run-scoped, kept only under PLATFORM_WORK_DIR like the passwords).
+for name in TENANT_A_REQUESTER TENANT_A_APPROVER_1 TENANT_A_APPROVER_2 TENANT_B_APPROVER; do
+  value="$(random_secret)"; mask "$value"; sets+=("OTP_SECRET_${name}=${value}"); printf 'OTP_SECRET_%s=%s\n' "$name" "$value" >>"$PLATFORM_WORK_DIR/keycloak-users.env"
 done
 import_dir="$PLATFORM_WORK_DIR/keycloak-import"; mkdir -p "$import_dir"; chmod 755 "$import_dir"
 args=(); for item in "${sets[@]}"; do args+=(--set "$item"); done

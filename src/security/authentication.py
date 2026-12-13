@@ -36,6 +36,10 @@ def principal_from_claims(claims: dict[str, Any], settings: AuthSettings) -> Pri
             access.add(TenantAccess(entry["tenant_id"], _strings(entry.get("environments", []), "environments")))
         else:
             raise SecurityError("mandatory_claim_malformed", "Configured tenant claim is malformed")
+    acr = claims.get("acr")
+    if acr is not None and not isinstance(acr, str):
+        raise SecurityError("mandatory_claim_malformed", "Configured acr claim is malformed")
+    amr = _strings(claims.get("amr"), "amr")
     subject = claims.get(oidc.subject_claim)
     if not isinstance(subject, str) or not subject:
         raise SecurityError("mandatory_claim_missing", "Access token subject is missing", claim=oidc.subject_claim)
@@ -60,6 +64,8 @@ def principal_from_claims(claims: dict[str, Any], settings: AuthSettings) -> Pri
         tenant_access=frozenset(access),
         is_service=principal_type == "service",
         client_id=client_id if isinstance(client_id, str) else None,
+        acr=acr or None,
+        amr=amr,
     )
 
 

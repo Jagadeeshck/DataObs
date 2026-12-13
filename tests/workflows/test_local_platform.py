@@ -22,6 +22,9 @@ SHIM = ROOT / "scripts/ci/local-platform-shims/cosign"
 def make_platform(tmp_path, monkeypatch):
     monkeypatch.setattr(lp.tempfile, "tempdir", str(tmp_path))
     monkeypatch.setattr(lp, "_docker", lambda *a, **k: subprocess.CompletedProcess(a, 0, "", ""))
+    # stop() lists and deletes Kind clusters through _docker_free; unpatched, a test run deletes a live local
+    # platform trial's real cluster on the same host.
+    monkeypatch.setattr(lp, "_docker_free", lambda *a, **k: subprocess.CompletedProcess(a, 0, "", ""))
     return lp.LocalPlatform("local-t", "img", 55999)
 
 

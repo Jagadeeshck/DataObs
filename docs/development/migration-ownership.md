@@ -55,3 +55,4 @@ Register a new migration by adding its row in the same PR that adds it to the ma
 | `0038_notification_delivery_strict_mapping_fields` | Team 0 |
 | `0039_kafka_observer_strict_mapping_fields` | Team 0 |
 | `0040_security_event_audit_fields` | Team 0 |
+| `0041_privileged_access_grants` | Team 0 |

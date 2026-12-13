@@ -11,6 +11,7 @@ from __future__ import annotations
 import argparse
 import base64
 import hashlib
+import hmac
 import html
 import http.cookiejar
 import json
@@ -19,9 +20,11 @@ import secrets
 import ssl
 import subprocess
 import sys
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from datetime import datetime, timezone
 from html.parser import HTMLParser
 from pathlib import Path
 from typing import Any, Callable
@@ -43,6 +46,14 @@ USER_PASSWORD_KEYS = {
     "tenant-b-operator": "PASSWORD_TENANT_B",
     "tenant-c-viewer": "PASSWORD_TENANT_C",
 }
+# Privileged-access step-up users (password + run-scoped TOTP secret); present only when the realm was rendered with them.
+PRIVILEGED_USERS = {
+    "tenant-a-requester": "TENANT_A_REQUESTER",
+    "tenant-a-approver-1": "TENANT_A_APPROVER_1",
+    "tenant-a-approver-2": "TENANT_A_APPROVER_2",
+    "tenant-b-approver": "TENANT_B_APPROVER",
+}
+LOA2 = "urn:dataobs:loa:2"
 
 
 # --- recording ---------------------------------------------------------------------------------------------------
@@ -185,6 +196,18 @@ def alg_none_token(token: str) -> str:
     return _compose({"alg": "none", "typ": "JWT"}, payload, "")
 
 
+TOTP_PERIOD = 30
+
+
+def totp_code(secret: str, at: float | None = None) -> str:
+    """RFC 6238 SHA-1 6-digit code. Keycloak keys HMAC with the UTF-8 bytes of the stored secret string."""
+    counter = int((time.time() if at is None else at) // TOTP_PERIOD)
+    digest = hmac.new(secret.encode(), counter.to_bytes(8, "big"), hashlib.sha1).digest()
+    offset = digest[-1] & 0x0F
+    value = int.from_bytes(digest[offset : offset + 4], "big") & 0x7FFFFFFF
+    return f"{value % 1_000_000:06d}"
+
+
 # --- Authorization Code + PKCE against Keycloak -------------------------------------------------------------------------
 def pkce_pair() -> tuple[str, str]:
     verifier = secrets.token_urlsafe(48)
@@ -235,7 +258,12 @@ class OidcClient:
         )
 
     def authorize_url(
-        self, challenge: str, method: str = "S256", redirect_uri: str | None = None, state: str = "st"
+        self,
+        challenge: str,
+        method: str = "S256",
+        redirect_uri: str | None = None,
+        state: str = "st",
+        acr_values: str | None = None,
     ) -> str:
         query = {
             "client_id": self.client_id,
@@ -247,18 +275,45 @@ class OidcClient:
             "code_challenge": challenge,
             "code_challenge_method": method,
         }
+        if acr_values:
+            query["acr_values"] = acr_values
         return f"{self.discovery['authorization_endpoint']}?{urllib.parse.urlencode(query)}"
 
-    def authorize(self, username: str, password: str, challenge: str, *, state: str = "st") -> str:
-        """Run the login form and return the authorization code from the redirect (never follows it)."""
+    def authorize(
+        self,
+        username: str,
+        password: str,
+        challenge: str,
+        *,
+        state: str = "st",
+        acr_values: str | None = None,
+        otp_secret: str | None = None,
+    ) -> str:
+        """Run the login form (and the OTP step when ``otp_secret`` is given) and return the authorization code."""
         opener = self._opener()
-        status, _, page = http_request("GET", self.authorize_url(challenge, state=state), opener=opener)
+        status, _, page = http_request(
+            "GET", self.authorize_url(challenge, state=state, acr_values=acr_values), opener=opener
+        )
         require(status == 200, f"authorization endpoint returned {status}")
         action = parse_login_form(page)
         form = urllib.parse.urlencode({"username": username, "password": password, "credentialId": ""}).encode()
-        status, headers, _ = http_request(
+        status, headers, body = http_request(
             "POST", action, headers={"Content-Type": "application/x-www-form-urlencoded"}, body=form, opener=opener
         )
+        for attempt in range(2 if otp_secret is not None else 0):
+            if status != 200:
+                break
+            if attempt:  # the first code was refused (window boundary or reuse): wait for the next time step
+                time.sleep(TOTP_PERIOD - (time.time() % TOTP_PERIOD) + 1)
+            otp_action = parse_login_form(body)
+            otp_form = urllib.parse.urlencode({"otp": totp_code(otp_secret or ""), "login": "Sign In"}).encode()
+            status, headers, body = http_request(
+                "POST",
+                otp_action,
+                headers={"Content-Type": "application/x-www-form-urlencoded"},
+                body=otp_form,
+                opener=opener,
+            )
         require(status == 302, f"login did not redirect (status {status})")
         location = headers.get("location", "")
         require(location.startswith(self.redirect_uri), "login redirected outside the registered redirect URI")
@@ -288,9 +343,13 @@ class OidcClient:
         except ValueError:
             return status, {}
 
-    def login(self, username: str, password: str) -> str:
+    def login(self, username: str, password: str, *, otp_secret: str | None = None) -> str:
+        """Password login; with ``otp_secret`` the LoA 2 (OTP step-up) level is requested and completed."""
         verifier, challenge = pkce_pair()
-        status, tokens = self.exchange(self.authorize(username, password, challenge), verifier)
+        code = self.authorize(
+            username, password, challenge, acr_values=LOA2 if otp_secret else None, otp_secret=otp_secret
+        )
+        status, tokens = self.exchange(code, verifier)
         require(status == 200 and "access_token" in tokens, f"token exchange failed ({status})")
         return tokens["access_token"]
 
@@ -304,7 +363,11 @@ def load_env(work_dir: Path) -> dict[str, Any]:
         if "=" in line:
             key, value = line.split("=", 1)
             passwords[key] = value
+    privileged = {u: passwords[f"PASSWORD_{k}"] for u, k in PRIVILEGED_USERS.items() if f"PASSWORD_{k}" in passwords}
+    otp = {u: passwords[f"OTP_SECRET_{k}"] for u, k in PRIVILEGED_USERS.items() if f"OTP_SECRET_{k}" in passwords}
     return {
+        "privileged_users": privileged,
+        "otp_secrets": otp,
         "work_dir": work_dir,
         "ca_file": work_dir / "tls" / "ca.crt",
         "issuer": keycloak["issuer"],
@@ -317,7 +380,14 @@ def load_env(work_dir: Path) -> dict[str, Any]:
 
 
 def make_recorder(env: dict[str, Any]) -> Recorder:
-    return Recorder([env["es_password"], *env["users"].values()])
+    return Recorder(
+        [
+            env["es_password"],
+            *env["users"].values(),
+            *env.get("privileged_users", {}).values(),
+            *env.get("otp_secrets", {}).values(),
+        ]
+    )
 
 
 def get_tokens(env: dict[str, Any], rec: Recorder) -> dict[str, str]:
@@ -1109,8 +1179,6 @@ def phase_audit(env: dict[str, Any], api_url: str, rec: Recorder, *, kube_contex
                 event = json.loads(text)["hits"]["hits"][0]["_source"]
                 require(audit_event_is_tenant_a_success(event), f"unexpected event {sorted(event)}")
                 return "event found with tenant, outcome and request id"
-            import time
-
             time.sleep(2)
         raise AssertionError(f"no event with request_id for the role-binding create reached {SECURITY_STREAM}")
 
@@ -1164,10 +1232,717 @@ def phase_audit(env: dict[str, Any], api_url: str, rec: Recorder, *, kube_contex
     rec.run("API responses contain no secret values", responses_clean)
 
 
+# --- phase: privileged-access ------------------------------------------------------------------------------------
+PA_PATH = "/api/v1/iam/privileged-access/requests"
+BG_PATH = "/api/v1/iam/break-glass/requests"
+# Platform-only permission (tenants:provision) a tenant administrator lacks. An empty body never creates anything:
+# a request that passes authorization fails validation (400/422), one that does not is denied (403).
+ELEVATION_PROBE = "/api/v1/platform/tenants"
+STEP_UP_CACHE_SECONDS = 240  # well inside the 600 s strong-authentication age bound
+
+
+def _find_key(payload: Any, key: str) -> Any:
+    if isinstance(payload, dict):
+        if key in payload:
+            return payload[key]
+        for value in payload.values():
+            found = _find_key(value, key)
+            if found is not None:
+                return found
+    return None
+
+
+class _Resp:
+    def __init__(self, status: int, headers: dict[str, str], text: str) -> None:
+        self.status, self.headers, self.text = status, headers, text
+        try:
+            self.json: Any = json.loads(text)
+        except ValueError:
+            self.json = {}
+
+    @property
+    def code(self) -> str | None:
+        return find_code(self.json)
+
+    @property
+    def reason(self) -> str | None:
+        found = _find_key(self.json, "reason")
+        return found if isinstance(found, str) else None
+
+    @property
+    def etag(self) -> str:
+        return self.headers.get("etag", "")
+
+
+class _PrivilegedClient:
+    """Token cache and API calls for the privileged-access phase. Token values are only ever held in memory."""
+
+    def __init__(self, env: dict[str, Any], api_url: str, rec: Recorder) -> None:
+        self.env, self.api_url, self.rec = env, api_url, rec
+        self.oidc = OidcClient(env["issuer"], run_context(env["ca_file"]))
+        self.cache: dict[tuple[str, bool], tuple[float, str]] = {}
+
+    def token(self, user: str, *, step_up: bool) -> str:
+        key = (user, step_up)
+        cached = self.cache.get(key)
+        if cached and time.time() - cached[0] < STEP_UP_CACHE_SECONDS:
+            return cached[1]
+        password = self.env["privileged_users"].get(user) or self.env["users"][user]
+        token = self.oidc.login(user, password, otp_secret=self.env["otp_secrets"][user] if step_up else None)
+        self.rec.add_secret(token)
+        self.cache[key] = (time.time(), token)
+        return token
+
+    def call(
+        self,
+        token: str | None,
+        method: str,
+        path: str,
+        *,
+        body: Any = None,
+        tenant: str | None = "tenant-a",
+        environment: str | None = "production",
+        headers: dict[str, str] | None = None,
+    ) -> _Resp:
+        sent = {"X-Request-ID": f"cert-priv-{secrets.token_hex(6)}", **(headers or {})}
+        if token:
+            sent["Authorization"] = f"Bearer {token}"
+        if tenant is not None:
+            sent["X-DataObs-Tenant"] = tenant
+        if environment is not None:
+            sent["X-DataObs-Environment"] = environment
+        data = None
+        if body is not None:
+            data = json.dumps(body).encode()
+            sent["Content-Type"] = "application/json"
+        status, response_headers, text = http_request(method, f"{self.api_url}{path}", headers=sent, body=data)
+        resp = _Resp(status, response_headers, text)
+        resp.request_id = sent["X-Request-ID"]  # type: ignore[attr-defined]
+        return resp
+
+
+def _expect(resp: _Resp, status: int, code: str | None = None, reason: str | None = None) -> _Resp:
+    require(resp.status == status, f"expected {status}, got {resp.status} ({resp.code})")
+    if code is not None:
+        require(resp.code == code, f"expected code {code}, got {resp.code}")
+    if reason is not None:
+        require(resp.reason == reason, f"expected reason {reason}, got {resp.reason}")
+    return resp
+
+
+def _ordered_subsequence(actual: list[str], expected: list[str]) -> bool:
+    iterator = iter(actual)
+    return all(any(item == candidate for candidate in iterator) for item in expected)
+
+
+def phase_privileged_access(env: dict[str, Any], api_url: str, rec: Recorder) -> None:
+    """Full privileged-access lifecycle (SEC-PRIV-001/002) through the API with real Keycloak OTP step-up users."""
+    if not rec.run(
+        "step-up users and TOTP secrets are present in the realm environment",
+        lambda: require(
+            len(env.get("privileged_users", {})) == len(PRIVILEGED_USERS)
+            and len(env.get("otp_secrets", {})) == len(PRIVILEGED_USERS),
+            "realm was rendered without the privileged-access users",
+        )
+        or "4 users",
+    ):
+        return
+    ca_context = run_context(env["ca_file"])
+    es_auth = {"Authorization": "Basic " + base64.b64encode(f"elastic:{env['es_password']}".encode()).decode()}
+    rec.add_secret(es_auth["Authorization"].split()[1])
+    marker = secrets.token_hex(5)
+    justification = f"cert-justification-{marker} planned privileged change"
+    change_ref = f"CHG-CERT-{marker}"
+    holder: dict[str, Any] = {}
+
+    def init() -> str:
+        holder["c"] = _PrivilegedClient(env, api_url, rec)
+        return "OIDC discovery reached"
+
+    if not rec.run("OIDC client initialised for the privileged-access phase", init):
+        return
+    c: _PrivilegedClient = holder["c"]
+    requester, approver1, approver2 = "tenant-a-requester", "tenant-a-approver-1", "tenant-a-approver-2"
+    st: dict[str, Any] = {}
+
+    def es_search(query: dict[str, Any]) -> list[dict[str, Any]]:
+        status, _, text = http_request(
+            "POST",
+            f"https://{env['es_ip']}:9200/{SECURITY_STREAM}/_search",
+            headers={**es_auth, "Content-Type": "application/json"},
+            body=json.dumps(query).encode(),
+            context=ca_context,
+        )
+        require(status == 200, f"audit stream search returned {status}")
+        return [hit["_source"] for hit in json.loads(text)["hits"]["hits"]]
+
+    def es_events_for_grant(grant_id: str, wanted: list[str]) -> list[dict[str, Any]]:
+        query = {
+            "size": 100,
+            "sort": [{"@timestamp": "asc"}],
+            "query": {"bool": {"filter": [{"term": {"grant_id": grant_id}}]}},
+        }
+        events: list[dict[str, Any]] = []
+        for _ in range(12):
+            events = es_search(query)
+            if _ordered_subsequence([e.get("event_action", "") for e in events], wanted):
+                return events
+            time.sleep(2)
+        return events
+
+    def create(path: str, token: str, body: dict[str, Any], key: str | None = None) -> _Resp:
+        return c.call(
+            token, "POST", path, body=body, headers={"Idempotency-Key": key or f"cert-{secrets.token_hex(8)}"}
+        )
+
+    def verb(path: str, grant: dict[str, Any], name: str, token: str, etag: str | None, **kwargs: Any) -> _Resp:
+        headers = {"If-Match": etag} if etag else {}
+        return c.call(token, "POST", f"{path}/{grant['grant_id']}/{name}", headers=headers, **kwargs)
+
+    def approver_etag(path: str, grant: dict[str, Any]) -> str:
+        """The approver reads the request itself (read-only access) to obtain the current ETag."""
+        read = _expect(c.call(c.token(approver1, step_up=False), "GET", f"{path}/{grant['grant_id']}"), 200)
+        require(read.etag, "approver read returned no ETag")
+        return read.etag
+
+    def role_request(roles: list[str], minutes: int = 60, **extra: Any) -> dict[str, Any]:
+        return {
+            "roles": roles,
+            "justification": justification,
+            "change_reference": change_ref,
+            "duration_minutes": minutes,
+            **extra,
+        }
+
+    def probe(token: str, **kwargs: Any) -> _Resp:
+        return c.call(token, "POST", ELEVATION_PROBE, body={}, **kwargs)
+
+    # ---- baseline and request validation
+    def baseline_denied() -> str:
+        _expect(probe(c.token(requester, step_up=False)), 403)
+        return "403 without a grant"
+
+    rec.run("a tenant administrator cannot use a platform-only permission without a grant", baseline_denied)
+
+    def missing_idempotency() -> str:
+        _expect(
+            c.call(c.token(requester, step_up=False), "POST", PA_PATH, body=role_request(["platform_admin"])),
+            400,
+            "idempotency_key_required",
+        )
+        return "400 idempotency_key_required"
+
+    rec.run("request creation without an Idempotency-Key is refused", missing_idempotency)
+
+    def ineligible_inputs() -> str:
+        token = c.token(requester, step_up=False)
+        _expect(create(PA_PATH, token, role_request(["viewer"])), 422, "role_not_eligible")
+        _expect(create(PA_PATH, token, role_request(["platform_admin"], minutes=9999)), 422, "duration_out_of_bounds")
+        bg = {
+            "permissions": ["tenants:provision"],
+            "justification": justification,
+            "change_reference": change_ref,
+            "duration_minutes": 30,
+        }
+        _expect(create(BG_PATH, token, bg), 422, "permission_not_eligible")
+        bg = {**bg, "permissions": ["iam:write"], "duration_minutes": 121}
+        _expect(create(BG_PATH, token, bg), 422, "duration_out_of_bounds")
+        _expect(
+            create(PA_PATH, token, role_request(["platform_admin"], justification="n/a")), 422, "justification_invalid"
+        )
+        return "ineligible role, permission, duration and justification are rejected with 422"
+
+    rec.run("ineligible roles, permissions, durations and justifications are rejected", ineligible_inputs)
+
+    def start_window() -> str:
+        token = c.token(requester, step_up=False)
+        _expect(
+            create(PA_PATH, token, role_request(["platform_admin"], starts_at="2999-01-01T00:00:00Z")),
+            422,
+            "start_out_of_bounds",
+        )
+        _expect(
+            create(PA_PATH, token, role_request(["platform_admin"], starts_at="2999-01-01T00:00:00")),
+            422,
+            "start_out_of_bounds",
+        )
+        return "a start beyond the window or without a UTC offset is refused"
+
+    rec.run("a start time beyond the window or without a UTC offset is refused", start_window)
+
+    # ---- request creation
+    def request_created() -> str:
+        key = f"cert-key-{marker}"
+        # The grant id is derived from the start time, so a replay must repeat it exactly.
+        starts = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        first = _expect(
+            create(PA_PATH, c.token(requester, step_up=False), role_request(["platform_admin"], starts_at=starts), key),
+            201,
+        )
+        st["a"], st["a_etag_requester"], st["a_request_id"] = (
+            first.json,
+            first.etag,
+            first.request_id,  # type: ignore[attr-defined]
+        )
+        require(first.json["state"] == "requested" and first.etag, "unexpected created grant")
+        replay = _expect(
+            create(PA_PATH, c.token(requester, step_up=False), role_request(["platform_admin"], starts_at=starts), key),
+            200,
+        )
+        require(replay.json["grant_id"] == first.json["grant_id"], "idempotent replay returned another grant")
+        conflict = create(
+            PA_PATH,
+            c.token(requester, step_up=False),
+            role_request(["platform_admin"], minutes=61, starts_at=starts),
+            key,
+        )
+        _expect(conflict, 409, "idempotency_conflict")
+        return "201, idempotent replay 200, key reuse with another body 409"
+
+    rec.run(
+        "the requester creates a platform_admin elevation request (201) and replays it idempotently", request_created
+    )
+
+    def readers() -> str:
+        grant = st["a"]
+        own = _expect(c.call(c.token(requester, step_up=False), "GET", f"{PA_PATH}/{grant['grant_id']}"), 200)
+        require(own.json["grant_id"] == grant["grant_id"], "requester cannot read own grant")
+        _expect(
+            c.call(
+                c.token("tenant-b-approver", step_up=False), "GET", f"{PA_PATH}/{grant['grant_id']}", tenant="tenant-a"
+            ),
+            403,
+        )
+        return "requester reads own grant; a tenant-b principal is denied"
+
+    rec.run("the requester can read their own request", readers)
+
+    def approver_reads() -> str:
+        grant = st["a"]
+        token = c.token(approver1, step_up=False)
+        detail = _expect(c.call(token, "GET", f"{PA_PATH}/{grant['grant_id']}"), 200)
+        require(detail.json["grant_id"] == grant["grant_id"], "approver read another grant")
+        require(detail.etag, "approver read returned no ETag")
+        listing = _expect(c.call(token, "GET", f"{PA_PATH}?state=requested"), 200)
+        require(
+            any(item.get("grant_id") == grant["grant_id"] for item in listing.json["items"]),
+            "approver list does not include the tenant request",
+        )
+        bg_listing = _expect(c.call(token, "GET", BG_PATH), 200)
+        require(isinstance(bg_listing.json.get("items"), list), "approver cannot list break-glass requests")
+        text = detail.text + listing.text
+        require(
+            "Bearer" not in text and "acr" not in detail.json and "amr" not in detail.json, "read exposes auth data"
+        )
+        require(not find_secrets_in_text(text, rec.secrets), "approver read exposed secrets or tokens")
+        # Read-only: the approver role alone can neither create nor activate.
+        _expect(create(PA_PATH, token, role_request(["security_auditor"])), 403)
+        _expect(verb(PA_PATH, grant, "activate", c.token(approver1, step_up=True), detail.etag), 403)
+        st["a_etag"] = detail.etag  # the approver obtains the ETag from its own read, not from the requester
+        require(st["a_etag"] == st["a_etag_requester"], "approver ETag differs from the requested grant")
+        return "approver lists and reads in tenant-a (200, ETag); create and activate stay 403"
+
+    rec.run("an approver can read requests in their own tenant and obtains the ETag themselves", approver_reads)
+
+    def approver_cross_tenant_read() -> str:
+        grant = st["a"]
+        token_b = c.token("tenant-b-approver", step_up=False)
+        _expect(
+            c.call(token_b, "GET", f"{PA_PATH}/{grant['grant_id']}", tenant="tenant-a"), 403, "tenant_access_denied"
+        )
+        _expect(c.call(token_b, "GET", PA_PATH, tenant="tenant-a"), 403, "tenant_access_denied")
+        own = _expect(c.call(token_b, "GET", PA_PATH, tenant="tenant-b"), 200)
+        require(
+            all(item.get("grant_id") != grant["grant_id"] for item in own.json["items"]),
+            "tenant-b approver list leaked a tenant-a request",
+        )
+        return "tenant-b approver: tenant-a read 403 tenant_access_denied; own-tenant list excludes tenant-a requests"
+
+    rec.run("an approver cannot read another tenant's requests", approver_cross_tenant_read)
+
+    def events_requested() -> str:
+        events = es_events_for_grant(st["a"]["grant_id"], ["privileged_access_requested"])
+        match = [e for e in events if e.get("event_action") == "privileged_access_requested"]
+        require(match, "no privileged_access_requested event")
+        event = match[0]
+        require(
+            event.get("tenant_id") == "tenant-a" and event.get("request_id") == st["a_request_id"],
+            "event lacks tenant or request id",
+        )
+        return "event present with tenant and request id"
+
+    rec.run("request creation emits a durable audit event with tenant and request id", events_requested)
+
+    # ---- approval denials
+    def approver_role_required() -> str:
+        _expect(
+            verb(PA_PATH, st["a"], "approve", c.token("tenant-a-admin", step_up=False), st["a_etag"]),
+            403,
+            "approver_role_required",
+        )
+        return "403 approver_role_required (tenant_admin permission alone does not approve)"
+
+    rec.run("an administrator without the approver role cannot approve", approver_role_required)
+
+    def self_approval() -> str:
+        _expect(
+            verb(PA_PATH, st["a"], "approve", c.token(requester, step_up=True), st["a_etag"]),
+            409,
+            "grant_transition_denied",
+            "self_approval",
+        )
+        return "409 self_approval"
+
+    rec.run("the requester cannot approve their own request (even holding the approver role)", self_approval)
+
+    def approval_needs_if_match() -> str:
+        _expect(verb(PA_PATH, st["a"], "approve", c.token(approver1, step_up=True), None), 428, "if_match_required")
+        _expect(verb(PA_PATH, st["a"], "approve", c.token(approver1, step_up=True), '"stale"'), 409, "etag_mismatch")
+        return "428 without If-Match, 409 with a stale ETag"
+
+    rec.run("approval requires a current If-Match ETag", approval_needs_if_match)
+
+    def approval_needs_step_up() -> str:
+        _expect(
+            verb(PA_PATH, st["a"], "approve", c.token(approver1, step_up=False), st["a_etag"]),
+            403,
+            "strong_auth_required",
+            "acr_not_accepted",
+        )
+        return "403 strong_auth_required acr_not_accepted"
+
+    rec.run("approval with a password-only token (acr below LoA 2) is refused", approval_needs_step_up)
+
+    def cross_tenant() -> str:
+        token_b = c.token("tenant-b-approver", step_up=True)
+        _expect(
+            verb(PA_PATH, st["a"], "approve", token_b, st["a_etag"], tenant="tenant-a"), 403, "tenant_access_denied"
+        )
+        denied = verb(PA_PATH, st["a"], "approve", token_b, st["a_etag"], tenant="tenant-b")
+        _expect(denied, 404, "grant_not_found")
+        st["cross_request_id"] = denied.request_id  # type: ignore[attr-defined]
+        return "tenant-a header 403 tenant_access_denied, own tenant 404 grant_not_found"
+
+    rec.run("a tenant-b approver cannot approve a tenant-a request", cross_tenant)
+
+    def cross_tenant_audited() -> str:
+        query = {"size": 5, "query": {"bool": {"filter": [{"term": {"request_id": st["cross_request_id"]}}]}}}
+        for _ in range(10):
+            events = es_search(query)
+            if events:
+                event = events[0]
+                require(
+                    event.get("tenant_id") == "tenant-b" and event.get("reason_code") == "cross_tenant",
+                    "unexpected denial event",
+                )
+                return "denial recorded in the caller's tenant with reason cross_tenant"
+            time.sleep(2)
+        raise AssertionError("no audit event for the cross-tenant attempt")
+
+    rec.run("a cross-tenant attempt is audited in the caller's tenant", cross_tenant_audited)
+
+    # ---- approvals (platform_admin needs two distinct approvers)
+    def first_approval() -> str:
+        resp = _expect(verb(PA_PATH, st["a"], "approve", c.token(approver1, step_up=True), st["a_etag"]), 200)
+        require(resp.json["state"] == "requested", f"state after first approval is {resp.json['state']}")
+        st["a_etag"] = resp.etag
+        return "first approval recorded, still requested (two approvers required)"
+
+    rec.run("first independent approver approves; platform_admin still needs a second approver", first_approval)
+
+    def duplicate_approver() -> str:
+        _expect(
+            verb(PA_PATH, st["a"], "approve", c.token(approver1, step_up=True), st["a_etag"]),
+            409,
+            "grant_transition_denied",
+            "duplicate_approver",
+        )
+        return "409 duplicate_approver"
+
+    rec.run("the same approver cannot approve twice", duplicate_approver)
+
+    def second_approval() -> str:
+        resp = _expect(verb(PA_PATH, st["a"], "approve", c.token(approver2, step_up=True), st["a_etag"]), 200)
+        require(resp.json["state"] == "approved", f"state is {resp.json['state']}")
+        st["a_etag"] = resp.etag
+        return "approved"
+
+    rec.run("the second independent approver completes the approval", second_approval)
+
+    # ---- activation denials and success
+    def activation_denials() -> str:
+        grant, etag = st["a"], st["a_etag"]
+        _expect(
+            verb(PA_PATH, grant, "activate", c.token(requester, step_up=False), etag),
+            403,
+            "strong_auth_required",
+            "acr_not_accepted",
+        )
+        _expect(verb(PA_PATH, grant, "activate", c.token(approver1, step_up=True), etag), 403)
+        forged = tamper_payload(c.token(requester, step_up=False), acr=LOA2)
+        rec.add_secret(forged)
+        _expect(verb(PA_PATH, grant, "activate", forged, etag), 401)
+        return "password-only 403 acr_not_accepted, non-requester 403, forged acr claim 401"
+
+    rec.run(
+        "activation is refused for a password-only token, a non-requester and a forged acr claim", activation_denials
+    )
+
+    def strong_auth_audited() -> str:
+        events = es_events_for_grant(st["a"]["grant_id"], ["privileged_access_strong_auth_failed"])
+        require(
+            any(
+                e.get("event_action") == "privileged_access_strong_auth_failed"
+                and e.get("reason_code") == "acr_not_accepted"
+                for e in events
+            ),
+            "no strong-auth failure event",
+        )
+        return "strong-auth failure audited by reason code"
+
+    rec.run("a strong-auth failure is audited by reason code only", strong_auth_audited)
+
+    def activate() -> str:
+        resp = _expect(verb(PA_PATH, st["a"], "activate", c.token(requester, step_up=True), st["a_etag"]), 200)
+        require(resp.json["state"] == "active", f"state is {resp.json['state']}")
+        st["a_etag"] = resp.etag
+        return "active after step-up"
+
+    rec.run("the requester activates with an OTP step-up token", activate)
+
+    # ---- elevated use and scope
+    def elevated_use() -> str:
+        resp = probe(c.token(requester, step_up=False))
+        require(
+            resp.status in (400, 422),
+            f"elevated request returned {resp.status} (expected validation error after authorization)",
+        )
+        return f"authorization passed ({resp.status} validation response)"
+
+    rec.run("an elevated request succeeds authorization while the grant is active", elevated_use)
+
+    def scope_limits() -> str:
+        token = c.token(requester, step_up=False)
+        _expect(probe(token, environment="staging"), 403)
+        _expect(probe(token, tenant="tenant-b"), 403)
+        _expect(probe(c.token("tenant-a-admin", step_up=False)), 403)
+        return "other environment 403, other tenant 403, another principal in the same scope 403"
+
+    rec.run("the grant does not authorise another environment, tenant or principal", scope_limits)
+
+    def cannot_approve_elevated() -> str:
+        # The requester's elevation never confers approval authority: a second grant cannot be approved by an elevated principal alone.
+        second = create(PA_PATH, c.token(requester, step_up=False), role_request(["security_auditor"]))
+        _expect(second, 201)
+        st["x"] = second.json
+        _expect(
+            verb(PA_PATH, second.json, "approve", c.token(requester, step_up=True), second.etag),
+            409,
+            "grant_transition_denied",
+            "self_approval",
+        )
+        _expect(verb(PA_PATH, second.json, "reject", c.token(approver1, step_up=True), second.etag), 200)
+        return "approval authority is not delegable; extra request rejected"
+
+    rec.run(
+        "elevation never confers approval authority and an unneeded request can be rejected", cannot_approve_elevated
+    )
+
+    # ---- revoke
+    def revoke() -> str:
+        resp = _expect(verb(PA_PATH, st["a"], "revoke", c.token(approver1, step_up=False), st["a_etag"]), 200)
+        require(resp.json["state"] == "revoked", f"state is {resp.json['state']}")
+        _expect(probe(c.token(requester, step_up=False)), 403)
+        return "revoked; the very next elevated request is denied"
+
+    rec.run("revocation takes effect on the next request", revoke)
+
+    def terminal_after_reject() -> str:
+        grant = st["x"]
+        current = _expect(c.call(c.token(requester, step_up=False), "GET", f"{PA_PATH}/{grant['grant_id']}"), 200)
+        require(current.json["state"] == "rejected", f"state is {current.json['state']}")
+        _expect(
+            verb(PA_PATH, grant, "activate", c.token(requester, step_up=True), current.etag),
+            409,
+            "grant_transition_denied",
+        )
+        return "rejected request cannot be activated"
+
+    rec.run("a rejected request is terminal", terminal_after_reject)
+
+    def audit_trail() -> str:
+        wanted = [
+            "privileged_access_requested",
+            "privileged_access_approved",
+            "privileged_access_approved",
+            "privileged_access_activated",
+            "privileged_access_used",
+            "privileged_access_revoked",
+        ]
+        events = es_events_for_grant(st["a"]["grant_id"], wanted)
+        actions = [e.get("event_action", "") for e in events]
+        require(_ordered_subsequence(actions, wanted), f"actions out of order or missing: {actions}")
+        for event in events:
+            require(
+                event.get("tenant_id") == "tenant-a" and event.get("environment") == "production", "event lacks scope"
+            )
+            require(event.get("request_id"), "event lacks request id")
+        used = [e for e in events if e.get("event_action") == "privileged_access_used"]
+        require(used and used[0].get("permission_used") == "tenants:provision", "usage event lacks permission_used")
+        text = json.dumps(events)
+        require(not find_secrets_in_text(text, rec.secrets), "audit events contain secrets or tokens")
+        require(marker not in text, "justification text reached the audit events")
+        return f"{len(events)} ordered events with tenant, environment and request id; no secrets or justification text"
+
+    rec.run("the audit trail shows every ordered transition and the grant use, without secrets", audit_trail)
+
+    # ---- break-glass with mandatory review
+    def break_glass_lifecycle() -> str:
+        body = {
+            "permissions": ["iam:write"],
+            "justification": justification,
+            "change_reference": change_ref,
+            "duration_minutes": 30,
+        }
+        created = _expect(create(BG_PATH, c.token(requester, step_up=False), body), 201)
+        grant = created.json
+        etag = approver_etag(BG_PATH, grant)
+        etag = _expect(verb(BG_PATH, grant, "approve", c.token(approver1, step_up=True), etag), 200).etag
+        activated = _expect(verb(BG_PATH, grant, "activate", c.token(requester, step_up=True), etag), 200)
+        require(activated.json["state"] == "active", "break-glass not active")
+        revoked = _expect(verb(BG_PATH, grant, "revoke", c.token(approver2, step_up=True), activated.etag), 200)
+        require(
+            revoked.json["state"] == "review_required", f"state after break-glass revoke is {revoked.json['state']}"
+        )
+        etag = revoked.etag
+        _expect(
+            verb(BG_PATH, grant, "review", c.token(requester, step_up=True), etag),
+            409,
+            "grant_transition_denied",
+            "self_approval",
+        )
+        reviewed = _expect(verb(BG_PATH, grant, "review", c.token(approver2, step_up=True), etag), 200)
+        _expect(
+            verb(BG_PATH, grant, "close", c.token(requester, step_up=True), reviewed.etag),
+            409,
+            "grant_transition_denied",
+            "self_approval",
+        )
+        closed = _expect(verb(BG_PATH, grant, "close", c.token(approver1, step_up=True), reviewed.etag), 200)
+        require(closed.json["state"] == "closed", f"state is {closed.json['state']}")
+        _expect(
+            verb(BG_PATH, grant, "revoke", c.token(approver2, step_up=True), closed.etag),
+            409,
+            "grant_transition_denied",
+        )
+        st["bg"] = grant
+        return (
+            "request, approve, activate, revoke -> review_required, independent review and close, closed is immutable"
+        )
+
+    rec.run(
+        "break-glass runs request, approval, activation, revocation, review and close with separation of duties",
+        break_glass_lifecycle,
+    )
+
+    def break_glass_events() -> str:
+        wanted = [
+            "privileged_access_requested",
+            "privileged_access_approved",
+            "privileged_access_activated",
+            "privileged_access_revoked",
+            "privileged_access_reviewed",
+            "privileged_access_closed",
+        ]
+        events = es_events_for_grant(st["bg"]["grant_id"], wanted)
+        require(
+            _ordered_subsequence([e.get("event_action", "") for e in events], wanted),
+            "break-glass audit trail incomplete or out of order",
+        )
+        require(
+            all(e.get("tenant_id") == "tenant-a" and e.get("request_id") for e in events),
+            "event lacks tenant or request id",
+        )
+        return "ordered break-glass transitions audited"
+
+    rec.run("break-glass transitions are audited in order with tenant and request ids", break_glass_events)
+
+    # ---- fail closed when the audit write is unavailable
+    def audit_fail_closed() -> str:
+        created = _expect(create(PA_PATH, c.token(requester, step_up=False), role_request(["security_auditor"])), 201)
+        grant = created.json
+        etag = approver_etag(PA_PATH, grant)
+        approved = _expect(verb(PA_PATH, grant, "approve", c.token(approver1, step_up=True), etag), 200)
+        require(approved.json["state"] == "approved", "single-approver grant not approved")
+        token = c.token(requester, step_up=True)
+        block = f"https://{env['es_ip']}:9200/{SECURITY_STREAM}/_settings"
+        headers = {**es_auth, "Content-Type": "application/json"}
+        status, _, text = http_request(
+            "PUT", block, headers=headers, body=b'{"index.blocks.write": true}', context=ca_context
+        )
+        require(status == 200, f"could not block audit writes ({status})")
+        try:
+            failed = verb(PA_PATH, grant, "activate", token, approved.etag)
+            _expect(failed, 503, "audit_unavailable")
+        finally:
+            status, _, text = http_request(
+                "PUT", block, headers=headers, body=b'{"index.blocks.write": null}', context=ca_context
+            )
+            require(status == 200, f"audit write block was not removed ({status})")
+        require(_find_key(failed.json, "compensated") is True, "activation was not compensated")
+        after = _expect(c.call(c.token(requester, step_up=False), "GET", f"{PA_PATH}/{grant['grant_id']}"), 200)
+        require(after.json["state"] == "revoked", f"grant state after failed audit is {after.json['state']}")
+        _expect(probe(c.token(requester, step_up=False)), 403)
+        return "503 audit_unavailable, activation compensated to revoked, no usable authority remained"
+
+    rec.run(
+        "activation fails closed (503) and leaves no active grant when the audit write is unavailable",
+        audit_fail_closed,
+    )
+
+    # ---- wall-clock expiry (one-minute grant, the policy minimum)
+    def expiry() -> str:
+        tokens = {
+            requester: c.token(requester, step_up=True),
+            approver1: c.token(approver1, step_up=True),
+            approver2: c.token(approver2, step_up=True),
+        }
+        created = _expect(create(PA_PATH, tokens[requester], role_request(["platform_admin"], minutes=1)), 201)
+        grant = created.json
+        etag = approver_etag(PA_PATH, grant)
+        etag = _expect(verb(PA_PATH, grant, "approve", tokens[approver1], etag), 200).etag
+        etag = _expect(verb(PA_PATH, grant, "approve", tokens[approver2], etag), 200).etag
+        active = _expect(verb(PA_PATH, grant, "activate", tokens[requester], etag), 200)
+        require(active.json["state"] == "active", "short grant not active")
+        used = probe(tokens[requester])
+        require(used.status in (400, 422), f"elevation inside the window returned {used.status}")
+        expires = datetime.fromisoformat(active.json["expires_at"].replace("Z", "+00:00"))
+        wait = (expires - datetime.now(timezone.utc)).total_seconds() + 2
+        time.sleep(max(wait, 0))
+        _expect(probe(tokens[requester]), 403)
+        read = _expect(c.call(tokens[requester], "GET", f"{PA_PATH}/{grant['grant_id']}"), 200)
+        require(
+            read.json["state"] in ("expired", "review_required") and read.json.get("ended_reason") == "expired",
+            f"state is {read.json['state']}",
+        )
+        return "denied immediately after the wall-clock expiry; state settles to expired"
+
+    rec.run("an expired grant is denied at the wall-clock boundary", expiry)
+
+    def no_secrets_in_responses() -> str:
+        text = json.dumps(st.get("a", {})) + json.dumps(st.get("bg", {}))
+        require(not find_secrets_in_text(text, rec.secrets), "grant documents contain secrets or tokens")
+        return "grant documents contain no secret values or token-shaped strings"
+
+    rec.run("grant documents contain no secrets or bearer credentials", no_secrets_in_responses)
+
+
 # --- CLI ---------------------------------------------------------------------------------------------------------
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("phase", choices=["oidc", "hosted-tls", "tenant", "network-policy", "audit-redaction"])
+    parser.add_argument(
+        "phase", choices=["oidc", "hosted-tls", "tenant", "network-policy", "audit-redaction", "privileged-access"]
+    )
     parser.add_argument("--work-dir", required=True, type=Path)
     parser.add_argument("--checks", required=True, type=Path, help="TSV file appended to")
     parser.add_argument("--api-url", default="http://127.0.0.1:18088")
@@ -1198,6 +1973,8 @@ def main(argv: list[str] | None = None) -> int:
             image=args.image,
             run_id=args.run_id,
         )
+    elif args.phase == "privileged-access":
+        phase_privileged_access(env, args.api_url, rec)
     else:
         phase_audit(env, args.api_url, rec, kube_context=args.kube_context, namespace=args.namespace)
     rec.write(args.checks)

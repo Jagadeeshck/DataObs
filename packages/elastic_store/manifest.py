@@ -2991,6 +2991,58 @@ SECURITY_EVENT_AUDIT_FIELDS_MIGRATION = Migration(
 )
 
 
+PRIVILEGED_ACCESS_GRANT_PROPERTIES: Dict[str, Any] = {
+    "dynamic": "strict",
+    "properties": {
+        **{
+            key: {"type": "keyword"}
+            for key in (
+                "grant_id",
+                "kind",
+                "tenant_id",
+                "environment",
+                "state",
+                "requester_issuer",
+                "requester",
+                "permissions",
+                "roles",
+                "change_reference",
+                "risk",
+                "approvals",
+                "ended_reason",
+                "reviewed_by",
+                "closed_by",
+                "etag",
+                "policy_version",
+                "last_request_id",
+            )
+        },
+        "justification": {"type": "text"},
+        **{
+            key: {"type": "date"}
+            for key in ("starts_at", "expires_at", "requested_at", "activated_at", "ended_at", "reviewed_at")
+        },
+        "revision": {"type": "long"},
+    },
+}
+PRIVILEGED_ACCESS_GRANTS_MIGRATION = Migration(
+    "0041_privileged_access_grants",
+    "Add strict privileged-access grant state and map grant lifecycle fields on the security-event data stream",
+    "v1",
+    dependencies=["0040_security_event_audit_fields"],
+    rollback_strategy=(
+        "disable privileged-access writers and the elevation lookup (requests fall back to base permissions only), "
+        "snapshot dataobs-privileged-access-grants-v1, then remove only that alias after human review. "
+        "Security-event fields are additive and retained; Elasticsearch cannot unmap them."
+    ),
+    operations={
+        "mutable_indices": ["dataobs-privileged-access-grants-v1"],
+        "mapping_updates": {"dataobs-privileged-access-grants-v1": PRIVILEGED_ACCESS_GRANT_PROPERTIES},
+        "data_streams": ["logs-dataobs.security-event-*"],
+    },
+)
+
+
 def migrations() -> List[Migration]:
     return [
         FOUNDATION_MIGRATION,
@@ -3033,6 +3085,7 @@ def migrations() -> List[Migration]:
         NOTIFICATION_DELIVERY_STRICT_MAPPING_MIGRATION,
         KAFKA_OBSERVER_STRICT_MAPPING_MIGRATION,
         SECURITY_EVENT_AUDIT_FIELDS_MIGRATION,
+        PRIVILEGED_ACCESS_GRANTS_MIGRATION,
     ]
 
 

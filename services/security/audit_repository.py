@@ -21,6 +21,17 @@ SECURITY_ACTIONS = frozenset(
         "security_configuration_rejected",
         "service_principal_denied",
         "OIDC_key_refresh_failed",
+        "privileged_access_requested",
+        "privileged_access_approved",
+        "privileged_access_rejected",
+        "privileged_access_activated",
+        "privileged_access_revoked",
+        "privileged_access_expired",
+        "privileged_access_reviewed",
+        "privileged_access_closed",
+        "privileged_access_used",
+        "privileged_access_denied",
+        "privileged_access_strong_auth_failed",
     }
 )
 
@@ -51,6 +62,14 @@ class AuditEvent:
     http_method: str | None = None
     source_ip_hash: str | None = None
     user_agent_hash: str | None = None
+    grant_id: str | None = None
+    grant_kind: str | None = None
+    from_state: str | None = None
+    to_state: str | None = None
+    approver_subject: str | None = None
+    acr: str | None = None
+    auth_age_seconds: int | None = None
+    permission_used: str | None = None
     schema_version: str = "v1"
 
     def document(self) -> dict:

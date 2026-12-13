@@ -59,3 +59,19 @@ hosted passing run exists and a separate docs change cites its run ID.
 * The API also requires `sub`, `exp`, `iat`, `iss` and `aud` in the access token (a token without `sub` gets 401 `mandatory_claim_missing`;
   the denial log names the missing claim). The Keycloak test realm defines the `basic` scope for `sub`.
 * Only the Keycloak test realm used by platform certification is exercised. No identity-provider compatibility claim is made.
+
+## Authorization uses IdP claims only; role bindings are inert (SEC-PRIV-001, SEC-PRIV-002)
+
+Authorization uses IdP claims only and role bindings are inert; standing privileged roles are governed by the IdP; v1.0.0 adds just-in-time elevation on top.
+
+* `require_auth` derives permissions from validated token claims only. `AuthorizationResolver` and the
+  role-binding lookup are not called from the request path, so `/api/v1/iam/role-bindings` CRUD stores data that
+  does not change effective authority. `DATAOBS_AUTHORIZATION_SOURCE` is validated at startup but not read at runtime.
+* Standing privileged roles (`platform_admin`, `tenant_admin`, `privileged_access_approver`,
+  `credential_approver`, `security_auditor`) are therefore governed by IdP group membership.
+* v1.0.0 adds time-boxed, independently approved just-in-time elevation (`/api/v1/iam/privileged-access/requests`)
+  and break-glass (`/api/v1/iam/break-glass/requests`) on top. Role-binding POST/PATCH reject the privileged role set
+  with 403 `privileged_role_requires_grant` unless an active covering grant exists.
+* Wiring `AuthorizationResolver` into the request path is a v1.1 item. `tests/security/test_privileged_access_controls.py`
+  fails if it becomes reachable from `require_auth` without this section and the control text being updated.
+* Hosted evidence for SEC-PRIV-001/002 is pending; these controls are not marked PASS by source changes or local tests.

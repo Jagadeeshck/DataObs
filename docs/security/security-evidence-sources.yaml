@@ -57,13 +57,13 @@ sources:
     producer_status: existing
   privileged-test:
     kind: workflow_artifact
-    workflow: team-0-privileged-access-credential-lifecycle-v1.yml
-    artifact: team-0-privileged-access-credential-lifecycle-v1-evidence
-    member: evidence.json
-    validator: state_json
-    environment_class: local
-    producer_status: existing
-    note: The producer currently writes status "pending" for every hosted report, so the item stays missing.
+    workflow: team-0-first-supported-platform-release-v1.yml
+    artifact: team-0-first-supported-platform-release-v1-evidence
+    member: phase-privileged-access.json
+    validator: phase_pass
+    environment_class: hosted
+    producer_status: not_yet_produced
+    note: Live privileged-access phase against the Kind install, the API and Keycloak OTP step-up users (SEC-PRIV-001/002). No independence claim; independent verification stays pending.
   configuration-review:
     kind: workflow_artifact
     workflow: team-0-kubernetes-runtime-security-v1.yml

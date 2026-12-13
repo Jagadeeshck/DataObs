@@ -376,8 +376,17 @@ _DATA_STREAM_PATTERN_PROPERTIES: Dict[str, Dict[str, Any]] = {
             "http_method",
             "source_ip_hash",
             "user_agent_hash",
+            # Migration 0041: privileged-access lifecycle audit fields.
+            "grant_id",
+            "grant_kind",
+            "from_state",
+            "to_state",
+            "approver_subject",
+            "acr",
+            "permission_used",
         )
-    },
+    }
+    | {"auth_age_seconds": {"type": "long"}},
     "logs-dataobs.kafka_inventory-*": {
         "broker_count": {"type": "integer"},
         "consumer_group_count": {"type": "integer"},

@@ -123,6 +123,15 @@ class ObservabilitySettings:
 
 
 @dataclass(frozen=True)
+class PrivilegedAccessSettings:
+    """Strong-auth policy for privileged access (SEC-PRIV-001/002). Empty accepted_acr is refused in production."""
+
+    accepted_acr: frozenset[str] = frozenset({"urn:dataobs:loa:2", "aal2"})
+    amr_required: bool = False
+    max_auth_age_seconds: int = 600
+
+
+@dataclass(frozen=True)
 class AppSettings:
     runtime: RuntimeSettings
     api: APISettings
@@ -132,6 +141,7 @@ class AppSettings:
     observability: ObservabilitySettings
     cors: CORSSettings = field(default_factory=CORSSettings)
     store_backend: str = "memory"
+    privileged_access: PrivilegedAccessSettings = field(default_factory=PrivilegedAccessSettings)
 
     @property
     def api_token(self) -> str | None:
@@ -380,6 +390,14 @@ def load_settings() -> AppSettings:
         store_backend=str(
             os.getenv("DATAOBS_STORE_BACKEND", _deep_get(config, "store", "backend", default="memory"))
         ).lower(),
+        privileged_access=PrivilegedAccessSettings(
+            accepted_acr=frozenset(
+                str(item)
+                for item in _structured(os.getenv("DATAOBS_PRIVILEGED_ACCEPTED_ACR"), ["urn:dataobs:loa:2", "aal2"])
+            ),
+            amr_required=_to_bool(os.getenv("DATAOBS_PRIVILEGED_AMR_REQUIRED", "false")),
+            max_auth_age_seconds=int(os.getenv("DATAOBS_PRIVILEGED_MAX_AUTH_AGE_SECONDS", "600")),
+        ),
     )
 
     _validate(settings)
@@ -434,6 +452,10 @@ def _validate(settings: AppSettings) -> None:
             raise ConfigurationError("Production CORS requires exact origins.")
         if oidc.maximum_token_lifetime_seconds <= 0 or oidc.maximum_token_lifetime_seconds > 86400:
             raise ConfigurationError("Production requires a bounded OIDC token lifetime.")
+        if not settings.privileged_access.accepted_acr:
+            raise ConfigurationError("Production requires a non-empty DATAOBS_PRIVILEGED_ACCEPTED_ACR set.")
+        if not 0 < settings.privileged_access.max_auth_age_seconds <= 600:
+            raise ConfigurationError("Production privileged-access authentication age must be 1-600 seconds.")
 
     if settings.runtime.env in {"development", "poc", "test"} and not settings.elasticsearch.verify_tls:
         logger.warning("ELASTICSEARCH_VERIFY_TLS=false in %s mode.", settings.runtime.env)

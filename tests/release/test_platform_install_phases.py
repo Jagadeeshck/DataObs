@@ -396,6 +396,9 @@ def test_oidc_export_without_group_values_omits_group_env() -> None:
 
 
 # --- Keycloak realm template -----------------------------------------------------------------------------------------
+_STEP_UP_USERS = ("TENANT_A_REQUESTER", "TENANT_A_APPROVER_1", "TENANT_A_APPROVER_2", "TENANT_B_APPROVER")
+
+
 def _realm() -> dict:
     values = {
         "CONSOLE_ORIGIN": "https://console.example.invalid",
@@ -403,6 +406,8 @@ def _realm() -> dict:
         "PASSWORD_TENANT_A": "p2",
         "PASSWORD_TENANT_B": "p3",
         "PASSWORD_TENANT_C": "p4",
+        **{f"PASSWORD_{u}": "pw-step-up" for u in _STEP_UP_USERS},
+        **{f"OTP_SECRET_{u}": "otp-step-up-secret" for u in _STEP_UP_USERS},
     }
     return json.loads(render.render_template(REALM.read_text(), values))  # type: ignore[no-any-return]
 

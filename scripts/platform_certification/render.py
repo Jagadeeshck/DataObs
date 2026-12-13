@@ -27,6 +27,7 @@ GROUP_ROLE_MAPPINGS = {
     "dataobs-tenant-admins": ["tenant_admin"],
     "dataobs-operators": ["operator"],
     "dataobs-viewers": ["viewer"],
+    "dataobs-privileged-approvers": ["privileged_access_approver"],
 }
 PLATFORM_ADMIN_GROUPS = ["dataobs-platform-admins"]
 # otel/opentelemetry-collector-contrib:0.139.0 (upstream index digest). The collector is disabled in this profile; the chart

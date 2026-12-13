@@ -76,7 +76,7 @@ def known_secret_values(work_dir: Path | None) -> set[str]:
     users = work_dir / "keycloak-users.env"
     if users.is_file():
         for line in users.read_text().splitlines():
-            if "=" in line and "PASSWORD" in line.split("=", 1)[0]:
+            if "=" in line and any(key in line.split("=", 1)[0] for key in ("PASSWORD", "OTP_SECRET")):
                 values.add(line.split("=", 1)[1].strip())
     restore = work_dir / "es-restore-password"
     if restore.is_file():

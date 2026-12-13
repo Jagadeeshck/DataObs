@@ -137,7 +137,9 @@ controls:
   title: Privileged access lifecycle
   category: privileged-access
   description: Requests require independent approval, strong auth, expiry, revocation
-    and audited immutable transitions.
+    and audited immutable transitions. Authorization uses IdP claims only and role bindings
+    are inert; standing privileged roles are governed by the IdP; v1.0.0 adds just-in-time
+    elevation on top.
   owner_team: IAM Team
   applicability:
   - development
@@ -153,7 +155,9 @@ controls:
 - id: SEC-PRIV-002
   title: Break-glass lifecycle
   category: privileged-access
-  description: Break-glass access is bounded, revocable and audited.
+  description: Break-glass access is bounded, revocable and audited. Authorization uses
+    IdP claims only and role bindings are inert; standing privileged roles are governed
+    by the IdP; v1.0.0 adds just-in-time elevation on top.
   owner_team: IAM Team
   applicability:
   - development

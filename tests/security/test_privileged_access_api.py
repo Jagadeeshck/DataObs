@@ -60,7 +60,7 @@ class FakeAuthenticator:
 
     def authenticate(self, token):
         if token not in self.table:
-            raise SecurityError("token_missing", "Bearer access token is required")
+            raise SecurityError("token_missing", "An access token is required")
         spec = dict(self.table[token])
         age = spec.pop("auth_age", 30)
         tenant = spec.pop("tenant", "t1")

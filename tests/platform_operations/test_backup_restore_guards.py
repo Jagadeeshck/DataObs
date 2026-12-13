@@ -49,6 +49,10 @@ class FakeEs:
     def ping(self):
         return True
 
+    def options(self, **kw):
+        self.calls.append(("options", kw))
+        return self
+
     def get(self, **kw):
         return {"found": True}
 
@@ -117,6 +121,7 @@ def test_restore_without_selection_uses_the_explicit_snapshot_listing():
     (call,) = es.restored()
     assert call[1]["indices"] == sorted([STREAM, CONCRETE, MIGRATIONS]) and "*" not in "".join(call[1]["indices"])
     assert call[1]["include_global_state"] is False
+    assert ("options", {"request_timeout": 1800}) in es.calls
     assert report["status"] == "pass" and report["overwrite"] == {"allowed": False, "snapshot": None, "replaced": []}
     assert report["redaction_status"] == "pass"
 
@@ -126,7 +131,7 @@ def test_wildcard_restore_is_rejected_before_anything_changes():
     with pytest.raises(RestoreRejected) as rejected:
         restore_dataobs.restore(es, "repo", "snap-1", indices=["dataobs-*"], allow_overwrite="snap-1")
     assert rejected.value.code == "WILDCARD_SELECTION_REJECTED"
-    assert es.calls == []
+    assert not [c for c in es.calls if c[0] != "options"]
 
 
 def test_destructive_restore_is_refused_without_the_flag():
@@ -135,7 +140,7 @@ def test_destructive_restore_is_refused_without_the_flag():
         restore_dataobs.restore(es, "repo", "snap-1", indices=[CONCRETE])
     assert rejected.value.code == "DESTRUCTIVE_RESTORE_REFUSED" and CONCRETE in str(rejected.value)
     assert "--allow-overwrite snap-1" in str(rejected.value)
-    assert es.calls == []
+    assert not [c for c in es.calls if c[0] != "options"]
 
 
 def test_overwrite_flag_must_name_the_snapshot_being_restored():
@@ -144,7 +149,7 @@ def test_overwrite_flag_must_name_the_snapshot_being_restored():
         with pytest.raises(RestoreRejected) as rejected:
             restore_dataobs.restore(es, "repo", "snap-1", indices=[CONCRETE], allow_overwrite=wrong)
         assert rejected.value.code == "OVERWRITE_FLAG_MISMATCH"
-    assert es.calls == []
+    assert not [c for c in es.calls if c[0] != "options"]
 
 
 def test_overwrite_with_matching_flag_replaces_only_the_selected_targets_and_reports_it():
@@ -172,7 +177,7 @@ def test_unregistered_content_in_a_snapshot_blocks_the_default_selection():
     es = FakeEs(snapshot_indices=[CONCRETE, "customer-data"], data_streams=())
     with pytest.raises(RestoreRejected) as rejected:
         restore_dataobs.restore(es, "repo", "snap-1")
-    assert rejected.value.code == "SELECTION_NOT_REGISTERED" and es.calls == []
+    assert rejected.value.code == "SELECTION_NOT_REGISTERED" and not [c for c in es.calls if c[0] != "options"]
 
 
 def test_unsuccessful_snapshot_is_refused():

@@ -22,6 +22,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 from packages.elastic_store.manifest import migrations  # noqa: E402
 from scripts.operations.snapshot_common import (  # noqa: E402
+    SNAPSHOT_REQUEST_TIMEOUT,
     RestoreRejected,
     build_client,
     load_secret_values,
@@ -69,7 +70,7 @@ def restore(
             es.indices.delete_data_stream(name=name)
         else:
             es.indices.delete(index=name, expand_wildcards="none")
-    result = es.snapshot.restore(
+    result = es.options(request_timeout=SNAPSHOT_REQUEST_TIMEOUT).snapshot.restore(
         repository=repository,
         snapshot=snapshot,
         indices=list(selection),

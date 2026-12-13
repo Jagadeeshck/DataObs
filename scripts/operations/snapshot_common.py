@@ -27,6 +27,10 @@ def snapshot_resources() -> tuple[str, ...]:
     return tuple(sorted(resources))
 
 
+# wait_for_completion snapshot create/restore can exceed the normal request timeout on slow repositories.
+SNAPSHOT_REQUEST_TIMEOUT = 1800
+
+
 class SnapshotError(RuntimeError):
     pass
 

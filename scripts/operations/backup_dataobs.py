@@ -20,6 +20,7 @@ if str(ROOT) not in sys.path:
 from packages.elastic_store.manifest import migrations  # noqa: E402
 from scripts.operations.snapshot_common import (  # noqa: E402
     SECRET_BEARING_INDEX_NAME,
+    SNAPSHOT_REQUEST_TIMEOUT,
     SecretScan,
     SnapshotError,
     build_client,
@@ -106,7 +107,7 @@ def backup(
             repository={"type": "fs", "settings": {"location": repository_location}},
         )
     es.snapshot.verify_repository(name=repository)
-    response = es.snapshot.create(
+    response = es.options(request_timeout=SNAPSHOT_REQUEST_TIMEOUT).snapshot.create(
         repository=repository,
         snapshot=snapshot,
         indices=",".join(resources),

@@ -105,15 +105,25 @@ RULES = (
         r"/api/v1/iam/service-principals(?:/\{service_principal_id\}(?:/(?:suspend|reactivate|revoke))?)?",
         Permission.SERVICE_PRINCIPALS_WRITE,
     ),
-    _rule("GET", r"/api/v1/iam/break-glass/requests(?:/\{request_id\})?", Permission.BREAK_GLASS_REQUEST),
-    _rule("POST", r"/api/v1/iam/break-glass/requests", Permission.BREAK_GLASS_REQUEST),
     _rule(
-        "POST", r"/api/v1/iam/break-glass/requests/\{request_id\}/(?:approve|reject)", Permission.BREAK_GLASS_APPROVE
+        "GET",
+        r"/api/v1/iam/(?:break-glass|privileged-access)/requests(?:/\{request_id\})?",
+        Permission.BREAK_GLASS_REQUEST,
     ),
-    _rule("POST", r"/api/v1/iam/break-glass/requests/\{request_id\}/activate", Permission.BREAK_GLASS_ACTIVATE),
+    _rule("POST", r"/api/v1/iam/(?:break-glass|privileged-access)/requests", Permission.BREAK_GLASS_REQUEST),
     _rule(
         "POST",
-        r"/api/v1/iam/break-glass/requests/\{request_id\}/(?:revoke|review|close)",
+        r"/api/v1/iam/(?:break-glass|privileged-access)/requests/\{request_id\}/(?:approve|reject)",
+        Permission.BREAK_GLASS_APPROVE,
+    ),
+    _rule(
+        "POST",
+        r"/api/v1/iam/(?:break-glass|privileged-access)/requests/\{request_id\}/activate",
+        Permission.BREAK_GLASS_ACTIVATE,
+    ),
+    _rule(
+        "POST",
+        r"/api/v1/iam/(?:break-glass|privileged-access)/requests/\{request_id\}/(?:revoke|review|close)",
         Permission.BREAK_GLASS_REVOKE,
     ),
     _rule("GET", r"/api/v1/platform/credentials(?:/\{credential_id\})?", Permission.CREDENTIALS_READ),

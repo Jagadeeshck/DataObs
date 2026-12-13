@@ -30,6 +30,9 @@ class Principal:
     active_environment: str | None = None
     is_service: bool = False
     client_id: str | None = None
+    acr: str | None = None
+    amr: frozenset[str] = frozenset()
+    elevation_grant_id: str | None = None
 
     @property
     def authorised_tenants(self) -> frozenset[str]:
@@ -37,6 +40,17 @@ class Principal:
 
     def with_context(self, tenant: str, environment: str | None) -> Principal:
         return replace(self, active_tenant=tenant, active_environment=environment)
+
+    def with_elevation(
+        self, grant_id: str, permissions: frozenset[Permission], roles: frozenset[str] = frozenset()
+    ) -> Principal:
+        """Return a copy that additionally holds an active grant's (already bounded) authority."""
+        return replace(
+            self,
+            permissions=self.permissions | permissions,
+            roles=self.roles | roles,
+            elevation_grant_id=grant_id,
+        )
 
 
 @dataclass(frozen=True)

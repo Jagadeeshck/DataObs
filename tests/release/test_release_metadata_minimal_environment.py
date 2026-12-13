@@ -27,7 +27,7 @@ builtins.__import__ = guarded_import
 from scripts.release.release_metadata import ELASTICSEARCH_VERSION, terminal_migration
 
 assert ELASTICSEARCH_VERSION == "9.5.7"
-assert terminal_migration() == "0040_security_event_audit_fields"
+assert terminal_migration() == "0041_privileged_access_grants"
 """.format(root=str(ROOT))
     result = subprocess.run(
         [sys.executable, "-I", "-c", script],

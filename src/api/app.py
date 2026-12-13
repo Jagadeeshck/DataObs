@@ -5,7 +5,7 @@ import time
 import uuid
 from collections import deque
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any, Dict, List, Literal, Optional
 
 from elasticsearch import Elasticsearch
@@ -58,6 +58,7 @@ from src.api.incident_runtime_routes import create_incident_runtime_router
 from src.api.monitor_routes import router as monitor_router
 from src.api.pathway_routes import create_pathway_router
 from src.api.platform_lifecycle_routes import create_platform_lifecycle_router
+from src.api.privileged_access_routes import create_privileged_access_router
 from src.api.reliability_routes import create_reliability_router
 from src.api.store import StoreProtocol
 from src.api.stream_intelligence_routes import create_stream_intelligence_router
@@ -83,6 +84,7 @@ from src.security.authentication import Authenticator
 from src.security.authorization import authorize
 from src.security.errors import SecurityError
 from src.security.permissions import Permission
+from src.security.privileged_access import PRIVILEGED_ROLE_SET, GrantKind, PrivilegedAccessPolicy, utcnow
 from src.security.route_policy import permission_for_route, validate_policy
 from src.security.tenant_context import resolve_tenant_context
 from src.telemetry import telemetry_status
@@ -287,6 +289,15 @@ def _record_security_event(
     route: str,
     binding_id: str | None = None,
     required: bool = True,
+    outcome: str = "success",
+    grant_id: str | None = None,
+    grant_kind: str | None = None,
+    from_state: str | None = None,
+    to_state: str | None = None,
+    approver_subject: str | None = None,
+    acr: str | None = None,
+    auth_age_seconds: int | None = None,
+    permission_used: str | None = None,
 ) -> None:
     """Persist a tenant/environment-scoped security event through the audit repository.
 
@@ -299,7 +310,7 @@ def _record_security_event(
     principal = request.state.principal
     event = AuditEvent(
         event_action=action,
-        event_outcome="success",
+        event_outcome=outcome,
         reason_code=reason_code,
         request_id=_request_id(request),
         event_category=category,
@@ -311,6 +322,14 @@ def _record_security_event(
         binding_id=binding_id,
         route=route,
         http_method=request.method,
+        grant_id=grant_id or getattr(request.state, "privileged_grant_id", None),
+        grant_kind=grant_kind,
+        from_state=from_state,
+        to_state=to_state,
+        approver_subject=approver_subject,
+        acr=acr,
+        auth_age_seconds=auth_age_seconds,
+        permission_used=permission_used,
     )
     state.security_audit_events.append(event.document())
     repository = state.audit_repository
@@ -318,6 +337,7 @@ def _record_security_event(
         return
     try:
         repository.append(event)
+        _flush_unpersisted_audit(state, repository)
     except Exception as exc:
         state.security_audit_write_failures += 1
         state.security_audit_unpersisted.append(event.document())
@@ -335,6 +355,77 @@ def _record_security_event(
                     "message": "Security audit record could not be persisted",
                 },
             ) from exc
+
+
+def _flush_unpersisted_audit(state: Any, repository: Any) -> None:
+    """Best-effort re-append of retained events after a successful write; stops at the first failure."""
+    pending = state.security_audit_unpersisted
+    while pending:
+        document = dict(pending[0])
+        document["timestamp"] = document.pop("@timestamp", "")
+        try:
+            repository.append(AuditEvent(**document))
+        except Exception:
+            return
+        pending.popleft()
+
+
+def _elevate_from_grant(
+    request: Request, principal: Any, context: Any, template: str, permission: Permission, denied: SecurityError
+) -> Any:
+    """Lazy JIT elevation (SEC-PRIV-001/002) after the base permission check has already failed.
+
+    Only an ACTIVE, unexpired grant for the exact (issuer, subject, tenant, environment) can elevate, only for
+    permissions the policy marks elevatable, and never for the grant-management routes themselves. Grant use is
+    audited fail-closed BEFORE the handler runs. Store failure denies (503), never allows.
+    """
+    state = request.app.state
+    policy: PrivilegedAccessPolicy = state.privileged_access_policy
+    if (
+        permission not in policy.elevatable_permissions()
+        or "/iam/break-glass/" in template
+        or "/iam/privileged-access/" in template
+        or principal.is_service
+        or not context.environment
+    ):
+        raise denied
+    now = utcnow()
+    try:
+        candidates = state.privileged_access_repository.find_active(
+            issuer=principal.issuer,
+            subject=principal.subject,
+            tenant_id=context.tenant_id,
+            environment=context.environment,
+            now=now,
+        )
+    except Exception as exc:
+        logger.error("privileged access lookup failed error=%s", type(exc).__name__)
+        raise HTTPException(
+            status_code=503,
+            detail={"code": "privileged_access_store_unavailable", "message": "Privileged access store is unavailable"},
+        ) from exc
+    for grant in candidates:
+        if grant.authorizes(
+            principal=principal.subject,
+            issuer=principal.issuer,
+            tenant_id=context.tenant_id,
+            environment=context.environment,
+            permission=permission,
+            now=now,
+        ):
+            request.state.privileged_grant_id = grant.grant_id
+            _record_security_event(
+                request,
+                action="privileged_access_used",
+                reason_code="grant_elevation",
+                category="privileged_access",
+                route=template,
+                grant_id=grant.grant_id,
+                grant_kind=grant.kind.value,
+                permission_used=permission.value,
+            )
+            return principal.with_elevation(grant.grant_id, grant.elevated_permissions(now), grant.elevated_roles(now))
+    raise denied
 
 
 def _paginate(items: List[Dict[str, Any]], limit: int, offset: int) -> Dict[str, Any]:
@@ -448,11 +539,34 @@ def create_app(*, settings: AppSettings | None = None, store_bundle: StoreBundle
         app.state.audit_repository = ElasticsearchAuditRepository(
             security_client, request_timeout=resolved_settings.elasticsearch.request_timeout
         )
+        from services.security.elasticsearch_privileged_access_repository import (
+            ElasticsearchPrivilegedAccessRepository,
+        )
+
+        app.state.privileged_access_repository = ElasticsearchPrivilegedAccessRepository(
+            security_client, request_timeout=resolved_settings.elasticsearch.request_timeout
+        )
     else:
+        from services.security.memory_privileged_access_repository import InMemoryPrivilegedAccessRepository
         from services.security.memory_role_binding_repository import InMemoryRoleBindingRepository
 
         app.state.role_binding_repository = InMemoryRoleBindingRepository()
         app.state.audit_repository = None
+        app.state.privileged_access_repository = InMemoryPrivilegedAccessRepository()
+    privileged_settings = resolved_settings.privileged_access
+    app.state.privileged_access_policy = PrivilegedAccessPolicy(
+        accepted_acr=privileged_settings.accepted_acr,
+        amr_required=privileged_settings.amr_required,
+        max_auth_age=timedelta(seconds=privileged_settings.max_auth_age_seconds),
+    )
+
+    def _unpersisted_audit_events(_options: Any) -> Any:
+        yield metrics.Observation(len(app.state.security_audit_unpersisted))
+
+    # Degraded/alert signal (owner decision e): > 0 until the retained events are flushed or acknowledged.
+    meter.create_observable_gauge(
+        "dataobs.security.audit.unpersisted", callbacks=[_unpersisted_audit_events], unit="{event}"
+    )
     if resolved_settings.store_backend.lower() == "elasticsearch":
         from services.data_products.elasticsearch_repository import ElasticsearchDataProductRepository
 
@@ -578,11 +692,18 @@ def create_app(*, settings: AppSettings | None = None, store_bundle: StoreBundle
             route = request.scope.get("route")
             template = getattr(route, "path", request.url.path)
             permission = _permission_for_request(request.method, template)
-            authorize(principal, permission)
-            request.state.principal = principal
             request.state.tenant_context = context
             request.state.tenant_id = context.tenant_id
             request.state.environment = context.environment
+            try:
+                authorize(principal, permission)
+                request.state.principal = principal
+            except SecurityError as denied:
+                if denied.reason_code != "permission_denied":
+                    raise
+                request.state.principal = principal
+                principal = _elevate_from_grant(request, principal, context, template, permission, denied)
+                request.state.principal = principal
         except LookupError as exc:
             raise HTTPException(
                 status_code=403,
@@ -604,6 +725,7 @@ def create_app(*, settings: AppSettings | None = None, store_bundle: StoreBundle
 
     app.include_router(monitor_router, dependencies=[Depends(require_auth)])
     app.include_router(create_platform_lifecycle_router(require_auth))
+    app.include_router(create_privileged_access_router(require_auth, _record_security_event))
 
     @app.get("/api/v1/auth/config", tags=["auth"])
     async def auth_config() -> Dict[str, Any]:
@@ -640,6 +762,50 @@ def create_app(*, settings: AppSettings | None = None, store_bundle: StoreBundle
             "token_expiry": principal.expires_at.isoformat() if principal.expires_at else None,
         }
 
+    def _require_privileged_role_grant(request: Request, roles: List[str] | None) -> None:
+        """Decision d1: privileged roles in role-binding writes need an active covering grant (audited denial)."""
+        privileged = PRIVILEGED_ROLE_SET & set(roles or ())
+        if not privileged:
+            return
+        principal, now = request.state.principal, utcnow()
+        grants: list[Any] = []
+        if request.state.environment:
+            try:
+                grants = request.app.state.privileged_access_repository.find_active(
+                    issuer=principal.issuer,
+                    subject=principal.subject,
+                    tenant_id=request.state.tenant_id,
+                    environment=request.state.environment,
+                    now=now,
+                )
+            except Exception as exc:
+                logger.error("privileged access lookup failed error=%s", type(exc).__name__)
+                raise HTTPException(
+                    status_code=503,
+                    detail={
+                        "code": "privileged_access_store_unavailable",
+                        "message": "Privileged access store is unavailable",
+                    },
+                ) from exc
+        if any(g.kind == GrantKind.PRIVILEGED_ROLE and g.expires_at > now and privileged <= g.roles for g in grants):
+            return
+        _record_security_event(
+            request,
+            action="privileged_access_denied",
+            reason_code="privileged_role_requires_grant",
+            category="iam",
+            route=getattr(request.scope.get("route"), "path", request.url.path),
+            outcome="denied",
+            required=False,
+        )
+        raise HTTPException(
+            status_code=403,
+            detail={
+                "code": "privileged_role_requires_grant",
+                "message": "Privileged roles require an active approved privileged-access grant",
+            },
+        )
+
     def _binding_document(payload: RoleBindingRequest, request: Request) -> RoleBinding:
         principal = request.state.principal
         if "platform_admin" in payload.roles and "platform_admin" not in principal.roles:
@@ -651,6 +817,7 @@ def create_app(*, settings: AppSettings | None = None, store_bundle: StoreBundle
             raise HTTPException(
                 status_code=403, detail={"code": "tenant_access_denied", "message": "Cannot manage another tenant"}
             )
+        _require_privileged_role_grant(request, payload.roles)
         return RoleBinding.new(**payload.model_dump(), actor=principal.subject)
 
     @app.get("/api/v1/iam/role-bindings", tags=["iam"], dependencies=[Depends(require_auth)])
@@ -707,6 +874,7 @@ def create_app(*, settings: AppSettings | None = None, store_bundle: StoreBundle
             raise HTTPException(
                 status_code=428, detail={"code": "if_match_required", "message": "If-Match is required"}
             )
+        _require_privileged_role_grant(request, payload.roles)
         try:
             document = request.app.state.role_binding_repository.update(
                 binding_id,
@@ -771,11 +939,13 @@ def create_app(*, settings: AppSettings | None = None, store_bundle: StoreBundle
             409: "version_conflict",
         }
         detail = exc.detail
+        error_details: Dict[str, Any] | None = None
         if isinstance(detail, dict) and isinstance(detail.get("code"), str) and detail["code"]:
             # Structured detail raised by the security layer: keep its specific reason code.
             code = detail["code"][:100]
             raw_message = detail.get("message")
             message = raw_message[:300] if isinstance(raw_message, str) and raw_message else "Request denied"
+            error_details = detail.get("details") if isinstance(detail.get("details"), dict) else None
         elif isinstance(detail, str):
             code = code_map.get(exc.status_code, "http_error")
             message = detail
@@ -785,7 +955,7 @@ def create_app(*, settings: AppSettings | None = None, store_bundle: StoreBundle
             message = "Request failed"
         return JSONResponse(
             status_code=exc.status_code,
-            content=_error_payload(code, message, _request_id(request)),
+            content=_error_payload(code, message, _request_id(request), error_details),
             headers=exc.headers,
         )
 
@@ -861,9 +1031,15 @@ def create_app(*, settings: AppSettings | None = None, store_bundle: StoreBundle
         return JSONResponse(aggregate("api", checks).as_dict())
 
     @app.get("/readyz", tags=["health"])
-    async def readyz(settings: AppSettings = Depends(get_settings)) -> Dict[str, Any]:
+    async def readyz(request: Request, settings: AppSettings = Depends(get_settings)) -> Dict[str, Any]:
+        audit_state = "degraded" if request.app.state.security_audit_unpersisted else "ok"
         if settings.store_backend != "elasticsearch":
-            return {"status": "ok", "store_backend": settings.store_backend, "readiness": "local-memory-mode"}
+            return {
+                "status": "ok",
+                "store_backend": settings.store_backend,
+                "readiness": "local-memory-mode",
+                "security_audit": audit_state,
+            }
         try:
             st = elastic_migration_status(make_es_client(settings))
         except Exception as exc:
@@ -876,7 +1052,12 @@ def create_app(*, settings: AppSettings | None = None, store_bundle: StoreBundle
                 status_code=503,
                 detail={"message": "Required Elasticsearch migrations are not applied", "migration_status": st},
             )
-        return {"status": "ok", "store_backend": settings.store_backend, "migration_status": st}
+        return {
+            "status": "ok",
+            "store_backend": settings.store_backend,
+            "migration_status": st,
+            "security_audit": audit_state,
+        }
 
     def _platform_view(request: Request, section: str, payload: Dict[str, Any]) -> Dict[str, Any]:
         _record_security_event(

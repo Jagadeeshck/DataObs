@@ -265,17 +265,6 @@ def validate(doc: dict[str, Any], *, require_pass: bool = False) -> list[str]:
     return errors
 
 
-def select_run_owned_versions(versions: list[dict[str, Any]], run_tag: str, digests: set[str]) -> list[int]:
-    """Pick package version ids that this run created: the run tag, or the cosign tags of this run's digests."""
-    sig_tags = {d.replace("sha256:", "sha256-") + suffix for d in digests for suffix in (".sig", ".att", ".sbom")}
-    selected: list[int] = []
-    for version in versions:
-        tags = set(((version.get("metadata") or {}).get("container") or {}).get("tags") or [])
-        if run_tag in tags or tags & sig_tags or (version.get("name") in digests):
-            selected.append(int(version["id"]))
-    return selected
-
-
 def _cmd_record(args: argparse.Namespace) -> int:
     record = build_record(
         args.component,
@@ -337,13 +326,6 @@ def _cmd_check_provenance(args: argparse.Namespace) -> int:
     return 1 if errors else 0
 
 
-def _cmd_cleanup_select(args: argparse.Namespace) -> int:
-    versions = json.loads(Path(args.versions).read_text())
-    digests = set(args.digest or [])
-    print("\n".join(str(i) for i in select_run_owned_versions(versions, args.run_tag, digests)))
-    return 0
-
-
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="cmd", required=True)
@@ -358,11 +340,6 @@ def main(argv: list[str] | None = None) -> int:
         asm.add_argument(f"--{name}", required=True)
     asm.add_argument("--issuer", default="https://token.actions.githubusercontent.com")
     asm.set_defaults(func=_cmd_assemble)
-    sel = sub.add_parser("cleanup-select")
-    sel.add_argument("--versions", required=True)
-    sel.add_argument("--run-tag", required=True)
-    sel.add_argument("--digest", action="append")
-    sel.set_defaults(func=_cmd_cleanup_select)
     for name, func in (("provenance", _cmd_provenance), ("check-provenance", _cmd_check_provenance)):
         prov = sub.add_parser(name)
         keys = ("workflow-ref", "repository", "target-sha", "component")

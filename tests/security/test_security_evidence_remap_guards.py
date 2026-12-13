@@ -81,7 +81,7 @@ def test_local_class_sources_never_reach_hosted_tested_even_with_raised_ceiling(
             assert row["blocker"], c["id"]
             assert STATE_RANK[row["effective_state"]] < 3, c["id"]
             checked += 1
-    assert checked >= 14
+    assert checked >= 12  # SEC-PRIV-001/002 moved to the hosted platform phase (privileged-test)
 
 
 def test_artifact_labelled_hosted_for_a_local_source_is_a_provenance_defect_not_a_remap():

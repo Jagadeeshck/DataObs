@@ -4,11 +4,48 @@
   "sslRequired": "all",
   "registrationAllowed": false,
   "accessTokenLifespan": 900,
+  "browserFlow": "dataobs-browser",
+  "attributes": {"acr.loa.map": "{\"urn:dataobs:loa:1\":\"1\",\"urn:dataobs:loa:2\":\"2\"}"},
+  "authenticationFlows": [
+    {
+      "alias": "dataobs-browser", "description": "Cookie or step-up forms", "providerId": "basic-flow", "topLevel": true, "builtIn": false,
+      "authenticationExecutions": [
+        {"authenticator": "auth-cookie", "authenticatorFlow": false, "requirement": "ALTERNATIVE", "priority": 10, "userSetupAllowed": false},
+        {"authenticatorFlow": true, "requirement": "ALTERNATIVE", "priority": 20, "flowAlias": "dataobs-browser-forms", "userSetupAllowed": false}
+      ]
+    },
+    {
+      "alias": "dataobs-browser-forms", "description": "LoA 1 password, LoA 2 OTP (only when acr_values requests it)", "providerId": "basic-flow", "topLevel": false, "builtIn": false,
+      "authenticationExecutions": [
+        {"authenticatorFlow": true, "requirement": "CONDITIONAL", "priority": 10, "flowAlias": "dataobs-loa1", "userSetupAllowed": false},
+        {"authenticatorFlow": true, "requirement": "CONDITIONAL", "priority": 20, "flowAlias": "dataobs-loa2", "userSetupAllowed": false}
+      ]
+    },
+    {
+      "alias": "dataobs-loa1", "description": "Level 1 password", "providerId": "basic-flow", "topLevel": false, "builtIn": false,
+      "authenticationExecutions": [
+        {"authenticator": "conditional-level-of-authentication", "authenticatorFlow": false, "requirement": "REQUIRED", "priority": 10, "authenticatorConfig": "dataobs-loa1-condition", "userSetupAllowed": false},
+        {"authenticator": "auth-username-password-form", "authenticatorFlow": false, "requirement": "REQUIRED", "priority": 20, "userSetupAllowed": false}
+      ]
+    },
+    {
+      "alias": "dataobs-loa2", "description": "Level 2 OTP", "providerId": "basic-flow", "topLevel": false, "builtIn": false,
+      "authenticationExecutions": [
+        {"authenticator": "conditional-level-of-authentication", "authenticatorFlow": false, "requirement": "REQUIRED", "priority": 10, "authenticatorConfig": "dataobs-loa2-condition", "userSetupAllowed": false},
+        {"authenticator": "auth-otp-form", "authenticatorFlow": false, "requirement": "REQUIRED", "priority": 20, "userSetupAllowed": false}
+      ]
+    }
+  ],
+  "authenticatorConfig": [
+    {"alias": "dataobs-loa1-condition", "config": {"loa-condition-level": "1", "loa-store-in-user-session": "true", "loa-max-age": "36000"}},
+    {"alias": "dataobs-loa2-condition", "config": {"loa-condition-level": "2", "loa-store-in-user-session": "true", "loa-max-age": "0"}}
+  ],
   "groups": [
     {"name": "dataobs-platform-admins"},
     {"name": "dataobs-tenant-admins"},
     {"name": "dataobs-operators"},
-    {"name": "dataobs-viewers"}
+    {"name": "dataobs-viewers"},
+    {"name": "dataobs-privileged-approvers"}
   ],
   "clientScopes": [
     {
@@ -42,6 +79,20 @@
             "access.token.claim": "true",
             "userinfo.token.claim": "false"
           }
+        }
+      ]
+    },
+    {
+      "name": "acr",
+      "description": "Emits the achieved authentication level (acr) the API requires for privileged access",
+      "protocol": "openid-connect",
+      "attributes": {"include.in.token.scope": "false", "display.on.consent.screen": "false"},
+      "protocolMappers": [
+        {
+          "name": "acr loa level",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-acr-mapper",
+          "config": {"id.token.claim": "true", "access.token.claim": "true", "introspection.token.claim": "true"}
         }
       ]
     },
@@ -129,7 +180,7 @@
       "redirectUris": ["@@CONSOLE_ORIGIN@@/*"],
       "webOrigins": ["@@CONSOLE_ORIGIN@@"],
       "attributes": {"pkce.code.challenge.method": "S256", "post.logout.redirect.uris": "@@CONSOLE_ORIGIN@@/*"},
-      "defaultClientScopes": ["web-origins", "profile", "basic", "dataobs", "dataobs-api-access"],
+      "defaultClientScopes": ["web-origins", "profile", "basic", "acr", "dataobs", "dataobs-api-access"],
       "optionalClientScopes": []
     }
   ],
@@ -177,6 +228,62 @@
       "credentials": [{"type": "password", "value": "@@PASSWORD_TENANT_C@@", "temporary": false}],
       "groups": ["dataobs-viewers"],
       "attributes": {"dataobs_access": ["{\"tenant_id\":\"tenant-c\",\"environments\":[\"production\"]}"]}
+    },
+    {
+      "username": "tenant-a-requester",
+      "enabled": true,
+      "emailVerified": true,
+      "email": "tenant-a-requester@dataobs.invalid",
+      "firstName": "Tenant",
+      "lastName": "A Requester",
+      "credentials": [
+        {"type": "password", "value": "@@PASSWORD_TENANT_A_REQUESTER@@", "temporary": false},
+        {"type": "otp", "userLabel": "certification", "secretData": "{\"value\":\"@@OTP_SECRET_TENANT_A_REQUESTER@@\"}", "credentialData": "{\"subType\":\"totp\",\"digits\":6,\"period\":30,\"algorithm\":\"HmacSHA1\"}"}
+      ],
+      "groups": ["dataobs-tenant-admins", "dataobs-privileged-approvers"],
+      "attributes": {"dataobs_access": ["{\"tenant_id\":\"tenant-a\",\"environments\":[\"production\"]}"]}
+    },
+    {
+      "username": "tenant-a-approver-1",
+      "enabled": true,
+      "emailVerified": true,
+      "email": "tenant-a-approver-1@dataobs.invalid",
+      "firstName": "Tenant",
+      "lastName": "A Approver 1",
+      "credentials": [
+        {"type": "password", "value": "@@PASSWORD_TENANT_A_APPROVER_1@@", "temporary": false},
+        {"type": "otp", "userLabel": "certification", "secretData": "{\"value\":\"@@OTP_SECRET_TENANT_A_APPROVER_1@@\"}", "credentialData": "{\"subType\":\"totp\",\"digits\":6,\"period\":30,\"algorithm\":\"HmacSHA1\"}"}
+      ],
+      "groups": ["dataobs-privileged-approvers"],
+      "attributes": {"dataobs_access": ["{\"tenant_id\":\"tenant-a\",\"environments\":[\"production\"]}"]}
+    },
+    {
+      "username": "tenant-a-approver-2",
+      "enabled": true,
+      "emailVerified": true,
+      "email": "tenant-a-approver-2@dataobs.invalid",
+      "firstName": "Tenant",
+      "lastName": "A Approver 2",
+      "credentials": [
+        {"type": "password", "value": "@@PASSWORD_TENANT_A_APPROVER_2@@", "temporary": false},
+        {"type": "otp", "userLabel": "certification", "secretData": "{\"value\":\"@@OTP_SECRET_TENANT_A_APPROVER_2@@\"}", "credentialData": "{\"subType\":\"totp\",\"digits\":6,\"period\":30,\"algorithm\":\"HmacSHA1\"}"}
+      ],
+      "groups": ["dataobs-privileged-approvers"],
+      "attributes": {"dataobs_access": ["{\"tenant_id\":\"tenant-a\",\"environments\":[\"production\"]}"]}
+    },
+    {
+      "username": "tenant-b-approver",
+      "enabled": true,
+      "emailVerified": true,
+      "email": "tenant-b-approver@dataobs.invalid",
+      "firstName": "Tenant",
+      "lastName": "B Approver",
+      "credentials": [
+        {"type": "password", "value": "@@PASSWORD_TENANT_B_APPROVER@@", "temporary": false},
+        {"type": "otp", "userLabel": "certification", "secretData": "{\"value\":\"@@OTP_SECRET_TENANT_B_APPROVER@@\"}", "credentialData": "{\"subType\":\"totp\",\"digits\":6,\"period\":30,\"algorithm\":\"HmacSHA1\"}"}
+      ],
+      "groups": ["dataobs-privileged-approvers"],
+      "attributes": {"dataobs_access": ["{\"tenant_id\":\"tenant-b\",\"environments\":[\"production\"]}"]}
     }
   ]
 }

@@ -420,6 +420,7 @@ PLATFORM_PHASES = (
     "tenant",
     "network-policy",
     "audit-redaction",
+    "privileged-access",
     "browser",
     "backup-restore",
     "restore-drill",

@@ -27,6 +27,7 @@ LIVE_PHASES = [
     "tenant",
     "network-policy",
     "audit-redaction",
+    "privileged-access",
     "browser",
     "backup-restore",
     "restore-drill",
@@ -757,3 +758,18 @@ def test_audit_event_check_uses_event_outcome_field() -> None:
     assert not lc.audit_event_is_tenant_a_success({**event, "tenant_id": "tenant-b"})
     # The legacy wrong field name must not satisfy the check.
     assert not lc.audit_event_is_tenant_a_success({"tenant_id": "tenant-a", "outcome": "success"})
+
+
+def test_totp_matches_rfc6238_vector_and_ordered_subsequence_helper():
+    assert lc.totp_code("12345678901234567890", at=59) == "287082"
+    assert lc._ordered_subsequence(["a", "b", "b", "c"], ["a", "b", "c"])
+    assert not lc._ordered_subsequence(["c", "a"], ["a", "c"])
+
+
+def test_privileged_access_phase_is_wired_into_runner_workflow_and_realm():
+    assert "privileged-access" in (SCRIPTS / "live_phase.sh").read_text()
+    assert "live_phase.sh privileged-access" in WORKFLOW.read_text()
+    realm = (ROOT / "tests/platform/keycloak-realm.json.tmpl").read_text()
+    for user in lc.PRIVILEGED_USERS:
+        assert f'"username": "{user}"' in realm
+    assert "oidc-acr-mapper" in realm and "conditional-level-of-authentication" in realm

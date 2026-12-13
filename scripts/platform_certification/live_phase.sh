@@ -55,7 +55,8 @@ case "$phase" in
     fi ;;
   backup-restore)
     live_py scripts.platform_certification.dr backup-restore --es-url "https://$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["address"])' "$PLATFORM_WORK_DIR/elasticsearch.json"):9200" \
-      --password-file "$PLATFORM_WORK_DIR/es-password" --ca-file "$PLATFORM_WORK_DIR/tls/ca.crt" --checks "$PHASE_CHECKS" --state "$PLATFORM_WORK_DIR/dr-state.json" --run-id "${GITHUB_RUN_ID:-0}" ;;
+      --password-file "$PLATFORM_WORK_DIR/es-password" --ca-file "$PLATFORM_WORK_DIR/tls/ca.crt" --checks "$PHASE_CHECKS" --state "$PLATFORM_WORK_DIR/dr-state.json" --run-id "${GITHUB_RUN_ID:-0}" \
+      --work-dir "$PLATFORM_WORK_DIR" --manifest "$PLATFORM_WORK_DIR/backup-manifest.json" --snapshots-dir "$PLATFORM_WORK_DIR/snapshots" ;;
   restore-drill)
     # shellcheck source=restore_drill.sh
     source "$(dirname "${BASH_SOURCE[0]}")/restore_drill.sh" ;;
@@ -71,7 +72,7 @@ scope = {
     "audit-redaction": "durable audit emission and secret scan of audit events, pod logs and API responses",
     "privileged-access": "privileged-access lifecycle (SEC-PRIV-001/002) through the API with Keycloak OTP step-up users: request, independent approval, strong-auth activation, elevated use, scope and tenant denials, revoke, expiry, break-glass review/close, fail-closed audit; independence: none",
     "browser": "Playwright Chromium journey behind Keycloak login with axe (serious/critical)",
-    "backup-restore": "snapshot, delete and restore of marker data on the running Elasticsearch",
+    "backup-restore": "product backup with manifest and secret scan, wildcard and destructive restore rejection, guarded restore and explicit overwrite on the running Elasticsearch",
     "restore-drill": "bounded: dataobs-* indices restored into a new single-node Elasticsearch and a fresh DataObs install; not a multi-node or data-stream recovery",
 }
 details = json.load(open(sys.argv[1]))

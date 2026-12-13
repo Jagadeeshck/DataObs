@@ -52,7 +52,7 @@ jobs:
             --repository "$GITHUB_REPOSITORY" --producer-sha "$GITHUB_SHA" --workflow-file beta-backup-restore.yml \
             --workflow-run-id "$GITHUB_RUN_ID" --workflow-run-attempt "$GITHUB_RUN_ATTEMPT" \
             --event "$GITHUB_EVENT_NAME" --status pass --test-category backup --test-category restore \
-            --test-category tenant-isolation --supporting-file evidence/results/backup-restore.xml \
+            --test-category tenant-isolation --test-category restore-guards --test-category secret-exclusion --supporting-file evidence/results/backup-restore.xml \
             --supporting-file evidence/results/backup-restore.json --tool-version "python=$(python --version | cut -d' ' -f2)" \
             2>&1 | tee evidence/results/envelope-generation.log
       - uses: actions/upload-artifact@v4

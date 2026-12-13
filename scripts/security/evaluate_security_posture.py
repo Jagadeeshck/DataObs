@@ -104,15 +104,56 @@ STATE_RANK = {
     "not_applicable": 5,
 }
 RANK_STATE = {0: "unknown", 1: "implemented", 2: "local_tested", 3: "hosted_tested", 4: "independently_verified"}
-CLASS_RANK = {"hosted": 3, "local": 2}
+HOSTED_STATIC = "hosted_static"
+# Owner-approved class (docs/security/evidence-classes.md): static verification of the exact release SHA produced by a
+# GitHub-hosted workflow_dispatch run. It ranks as hosted_tested (3) and never higher, and claims no independence.
+HOSTED_STATIC_EVIDENCE_TYPES = frozenset(
+    {"route-security", "secret-scan", "workflow-security", "dependency-report", "configuration-review", "contract-test"}
+)
+STATIC_VERIFICATION_METHODS = HOSTED_STATIC_EVIDENCE_TYPES
+# Controls that assert runtime behaviour can never use the class; they need live platform phases.
+BEHAVIOUR_CATEGORIES = frozenset(
+    {"authentication", "authorization", "tenancy", "privileged-access", "audit", "backup", "disaster-recovery"}
+)
+CLASS_RANK = {"hosted": 3, "local": 2, HOSTED_STATIC: 3}
+
+
+def hosted_static_findings(item, control, sha):
+    """Return (rejections, shortfalls) for an artifact claiming the hosted_static class.
+
+    A rejection is a misuse of the class (wrong evidence type, non-static control, behaviour control): the evidence is
+    treated as failed. A shortfall means the run does not qualify as hosted static evidence: the evidence is still
+    valid but only counts as local (rank 2).
+    """
+    rejections, shortfalls = [], []
+    if item.get("evidence_type") not in HOSTED_STATIC_EVIDENCE_TYPES:
+        rejections.append("EVIDENCE_TYPE_NOT_STATIC")
+    if control.get("verification_method") not in STATIC_VERIFICATION_METHODS:
+        rejections.append("VERIFICATION_METHOD_NOT_STATIC")
+    if control.get("category") in BEHAVIOUR_CATEGORIES:
+        rejections.append("BEHAVIOUR_CONTROL")
+    if item.get("run_event") != "workflow_dispatch":
+        shortfalls.append("RUN_NOT_WORKFLOW_DISPATCH")
+    if item.get("run_head_sha") != sha:
+        shortfalls.append("RUN_SHA_NOT_RELEASE_SHA")
+    if not item.get("verifier"):
+        shortfalls.append("NO_VERIFIER")
+    return rejections, shortfalls
 
 
 def evidence_rank(items):
-    """Highest state the supplied evidence supports; missing or invalid evidence supports nothing (0)."""
+    """Highest state the supplied evidence supports; missing or invalid evidence supports nothing (0).
+
+    Rank 4 needs every item to be fully hosted with a verifier other than its producer. hosted_static items
+    (already qualified by hosted_static_findings) count as 3 and cap the control at 3.
+    """
     if not items:
         return 0
     rank = min(CLASS_RANK.get(i.get("environment_class"), 0) for i in items)
-    if rank == 3 and any(not i.get("verifier") or i.get("verifier") == i.get("producer") for i in items):
+    if rank == 3 and any(
+        i.get("environment_class") != "hosted" or not i.get("verifier") or i.get("verifier") == i.get("producer")
+        for i in items
+    ):
         return 3
     return 4 if rank == 3 else rank
 
@@ -149,6 +190,13 @@ def evaluate(controls_doc, registry_doc, artifacts, sha, profile, now=None):
                 reasons.append("EVIDENCE_MISSING")
                 continue
             state, reason, age = verify_artifact(artifact, sha, now)
+            if state == "valid" and artifact.get("environment_class") == HOSTED_STATIC:
+                rejections, shortfalls = hosted_static_findings(artifact, c, sha)
+                if rejections:
+                    state, reason = "failed", "HOSTED_STATIC_REJECTED:" + ",".join(rejections)
+                elif shortfalls:
+                    artifact = {**artifact, "environment_class": "local"}
+                    reasons.append("HOSTED_STATIC_NOT_QUALIFIED:" + ",".join(shortfalls))
             states.append(state)
             if state == "valid":
                 valid_items.append(artifact)

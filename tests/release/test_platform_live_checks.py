@@ -509,75 +509,113 @@ def test_tenant_phase_stops_when_tokens_cannot_be_obtained(tmp_path: Path, monke
 
 
 # --- backup / restore / drill -----------------------------------------------------------------------------------------
-class FakeEs:
-    def __init__(self, corrupt_restore: bool = False, dirty: bool = False) -> None:
-        self.indices: dict[str, list[dict[str, Any]]] = (
-            {"dataobs-system-migrations-v1": [{"_id": "0001"}, {"_id": "0002"}]} if dirty else {}
-        )
-        self.repo: dict[str, dict[str, list[dict[str, Any]]]] = {}
-        self.corrupt, self.fail_shards = corrupt_restore, False
+STREAM = "logs-dataobs.audit-certification"
+LEDGER = "dataobs-system-migrations-v1"
+RUN_SECRETS = [b"run-secret-aaaaaaaa", b"run-secret-bbbbbbbb"]
 
-    def seed(self, ledger: bool = True) -> None:
-        if ledger:
-            self.indices["dataobs-system-migrations-v1"] = [{"_id": "0001"}, {"_id": "0002"}]
+
+class FakeEs:
+    """Raw Elasticsearch calls the phases still make themselves: marker seeding, reads, deletes, repository reads."""
+
+    def __init__(self, dirty: bool = False) -> None:
+        self.indices: dict[str, dict[str, dict[str, Any]]] = {LEDGER: {"0001": {}, "0002": {}}}
+        self.streams: list[str] = [STREAM]
+        if dirty:
+            self.indices["dataobs-other-v1"] = {}
+        self.repo: dict[str, dict[str, Any]] = {}
 
     def call(
         self, method: str, path: str, body: Any = None, *, expect: tuple[int, ...] = (200,), timeout: float = 0
     ) -> Any:
-        if (
-            path.startswith("/_snapshot/")
-            and "/_verify" in path
-            or (method == "PUT" and path.count("/") == 2 and path.startswith("/_snapshot"))
-        ):
+        parts = path.split("?")[0].strip("/").split("/")
+        if method == "POST" and path.endswith("_delete_by_query?refresh=true"):
+            docs = self.indices.setdefault(parts[0], {})
+            tenant = body["query"]["term"]["tenant_id"]
+            for key in [k for k, d in docs.items() if d.get("tenant_id") == tenant]:
+                docs.pop(key)
+            return {}
+        if method == "PUT" and len(parts) == 3 and parts[1] == "_doc":
+            self.indices.setdefault(parts[0], {})[parts[2]] = body
             return {}
         if method == "DELETE":
-            self.indices.pop(path[1:], None)
+            self.indices.pop(parts[0], None)
             return {}
-        if method == "GET" and path.startswith("/dataobs-cert-dr-marker"):
-            lc.require(404 in expect and path[1:] not in self.indices, "index should be gone")
+        if method == "GET" and len(parts) == 1:
+            lc.require(404 in expect and parts[0] not in self.indices, "index should be gone")
             return {}
-        if method == "PUT" and path.startswith("/dataobs-cert-dr-marker/_doc/"):
-            self.indices["dataobs-cert-dr-marker"].append(body)
+        if parts[0] == "_snapshot" and method == "PUT":
             return {}
-        if method == "PUT" and path.startswith("/dataobs-cert-dr-marker"):
-            self.indices["dataobs-cert-dr-marker"] = []
-            return {}
-        if method == "PUT" and "?wait_for_completion" in path:
-            name = path.split("/")[3].split("?")[0]
-            self.repo[name] = {k: list(v) for k, v in self.indices.items()}
-            return {
-                "snapshot": {
-                    "state": "SUCCESS",
-                    "shards": {"total": 2, "failed": 1 if self.fail_shards else 0},
-                    "indices": sorted(self.indices),
-                }
-            }
-        if method == "POST" and "/_restore" in path:
-            name = path.split("/")[3]
-            wanted = (body or {}).get("indices", "dataobs-*")
-            for idx, docs in self.repo[name].items():
-                if wanted == "dataobs-*" or wanted == idx:
-                    self.indices[idx] = [
-                        (
-                            dict(d, value="tampered")
-                            if self.corrupt and idx == dr.MARKER_INDEX and d.get("doc") == 3
-                            else d
-                        )
-                        for d in docs
-                    ]
-            return {"snapshot": {"shards": {"total": 2, "failed": 0}}}
-        if method == "GET" and path.startswith("/_snapshot/") and path.count("/") == 3:
+        if parts[0] == "_snapshot" and method == "GET":
             return {"snapshots": [{"state": "SUCCESS"}]}
         raise AssertionError(f"unexpected {method} {path}")
 
-    def documents(self, index: str) -> list[dict[str, Any]]:
-        return sorted(self.indices.get(index, []), key=lambda d: d["doc"])
+    def documents(self, index: str, tenant: str) -> list[dict[str, Any]]:
+        docs = [d for d in self.indices.get(index, {}).values() if d.get("tenant_id") == tenant]
+        return sorted(docs, key=lambda d: d["title"])
 
     def migration_ids(self) -> list[str]:
-        return sorted(d["_id"] for d in self.indices.get("dataobs-system-migrations-v1", []))
+        return sorted(self.indices.get(LEDGER, {}))
 
     def concrete_indices(self) -> list[str]:
-        return sorted(self.indices)
+        return sorted(n for n in self.indices if n.startswith("dataobs-"))
+
+    def data_streams(self) -> list[str]:
+        return sorted(self.streams)
+
+
+class FakeProduct:
+    """Stands in for scripts/operations; mirrors their guard contract and can be told to skip a guard."""
+
+    def __init__(
+        self, es: FakeEs, *, skip: str = "", leak: bool = False, corrupt: bool = False, store: Any = None
+    ) -> None:
+        self.es, self.skip, self.leak, self.corrupt = es, skip, leak, corrupt
+        self.store = store if store is not None else es.repo
+
+    def backup(self, snapshot: str, manifest_path: Path) -> dict[str, Any]:
+        indices = sorted([*self.es.indices, f".ds-{STREAM}-000001"])
+        manifest = {
+            "snapshot": snapshot,
+            "indices": indices,
+            "data_streams": [STREAM],
+            "requested_resources": [STREAM, LEDGER],
+        }
+        manifest_path.write_text(json.dumps(manifest))
+        self.store[snapshot] = {k: dict(v) for k, v in self.es.indices.items()}
+        scan = {"secret_values_checked": len(RUN_SECRETS)}
+        return {
+            "status": "pass",
+            "redaction_status": "fail" if self.leak else "pass",
+            "redaction_scan": scan,
+            "manifest_sha256": "0" * 64,
+        }
+
+    def restore(
+        self, snapshot: str, indices: list[str] | None = None, allow_overwrite: str | None = None
+    ) -> dict[str, Any]:
+        from scripts.operations.snapshot_common import RestoreRejected, validate_restore_selection
+
+        if self.skip != "wildcard" and indices is not None:
+            validate_restore_selection(indices)
+        selection = list(indices) if indices is not None else sorted([*self.store[snapshot], STREAM])
+        existing = [n for n in selection if n in self.es.indices]
+        if self.skip != "destructive" and existing and allow_overwrite is None:
+            raise RestoreRejected("DESTRUCTIVE_RESTORE_REFUSED", "targets exist")
+        if allow_overwrite is not None and allow_overwrite != snapshot:
+            raise RestoreRejected("OVERWRITE_FLAG_MISMATCH", "flag names another snapshot")
+        for name in selection:
+            if name == STREAM and name not in self.es.streams:
+                self.es.streams.append(name)
+            if name in self.store[snapshot]:
+                docs = {k: dict(v) for k, v in self.store[snapshot][name].items()}
+                if self.corrupt and name == dr.MARKER_INDEX:
+                    next(iter(docs.values()))["title"] = "tampered"
+                self.es.indices[name] = docs
+        return {
+            "status": "pass",
+            "redaction_status": "pass",
+            "overwrite": {"allowed": allow_overwrite is not None, "snapshot": allow_overwrite, "replaced": existing},
+        }
 
 
 def test_marker_digest_is_deterministic_and_order_independent() -> None:
@@ -585,8 +623,15 @@ def test_marker_digest_is_deterministic_and_order_independent() -> None:
     assert dr.documents_digest(docs) == dr.documents_digest(list(reversed(docs)))
     assert dr.documents_digest(docs) != dr.documents_digest(dr.marker_documents("other"))
     changed = [dict(d) for d in docs]
-    changed[0]["value"] = "x"
+    changed[0]["title"] = "x"
     assert dr.documents_digest(changed) != dr.documents_digest(docs)
+
+
+def test_marker_documents_use_a_registered_index_and_only_fields_the_incident_fixture_uses() -> None:
+    from scripts.operations.snapshot_common import snapshot_resources
+
+    assert dr.MARKER_INDEX in snapshot_resources() and dr.MIGRATION_INDEX in snapshot_resources()
+    assert all(set(d) == {"tenant_id", "environment", "title", "@timestamp"} for d in dr.marker_documents("s"))
 
 
 def test_snapshot_problems_flags_partial_and_empty_snapshots() -> None:
@@ -595,59 +640,172 @@ def test_snapshot_problems_flags_partial_and_empty_snapshots() -> None:
     assert dr.snapshot_problems({"snapshot": {"state": "SUCCESS", "shards": {"total": 0, "failed": 0}}})
 
 
-def run_dr(fake: FakeEs, rec: lc.Recorder) -> dict[str, Any]:
-    fake.indices["dataobs-system-migrations-v1"] = [{"_id": "0001"}, {"_id": "0002"}]
-    return dr.phase_backup_restore(fake, rec, "1")  # type: ignore[arg-type]
+def test_collect_run_secrets_reads_every_generated_secret_and_ignores_short_values(tmp_path: Path) -> None:
+    (tmp_path / "run-secrets.txt").write_text("api-secret-value-1\nshort\n")
+    (tmp_path / "es-password").write_text("es-password-value")
+    (tmp_path / "keycloak-users.env").write_text("PASSWORD_A=kc-user-password-1\nPASSWORD_B=tiny\n")
+    assert dr.collect_run_secrets(tmp_path) == sorted(
+        [b"api-secret-value-1", b"es-password-value", b"kc-user-password-1"]
+    )
+    assert dr.collect_run_secrets(tmp_path / "missing") == []
 
 
-def test_backup_restore_and_drill_pass_when_data_survives() -> None:
+def run_dr(
+    fake: FakeEs,
+    rec: lc.Recorder,
+    tmp_path: Path,
+    product: FakeProduct | None = None,
+    secrets: list[bytes] | None = None,
+) -> dict[str, Any]:
+    snapshots = tmp_path / "snapshots"
+    snapshots.mkdir(exist_ok=True)
+    (snapshots / "index-0").write_bytes(b"\x00binary segment bytes\x01")
+    return dr.phase_backup_restore(
+        fake,  # type: ignore[arg-type]
+        product or FakeProduct(fake),  # type: ignore[arg-type]
+        rec,
+        "1",
+        manifest_path=tmp_path / "manifest.json",
+        snapshots_dir=snapshots,
+        secrets=RUN_SECRETS if secrets is None else secrets,
+    )
+
+
+BACKUP_CHECKS = {
+    "marker data is written to a registered index next to the migration ledger",
+    "the product backup completes, writes a manifest and its secret scan passes",
+    "the manifest and backup scope contain no secret-bearing index names",
+    "no run-generated secret bytes are in the manifest or the snapshot repository",
+    "the secret scanner detects a planted run secret",
+    "a restore request with a wildcard index pattern is rejected",
+    "a destructive restore over existing DataObs indices is refused without the explicit flag",
+    "a deleted index is absent before and identical after a guarded restore",
+    "a restore with the explicit overwrite flag replaces modified data",
+}
+
+
+def test_backup_restore_and_drill_pass_when_data_survives(tmp_path: Path) -> None:
     rec = lc.Recorder()
     source = FakeEs()
-    state = run_dr(source, rec)
-    assert names(rec, "fail") == [] and state["digest"]
+    state = run_dr(source, rec, tmp_path)
+    assert names(rec, "fail") == [] and set(names(rec, "pass")) == BACKUP_CHECKS and state["digest"]
+    assert "*" not in "".join(state["selection"]) and STREAM in state["selection"]
     fresh_rec, fresh = lc.Recorder(), FakeEs()
-    fresh.repo = source.repo
-    dr.phase_restore_drill(fresh, fresh_rec, state)  # type: ignore[arg-type]
+    fresh.indices, fresh.streams = {}, []
+    dr.phase_restore_drill(fresh, FakeProduct(fresh, store=source.repo), fresh_rec, state)  # type: ignore[arg-type]
     assert names(fresh_rec, "fail") == [], fresh_rec.lines
     assert len(names(fresh_rec, "pass")) == 5
 
 
-def test_restore_that_alters_data_fails() -> None:
-    rec = lc.Recorder()
-    source = FakeEs(corrupt_restore=True)
-    run_dr(source, rec)
-    assert "restored documents are byte-identical to the originals" in names(rec, "fail")
-
-
-def test_partial_snapshot_fails_the_phase() -> None:
+def test_product_that_accepts_a_wildcard_restore_fails_the_phase(tmp_path: Path) -> None:
     rec = lc.Recorder()
     source = FakeEs()
-    source.fail_shards = True
-    run_dr(source, rec)
-    assert "snapshot completes with no failed shards" in names(rec, "fail")
+    run_dr(source, rec, tmp_path, FakeProduct(source, skip="wildcard"))
+    assert "a restore request with a wildcard index pattern is rejected" in names(rec, "fail")
 
 
-def test_drill_into_a_cluster_that_is_not_clean_fails() -> None:
+def test_product_that_overwrites_without_the_flag_fails_the_phase(tmp_path: Path) -> None:
     rec = lc.Recorder()
     source = FakeEs()
-    state = run_dr(source, rec)
+    run_dr(source, rec, tmp_path, FakeProduct(source, skip="destructive"))
+    assert "a destructive restore over existing DataObs indices is refused without the explicit flag" in names(
+        rec, "fail"
+    )
+
+
+def test_failed_redaction_scan_fails_the_backup_check(tmp_path: Path) -> None:
+    rec = lc.Recorder()
+    source = FakeEs()
+    state = run_dr(source, rec, tmp_path, FakeProduct(source, leak=True))
+    assert "the product backup completes, writes a manifest and its secret scan passes" in names(rec, "fail")
+    assert "selection" not in state
+
+
+def test_backup_is_not_credited_when_no_run_secrets_were_scanned_for(tmp_path: Path) -> None:
+    rec = lc.Recorder()
+    source = FakeEs()
+    run_dr(source, rec, tmp_path, secrets=[])
+    assert "no run-generated secret bytes are in the manifest or the snapshot repository" in names(rec, "fail")
+    assert "the secret scanner detects a planted run secret" in names(rec, "fail")
+
+
+def test_run_secret_in_the_manifest_or_repository_fails_the_phase(tmp_path: Path) -> None:
+    rec = lc.Recorder()
+    source = FakeEs()
+    snapshots = tmp_path / "snapshots"
+    snapshots.mkdir()
+    (snapshots / "index-0").write_bytes(b"xx" + RUN_SECRETS[0] + b"yy")
+    dr.phase_backup_restore(
+        source,  # type: ignore[arg-type]
+        FakeProduct(source),  # type: ignore[arg-type]
+        rec,
+        "1",
+        manifest_path=tmp_path / "manifest.json",
+        snapshots_dir=snapshots,
+        secrets=RUN_SECRETS,
+    )
+    assert "no run-generated secret bytes are in the manifest or the snapshot repository" in names(rec, "fail")
+
+
+def test_secret_bearing_index_name_in_the_manifest_fails_the_scope_check(tmp_path: Path) -> None:
+    rec = lc.Recorder()
+    source = FakeEs()
+    source.indices["dataobs-api-keys-v1"] = {}
+    run_dr(source, rec, tmp_path)
+    assert "the manifest and backup scope contain no secret-bearing index names" in names(rec, "fail")
+
+
+def test_restore_that_alters_data_fails(tmp_path: Path) -> None:
+    rec = lc.Recorder()
+    source = FakeEs()
+    run_dr(source, rec, tmp_path, FakeProduct(source, corrupt=True))
+    assert "a deleted index is absent before and identical after a guarded restore" in names(rec, "fail")
+
+
+def test_drill_into_a_cluster_that_is_not_clean_fails(tmp_path: Path) -> None:
+    rec = lc.Recorder()
+    source = FakeEs()
+    state = run_dr(source, rec, tmp_path)
     dirty = FakeEs(dirty=True)
-    dirty.repo = source.repo
     drill = lc.Recorder()
-    dr.phase_restore_drill(dirty, drill, state)  # type: ignore[arg-type]
+    dr.phase_restore_drill(dirty, FakeProduct(dirty, store=source.repo), drill, state)  # type: ignore[arg-type]
     assert "the new Elasticsearch starts with no DataObs data" in names(drill, "fail")
 
 
-def test_drill_detects_a_missing_migration_ledger_record() -> None:
+def test_drill_refuses_a_selection_that_is_not_explicit(tmp_path: Path) -> None:
     rec = lc.Recorder()
     source = FakeEs()
-    state = run_dr(source, rec)
+    state = run_dr(source, rec, tmp_path)
+    state["selection"] = ["dataobs-*"]
+    fresh = FakeEs()
+    fresh.indices, fresh.streams = {}, []
+    drill = lc.Recorder()
+    dr.phase_restore_drill(fresh, FakeProduct(fresh, store=source.repo), drill, state)  # type: ignore[arg-type]
+    assert "every manifest resource is restored into the new cluster through the guarded path" in names(drill, "fail")
+
+
+def test_drill_detects_a_missing_migration_ledger_record(tmp_path: Path) -> None:
+    rec = lc.Recorder()
+    source = FakeEs()
+    state = run_dr(source, rec, tmp_path)
     state["migration_ids"] = state["migration_ids"] + ["0003"]
     fresh = FakeEs()
-    fresh.repo = source.repo
+    fresh.indices, fresh.streams = {}, []
     drill = lc.Recorder()
-    dr.phase_restore_drill(fresh, drill, state)  # type: ignore[arg-type]
+    dr.phase_restore_drill(fresh, FakeProduct(fresh, store=source.repo), drill, state)  # type: ignore[arg-type]
     assert "the migration ledger is identical in the new cluster" in names(drill, "fail")
+
+
+def test_phase_scripts_call_the_product_entry_points_not_the_raw_snapshot_api() -> None:
+    text = (SCRIPTS / "dr.py").read_text()
+    assert "scripts.operations.backup_dataobs" in text and "scripts.operations.restore_dataobs" in text
+    assert "/_restore" not in text and "wait_for_completion" not in text  # no raw snapshot create or restore
+    assert "indices=selection" in text and '"dataobs-*"' in text  # the wildcard only appears as a rejected selection
+    assert 'INDICES}"' not in text.replace("INDICES}?format", "")
+    for script in ("live_phase.sh", "restore_drill.sh"):
+        body = (SCRIPTS / script).read_text()
+        assert "--manifest" in body and "--work-dir" in body
+    assert "elasticsearch==9.5.0" in WORKFLOW.read_text()
 
 
 # --- junit conversion -------------------------------------------------------------------------------------------------

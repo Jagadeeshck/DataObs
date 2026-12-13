@@ -363,7 +363,7 @@ def test_sources_cover_every_registry_evidence_type_with_known_validators():
     }
     assert set(sources) == registry_types and len(sources) == 24
     for name, spec in sources.items():
-        assert spec["environment_class"] in {"hosted", "local"}, name
+        assert spec["environment_class"] in {"hosted", "hosted_static", "local"}, name
         if spec["kind"] != "derived":
             assert spec["validator"] in VALIDATORS and spec["member"] and spec["artifact"], name
         if spec["kind"] in {"workflow_artifact", "job_result"}:

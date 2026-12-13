@@ -43,7 +43,8 @@ ES2_PASSWORD="$(random_secret)"; mask "$ES2_PASSWORD"
 run_check "a new Elasticsearch 9.5.7 with TLS and authentication starts" start_new_es
 
 live_py scripts.platform_certification.dr restore-drill --es-url "https://${es2_ip}:9200" --password-file "$PLATFORM_WORK_DIR/es-restore-password" \
-  --ca-file "$tls/ca.crt" --checks "$PHASE_CHECKS" --state "$PLATFORM_WORK_DIR/dr-state.json" --run-id "${GITHUB_RUN_ID:-0}"
+  --ca-file "$tls/ca.crt" --checks "$PHASE_CHECKS" --state "$PLATFORM_WORK_DIR/dr-state.json" --run-id "${GITHUB_RUN_ID:-0}" \
+  --work-dir "$PLATFORM_WORK_DIR" --manifest "$PLATFORM_WORK_DIR/backup-manifest.json"
 
 reinstall() {
   local fingerprint secret es2_password

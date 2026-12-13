@@ -15,6 +15,7 @@ printf 'subjectAltName=IP:%s,DNS:localhost\nextendedKeyUsage=serverAuth\nkeyUsag
 openssl x509 -req -in "$tls/keycloak.csr" -CA "$tls/ca.crt" -CAkey "$tls/ca.key" -CAcreateserial -out "$tls/keycloak.crt" -days 2 -extfile "$tls/keycloak.ext" 2>/dev/null
 chmod 644 "$tls/keycloak.crt" "$tls/keycloak.key"
 admin_password="$(random_secret)"; mask "$admin_password"
+(umask 077 && printf '%s\n' "$admin_password" >>"$PLATFORM_WORK_DIR/run-secrets.txt")
 declare -a sets=("CONSOLE_ORIGIN=${CONSOLE_ORIGIN}")
 : >"$PLATFORM_WORK_DIR/keycloak-users.env"; chmod 600 "$PLATFORM_WORK_DIR/keycloak-users.env"
 for name in PLATFORM_ADMIN TENANT_A TENANT_B TENANT_C TENANT_A_REQUESTER TENANT_A_APPROVER_1 TENANT_A_APPROVER_2 TENANT_B_APPROVER; do

@@ -10,8 +10,14 @@
 #   self_artifact      artifact uploaded earlier by the in-progress compliance run itself.
 # environment_class:
 #   hosted  the artifact proves behaviour of a running service/stack in a GitHub-hosted dispatch run.
+#   hosted_static  static verification of the exact release SHA (route-security, secret-scan, workflow-security,
+#                  dependency-report, configuration-review, contract-test only) produced by a GitHub-hosted
+#                  workflow_dispatch run on that SHA. Ranks as hosted_tested (3), never higher, and claims no
+#                  independence. Behaviour controls can never use it; see docs/security/evidence-classes.md
+#                  (security-owner approved 2026-12-13, enforced by scripts/security/evaluate_security_posture.py).
 #   local   static, unit or render-only checks, even when they ran on a GitHub-hosted runner.
-#   Forced to `local` by the builder when it does not itself run on GitHub Actions.
+#   Forced to `local` by the builder when it does not itself run on GitHub Actions. route-security stays `local`:
+#   its only consumer, SEC-AUTHZ-001, is an authorization (behaviour) control.
 # producer_status (informational, never used to compute a status):
 #   existing           the workflow in this repository already emits the member.
 #   not_yet_produced   the member is defined by a later release-prerequisites change (platform run). Until
@@ -44,7 +50,7 @@ sources:
     artifact: contracts
     member: artifacts-contracts.xml
     validator: junit
-    environment_class: local
+    environment_class: hosted_static
     producer_status: existing
   security-test:
     kind: workflow_artifact
@@ -70,7 +76,7 @@ sources:
     artifact: team-0-kubernetes-runtime-security-v1-evidence
     member: contract-report.json
     validator: state_json
-    environment_class: local
+    environment_class: hosted_static
     producer_status: existing
     note: Automated chart and manifest assertions (design decision c-5, pending security-owner approval).
   support-bundle:
@@ -87,9 +93,10 @@ sources:
     artifact: team-0-backup-restore-v1-evidence
     member: evidence.json
     validator: envelope
-    validator_args: {categories: [backup, restore, tenant-isolation]}
+    validator_args: {categories: [backup, restore, tenant-isolation, restore-guards, secret-exclusion]}
     environment_class: hosted
     producer_status: existing
+    note: tests/integration/test_beta_backup_restore.py runs the SEC-BACKUP-001 checks against real Elasticsearch (wildcard and _all restore rejected, destructive restore refused without --allow-overwrite, guarded overwrite works, run canary secret absent from scope and manifest) and validate_backup_restore_evidence.py fails closed unless every guard result is pass. The platform backup-restore phase runs the same checks through the product entry points.
   release-gate:
     kind: job_result
     workflow: beta-1-release-candidate.yml
@@ -112,7 +119,7 @@ sources:
     artifact: team-0-security-runtime-reports-raw
     member: secret-handling-report.json
     validator: state_json
-    environment_class: local
+    environment_class: hosted_static
     producer_status: existing
   audit-safety:
     kind: self_artifact
@@ -126,14 +133,14 @@ sources:
     artifact: team-0-security-runtime-reports-raw
     member: workflow-security-report.json
     validator: state_json
-    environment_class: local
+    environment_class: hosted_static
     producer_status: existing
   dependency-report:
     kind: self_artifact
     artifact: team-0-security-runtime-reports-raw
     member: dependency-report.json
     validator: state_json
-    environment_class: local
+    environment_class: hosted_static
     producer_status: existing
     note: pip-audit and pnpm audit via scripts/security/build_dependency_report.py.
   oidc-hosted:
@@ -177,7 +184,7 @@ sources:
     validator: phase_pass
     environment_class: hosted
     producer_status: not_yet_produced
-    note: Scope depends on open decision c-3. The restore-drill phase (phase-restore-drill.json) is a separate mandatory phase gated by the platform verifier.
+    note: Scope depends on open decision c-3. The phase runs the product backup/restore guards (wildcard and destructive restore rejection, secret scan). The restore-drill phase (phase-restore-drill.json) is a separate mandatory phase gated by the platform verifier.
   sbom:
     kind: workflow_artifact
     workflow: team-0-first-supported-platform-release-v1.yml

@@ -115,15 +115,12 @@ class Env:
         self.auth.add("alice-stale", permissions=BREAK_GLASS_REQUESTER, auth_age=3600)
         self.auth.add("alice-noauth", permissions=BREAK_GLASS_REQUESTER, auth_age=None)
         self.auth.add("alice-noacr", permissions=BREAK_GLASS_REQUESTER, acr=None)
-        # Approvers also hold break_glass:request so they can read requests (the GET route policy permission).
-        reader = {Permission.BREAK_GLASS_REQUEST}
+        # Approvers hold ONLY the role: read access to requests comes from break_glass:approve on GET.
         for name in ("approver1", "approver2", "approver3"):
-            self.auth.add(name, roles={"privileged_access_approver"}, extra_permissions=reader)
+            self.auth.add(name, roles={"privileged_access_approver"})
         self.auth.add("approver-weak", roles={"privileged_access_approver"}, acr="urn:dataobs:loa:1")
         self.auth.add("approver-stale", roles={"privileged_access_approver"}, auth_age=3600)
-        self.auth.add(
-            "approver-t2", roles={"privileged_access_approver"}, tenant="t2", envs={"prod"}, extra_permissions=reader
-        )
+        self.auth.add("approver-t2", roles={"privileged_access_approver"}, tenant="t2", envs={"prod"})
         self.auth.add("alice-t2", permissions=BREAK_GLASS_REQUESTER, tenant="t2", envs={"prod"})
         self.auth.add("peer-admin", roles={"tenant_admin"})
         self.auth.add("svc", is_service=True, permissions=BREAK_GLASS_REQUESTER)
@@ -937,3 +934,43 @@ def test_both_route_families_are_registered_with_the_declared_permissions():
         assert permission_for_route("POST", base + "/{request_id}/activate") == Permission.BREAK_GLASS_ACTIVATE
         for verb in ("revoke", "review", "close"):
             assert permission_for_route("POST", base + f"/{{request_id}}/{verb}") == Permission.BREAK_GLASS_REVOKE
+
+
+# ------------------------------------------------------------------------------------- approver read-only access
+@pytest.mark.parametrize("url", [BASE_URL, "/api/v1/iam/break-glass/requests"])
+def test_role_only_approver_lists_and_reads_in_own_tenant(env, url):
+    grant = env.create(url=url).json()
+    listed = env.call("GET", url, "approver1")
+    assert listed.status_code == 200
+    assert [i["grant_id"] for i in listed.json()["items"]] == [grant["grant_id"]]
+    detail = env.call("GET", f"{url}/{grant['grant_id']}", "approver1")
+    assert detail.status_code == 200 and detail.headers["etag"] == grant["etag"]
+    text = detail.text + listed.text
+    for leaked in ("Bearer", "approver1", "urn:dataobs:loa", "acr", "amr", "auth_time"):
+        assert leaked not in text.replace("approvals", "")
+
+
+def test_approver_in_another_tenant_cannot_read(env):
+    grant = env.create().json()
+    one = env.call("GET", f"{BASE_URL}/{grant['grant_id']}", "approver-t2", tenant="t1")
+    assert one.status_code == 403 and one.json()["error"]["code"] == "tenant_access_denied"
+    many = env.call("GET", BASE_URL, "approver-t2", tenant="t1")
+    assert many.status_code == 403 and many.json()["error"]["code"] == "tenant_access_denied"
+    own = env.call("GET", BASE_URL, "approver-t2", tenant="t2")
+    assert own.status_code == 200 and own.json()["items"] == []
+    assert env.call("GET", f"{BASE_URL}/{grant['grant_id']}", "approver-t2", tenant="t2").status_code == 404
+
+
+def test_role_only_approver_cannot_create_or_activate(env):
+    assert env.create("approver1", key="k-approver").status_code == 403
+    grant = env.create().json()
+    approved = env.verb(grant, "approve", "approver1")
+    assert approved.status_code == 200
+    activated = env.verb(approved.json(), "activate", "approver1", etag=approved.headers["etag"])
+    assert activated.status_code == 403
+
+
+def test_approver_read_does_not_open_other_get_routes_or_non_approvers(env):
+    assert env.call("GET", "/api/v1/iam/role-bindings", "approver1").status_code == 403
+    assert env.call("GET", BASE_URL, "peer-admin").status_code == 200  # admins unchanged
+    assert env.call("GET", BASE_URL, "alice").status_code == 200  # requester read unchanged

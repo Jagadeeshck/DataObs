@@ -299,3 +299,18 @@ def test_legacy_default_identity_semantics_without_issuer_still_hold():
     )
     assert reason_of(lambda: legacy.approve("alice", NOW)) == "self_approval"
     assert legacy.approve("bob", NOW).state == BreakGlassState.APPROVED
+
+
+def test_read_alternate_is_get_only_and_limited_to_request_routes():
+    from src.security.route_policy import permission_for_route, read_alternate_for_route
+
+    for family in ("break-glass", "privileged-access"):
+        for template in (f"/api/v1/iam/{family}/requests", f"/api/v1/iam/{family}/requests/{{request_id}}"):
+            assert permission_for_route("GET", template) == Permission.BREAK_GLASS_REQUEST
+            assert read_alternate_for_route("GET", template) == Permission.BREAK_GLASS_APPROVE
+            assert read_alternate_for_route("POST", template) is None
+    assert read_alternate_for_route("GET", "/api/v1/iam/role-bindings") is None
+    assert (
+        permission_for_route("POST", "/api/v1/iam/privileged-access/requests/{request_id}/activate")
+        == Permission.BREAK_GLASS_ACTIVATE
+    )

@@ -85,7 +85,7 @@ from src.security.authorization import authorize
 from src.security.errors import SecurityError
 from src.security.permissions import Permission
 from src.security.privileged_access import PRIVILEGED_ROLE_SET, GrantKind, PrivilegedAccessPolicy, utcnow
-from src.security.route_policy import permission_for_route, validate_policy
+from src.security.route_policy import permission_for_route, read_alternate_for_route, validate_policy
 from src.security.tenant_context import resolve_tenant_context
 from src.telemetry import telemetry_status
 
@@ -696,8 +696,12 @@ def create_app(*, settings: AppSettings | None = None, store_bundle: StoreBundle
             request.state.tenant_id = context.tenant_id
             request.state.environment = context.environment
             try:
-                authorize(principal, permission)
-                request.state.principal = principal
+                alternate = read_alternate_for_route(request.method, template)
+                if alternate is not None and alternate in principal.permissions:
+                    request.state.principal = principal
+                else:
+                    authorize(principal, permission)
+                    request.state.principal = principal
             except SecurityError as denied:
                 if denied.reason_code != "permission_denied":
                     raise

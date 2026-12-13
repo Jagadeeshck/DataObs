@@ -74,6 +74,4 @@ Authorization uses IdP claims only and role bindings are inert; standing privile
   with 403 `privileged_role_requires_grant` unless an active covering grant exists.
 * Wiring `AuthorizationResolver` into the request path is a v1.1 item. `tests/security/test_privileged_access_controls.py`
   fails if it becomes reachable from `require_auth` without this section and the control text being updated.
-* A principal that holds only `privileged_access_approver` and not `break_glass:request` cannot list or read requests
-  (the GET route policy permission); it can still approve, reject, revoke, review and close by request id.
 * Hosted evidence for SEC-PRIV-001/002 is pending; these controls are not marked PASS by source changes or local tests.

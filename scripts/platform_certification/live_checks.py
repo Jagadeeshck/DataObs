@@ -1399,6 +1399,12 @@ def phase_privileged_access(env: dict[str, Any], api_url: str, rec: Recorder) ->
         headers = {"If-Match": etag} if etag else {}
         return c.call(token, "POST", f"{path}/{grant['grant_id']}/{name}", headers=headers, **kwargs)
 
+    def approver_etag(path: str, grant: dict[str, Any]) -> str:
+        """The approver reads the request itself (read-only access) to obtain the current ETag."""
+        read = _expect(c.call(c.token(approver1, step_up=False), "GET", f"{path}/{grant['grant_id']}"), 200)
+        require(read.etag, "approver read returned no ETag")
+        return read.etag
+
     def role_request(roles: list[str], minutes: int = 60, **extra: Any) -> dict[str, Any]:
         return {
             "roles": roles,
@@ -1473,7 +1479,11 @@ def phase_privileged_access(env: dict[str, Any], api_url: str, rec: Recorder) ->
             create(PA_PATH, c.token(requester, step_up=False), role_request(["platform_admin"], starts_at=starts), key),
             201,
         )
-        st["a"], st["a_etag"], st["a_request_id"] = first.json, first.etag, first.request_id  # type: ignore[attr-defined]
+        st["a"], st["a_etag_requester"], st["a_request_id"] = (
+            first.json,
+            first.etag,
+            first.request_id,  # type: ignore[attr-defined]
+        )
         require(first.json["state"] == "requested" and first.etag, "unexpected created grant")
         replay = _expect(
             create(PA_PATH, c.token(requester, step_up=False), role_request(["platform_admin"], starts_at=starts), key),
@@ -1506,6 +1516,49 @@ def phase_privileged_access(env: dict[str, Any], api_url: str, rec: Recorder) ->
         return "requester reads own grant; a tenant-b principal is denied"
 
     rec.run("the requester can read their own request", readers)
+
+    def approver_reads() -> str:
+        grant = st["a"]
+        token = c.token(approver1, step_up=False)
+        detail = _expect(c.call(token, "GET", f"{PA_PATH}/{grant['grant_id']}"), 200)
+        require(detail.json["grant_id"] == grant["grant_id"], "approver read another grant")
+        require(detail.etag, "approver read returned no ETag")
+        listing = _expect(c.call(token, "GET", f"{PA_PATH}?state=requested"), 200)
+        require(
+            any(item.get("grant_id") == grant["grant_id"] for item in listing.json["items"]),
+            "approver list does not include the tenant request",
+        )
+        bg_listing = _expect(c.call(token, "GET", BG_PATH), 200)
+        require(isinstance(bg_listing.json.get("items"), list), "approver cannot list break-glass requests")
+        text = detail.text + listing.text
+        require(
+            "Bearer" not in text and "acr" not in detail.json and "amr" not in detail.json, "read exposes auth data"
+        )
+        require(not find_secrets_in_text(text, rec.secrets), "approver read exposed secrets or tokens")
+        # Read-only: the approver role alone can neither create nor activate.
+        _expect(create(PA_PATH, token, role_request(["security_auditor"])), 403)
+        _expect(verb(PA_PATH, grant, "activate", c.token(approver1, step_up=True), detail.etag), 403)
+        st["a_etag"] = detail.etag  # the approver obtains the ETag from its own read, not from the requester
+        require(st["a_etag"] == st["a_etag_requester"], "approver ETag differs from the requested grant")
+        return "approver lists and reads in tenant-a (200, ETag); create and activate stay 403"
+
+    rec.run("an approver can read requests in their own tenant and obtains the ETag themselves", approver_reads)
+
+    def approver_cross_tenant_read() -> str:
+        grant = st["a"]
+        token_b = c.token("tenant-b-approver", step_up=False)
+        _expect(
+            c.call(token_b, "GET", f"{PA_PATH}/{grant['grant_id']}", tenant="tenant-a"), 403, "tenant_access_denied"
+        )
+        _expect(c.call(token_b, "GET", PA_PATH, tenant="tenant-a"), 403, "tenant_access_denied")
+        own = _expect(c.call(token_b, "GET", PA_PATH, tenant="tenant-b"), 200)
+        require(
+            all(item.get("grant_id") != grant["grant_id"] for item in own.json["items"]),
+            "tenant-b approver list leaked a tenant-a request",
+        )
+        return "tenant-b approver: tenant-a read 403 tenant_access_denied; own-tenant list excludes tenant-a requests"
+
+    rec.run("an approver cannot read another tenant's requests", approver_cross_tenant_read)
 
     def events_requested() -> str:
         events = es_events_for_grant(st["a"]["grant_id"], ["privileged_access_requested"])
@@ -1752,7 +1805,8 @@ def phase_privileged_access(env: dict[str, Any], api_url: str, rec: Recorder) ->
             "duration_minutes": 30,
         }
         created = _expect(create(BG_PATH, c.token(requester, step_up=False), body), 201)
-        grant, etag = created.json, created.etag
+        grant = created.json
+        etag = approver_etag(BG_PATH, grant)
         etag = _expect(verb(BG_PATH, grant, "approve", c.token(approver1, step_up=True), etag), 200).etag
         activated = _expect(verb(BG_PATH, grant, "activate", c.token(requester, step_up=True), etag), 200)
         require(activated.json["state"] == "active", "break-glass not active")
@@ -1816,7 +1870,8 @@ def phase_privileged_access(env: dict[str, Any], api_url: str, rec: Recorder) ->
     # ---- fail closed when the audit write is unavailable
     def audit_fail_closed() -> str:
         created = _expect(create(PA_PATH, c.token(requester, step_up=False), role_request(["security_auditor"])), 201)
-        grant, etag = created.json, created.etag
+        grant = created.json
+        etag = approver_etag(PA_PATH, grant)
         approved = _expect(verb(PA_PATH, grant, "approve", c.token(approver1, step_up=True), etag), 200)
         require(approved.json["state"] == "approved", "single-approver grant not approved")
         token = c.token(requester, step_up=True)
@@ -1853,7 +1908,8 @@ def phase_privileged_access(env: dict[str, Any], api_url: str, rec: Recorder) ->
             approver2: c.token(approver2, step_up=True),
         }
         created = _expect(create(PA_PATH, tokens[requester], role_request(["platform_admin"], minutes=1)), 201)
-        grant, etag = created.json, created.etag
+        grant = created.json
+        etag = approver_etag(PA_PATH, grant)
         etag = _expect(verb(PA_PATH, grant, "approve", tokens[approver1], etag), 200).etag
         etag = _expect(verb(PA_PATH, grant, "approve", tokens[approver2], etag), 200).etag
         active = _expect(verb(PA_PATH, grant, "activate", tokens[requester], etag), 200)

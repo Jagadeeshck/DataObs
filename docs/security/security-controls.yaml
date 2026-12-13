@@ -412,7 +412,7 @@ controls:
   - development
   - standard
   - production
-  implementation_state: local_tested
+  implementation_state: hosted_tested
   required_evidence:
   - backup-hosted
   release_gate: true

@@ -93,9 +93,10 @@ sources:
     artifact: team-0-backup-restore-v1-evidence
     member: evidence.json
     validator: envelope
-    validator_args: {categories: [backup, restore, tenant-isolation]}
+    validator_args: {categories: [backup, restore, tenant-isolation, restore-guards, secret-exclusion]}
     environment_class: hosted
     producer_status: existing
+    note: tests/integration/test_beta_backup_restore.py runs the SEC-BACKUP-001 checks against real Elasticsearch (wildcard and _all restore rejected, destructive restore refused without --allow-overwrite, guarded overwrite works, run canary secret absent from scope and manifest) and validate_backup_restore_evidence.py fails closed unless every guard result is pass. The platform backup-restore phase runs the same checks through the product entry points.
   release-gate:
     kind: job_result
     workflow: beta-1-release-candidate.yml
@@ -183,7 +184,7 @@ sources:
     validator: phase_pass
     environment_class: hosted
     producer_status: not_yet_produced
-    note: Scope depends on open decision c-3. The restore-drill phase (phase-restore-drill.json) is a separate mandatory phase gated by the platform verifier.
+    note: Scope depends on open decision c-3. The phase runs the product backup/restore guards (wildcard and destructive restore rejection, secret scan). The restore-drill phase (phase-restore-drill.json) is a separate mandatory phase gated by the platform verifier.
   sbom:
     kind: workflow_artifact
     workflow: team-0-first-supported-platform-release-v1.yml

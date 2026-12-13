@@ -55,8 +55,11 @@ apply_secret dataobs-elasticsearch-fingerprint --from-literal=fingerprint="$fing
 # Generate and mask at top level. A mask emitted inside $(...) or run_check is captured, never reaches the runner and
 # would end up in the secret value or in an uploaded check detail.
 declare -a api_literals=()
+# Every secret generated for this run is also recorded (mode 600, run work dir only) so the backup phase can prove none of
+# them reached the snapshot or its manifest.
+(umask 077 && : >"$PLATFORM_WORK_DIR/run-secrets.txt")
 for secret in cursor-secret signing-secret encryption-key; do
-  value="$(random_secret)"; mask "$value"; api_literals+=("--from-literal=${secret}=${value}")
+  value="$(random_secret)"; mask "$value"; api_literals+=("--from-literal=${secret}=${value}"); printf '%s\n' "$value" >>"$PLATFORM_WORK_DIR/run-secrets.txt"
 done
 apply_secret dataobs-api "${api_literals[@]}"
 printf '{"address":"%s","version":"%s","image":"%s","ca_fingerprint_sha256":"%s"}\n' "$ES_IP" "$version" "$ES_IMAGE" "$fingerprint" >"$PLATFORM_WORK_DIR/elasticsearch.json"

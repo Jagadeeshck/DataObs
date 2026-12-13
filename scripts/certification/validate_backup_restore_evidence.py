@@ -54,6 +54,16 @@ def validate(report_path: Path, junit_path: Path) -> None:
     ]
     if mismatches:
         raise ValueError("invalid destructive restore report: " + "; ".join(mismatches))
+    guards = report.get("guards")
+    required_guards = {
+        "wildcard_restore_rejected",
+        "all_restore_rejected",
+        "destructive_restore_refused",
+        "overwrite_flag_mismatch_refused",
+        "restore_with_explicit_overwrite_works",
+    }
+    if not isinstance(guards, dict) or any(guards.get(name) != "pass" for name in required_guards):
+        raise ValueError("invalid destructive restore report: restore guard results are missing or not passing")
     for key in ("snapshot_repository", "snapshot"):
         if not isinstance(report.get(key), str) or not report[key].strip():
             raise ValueError(f"missing recovery field: {key}")

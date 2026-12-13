@@ -131,9 +131,20 @@ def test_backup_restore_evidence_validator_is_fail_closed(tmp_path: Path):
         "tenant_isolation": "pass",
         "redaction_status": "pass",
         "resources": {"dataobs-incidents-v1": {"count": 2, "sha256": "a" * 64}},
+        "guards": {
+            "wildcard_restore_rejected": "pass",
+            "all_restore_rejected": "pass",
+            "destructive_restore_refused": "pass",
+            "overwrite_flag_mismatch_refused": "pass",
+            "restore_with_explicit_overwrite_works": "pass",
+        },
     }
     report.write_text(json.dumps(good))
     validate(report, junit)
+    for broken_guards in (None, {}, good["guards"] | {"wildcard_restore_rejected": "fail"}):
+        report.write_text(json.dumps(good | {"guards": broken_guards}))
+        with pytest.raises(ValueError, match="guard"):
+            validate(report, junit)
 
     for key, value in [
         ("commit_sha", "0" * 40),

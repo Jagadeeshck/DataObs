@@ -18,7 +18,7 @@ from packages.elastic_store.manifest import migrations
 from scripts.certification.provenance import certification_commit_sha
 from scripts.operations.backup_dataobs import backup
 from scripts.operations.restore_dataobs import restore
-from scripts.operations.snapshot_common import snapshot_resources
+from scripts.operations.snapshot_common import RestoreRejected, snapshot_resources
 
 pytestmark = pytest.mark.skipif(
     os.getenv("RUN_BETA_BACKUP_RESTORE") != "1",
@@ -32,6 +32,50 @@ def _fingerprint(es: Elasticsearch, resource: str) -> tuple[int, str]:
     rows.sort(key=lambda row: row["id"])
     encoded = json.dumps(rows, sort_keys=True, separators=(",", ":")).encode()
     return len(rows), hashlib.sha256(encoded).hexdigest()
+
+
+def _rejected(code: str, call) -> str:
+    try:
+        call()
+    except RestoreRejected as rejected:
+        assert rejected.code == code, rejected.code
+        return "pass"
+    raise AssertionError(f"restore was not rejected with {code}")
+
+
+def _guard_checks(
+    es: Elasticsearch, snapshot: str, current: str, before_fingerprint: tuple[int, str]
+) -> dict[str, str]:
+    results = {
+        "wildcard_restore_rejected": _rejected(
+            "WILDCARD_SELECTION_REJECTED", lambda: restore(es, "dataobs-ci", snapshot, indices=["dataobs-*"])
+        ),
+        "all_restore_rejected": _rejected(
+            "WILDCARD_SELECTION_REJECTED", lambda: restore(es, "dataobs-ci", snapshot, indices=["_all"])
+        ),
+        "destructive_restore_refused": _rejected(
+            "DESTRUCTIVE_RESTORE_REFUSED", lambda: restore(es, "dataobs-ci", snapshot, indices=[current])
+        ),
+        "overwrite_flag_mismatch_refused": _rejected(
+            "OVERWRITE_FLAG_MISMATCH",
+            lambda: restore(es, "dataobs-ci", snapshot, indices=[current], allow_overwrite="another-snapshot"),
+        ),
+    }
+    assert _fingerprint(es, current) == before_fingerprint  # nothing changed by the rejected requests
+    es.index(
+        index=current,
+        id="tenant-a-extra",
+        document={"tenant_id": "tenant-a", "environment": "beta", "title": "x"},
+        refresh=True,
+    )
+    report = restore(es, "dataobs-ci", snapshot, indices=[current], allow_overwrite=snapshot)
+    assert report["overwrite"]["replaced"] == [current] and report["status"] == "pass"
+    for _ in range(60):
+        if es.cluster.health(wait_for_status="yellow", timeout="2s")["status"] in {"yellow", "green"}:
+            break
+    assert _fingerprint(es, current) == before_fingerprint
+    results["restore_with_explicit_overwrite_works"] = "pass"
+    return results
 
 
 def test_beta_backup_restore_exact_state_and_tenant_isolation() -> None:
@@ -67,6 +111,24 @@ def test_beta_backup_restore_exact_state_and_tenant_isolation() -> None:
     es.indices.refresh(index=f"{current},{stream}")
     before = {name: _fingerprint(es, name) for name in (current, stream)}
     snapshot = f"beta-{int(time.time())}"
+    # Negative control: a run-generated canary secret inside the backup scope must stop the backup before any snapshot.
+    canary = f"canary-{hashlib.sha256(snapshot.encode()).hexdigest()[:24]}"
+    es.index(index=current, id="canary", document={**fixtures["tenant-a"], "title": canary}, refresh=True)
+    blocked = backup(
+        es,
+        "dataobs-ci",
+        f"{snapshot}-canary",
+        repository_location="/tmp/dataobs-snapshots",
+        register_repository=True,
+        secrets=(canary.encode(),),
+    )
+    es.delete(index=current, id="canary", refresh=True)
+    assert blocked["status"] == "fail" and blocked["redaction_status"] == "fail"
+    assert canary not in json.dumps(blocked)
+    manifest_path = Path(os.environ.get("BETA_RESTORE_REPORT", "/tmp/beta-backup-restore.json")).with_suffix(
+        ".manifest.json"
+    )
+    manifest_path.parent.mkdir(parents=True, exist_ok=True)
     backup_started = time.monotonic()
     backup_report = backup(
         es,
@@ -74,7 +136,13 @@ def test_beta_backup_restore_exact_state_and_tenant_isolation() -> None:
         snapshot,
         repository_location="/tmp/dataobs-snapshots",
         register_repository=True,
+        manifest_path=manifest_path,
+        secrets=(canary.encode(),),
     )
+    manifest = json.loads(manifest_path.read_text())
+    assert current in manifest["indices"] and manifest["snapshot"] == snapshot and manifest["data_streams"]
+    assert backup_report["redaction_status"] == "pass" and backup_report["redaction_scan"]["secret_values_checked"] == 1
+    assert canary not in manifest_path.read_text()
     backup_duration = time.monotonic() - backup_started
     # Delete only registered DataObs resources selected into the snapshot.
     for resource in snapshot_resources():
@@ -88,7 +156,7 @@ def test_beta_backup_restore_exact_state_and_tenant_isolation() -> None:
     assert not es.indices.exists(index=current)
     assert not es.indices.exists(index=stream)
     restore_started = time.monotonic()
-    restore_report = restore(es, "dataobs-ci", snapshot)
+    restore_report = restore(es, "dataobs-ci", snapshot, secrets=(canary.encode(),))
     for _ in range(60):
         health = es.cluster.health(wait_for_status="yellow", timeout="2s")
         if health["status"] in {"yellow", "green"}:
@@ -107,6 +175,7 @@ def test_beta_backup_restore_exact_state_and_tenant_isolation() -> None:
         == 0
     )
     restore_duration = time.monotonic() - restore_started
+    guards = _guard_checks(es, snapshot, current, before[current])
     report = {
         "commit_sha": certification_commit_sha(),
         "snapshot_repository": "dataobs-ci",
@@ -128,7 +197,10 @@ def test_beta_backup_restore_exact_state_and_tenant_isolation() -> None:
         "tenants": ["tenant-a", "tenant-b"],
         "tenant_isolation": "pass",
         "duration_seconds": round(time.monotonic() - started, 3),
-        "redaction_status": "pass",
+        "redaction_status": (
+            "pass" if backup_report["redaction_status"] == restore_report["redaction_status"] == "pass" else "fail"
+        ),
+        "guards": guards,
     }
     output = Path(os.environ.get("BETA_RESTORE_REPORT", "/tmp/beta-backup-restore.json"))
     output.parent.mkdir(parents=True, exist_ok=True)

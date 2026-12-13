@@ -14,7 +14,8 @@ env:
   RUN_TAG: run-${{ github.run_id }}-${{ github.run_attempt }}
 jobs:
   identity:
-    runs-on: ubuntu-latest
+    # Playwright has no Chromium build for Ubuntu 26.04 (ubuntu-latest); pin to 24.04.
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
@@ -41,7 +42,8 @@ jobs:
   build-scan:
     # No registry credentials and no packages permission: SBOM and the CRITICAL vulnerability gate run before any login.
     needs: identity
-    runs-on: ubuntu-latest
+    # Playwright has no Chromium build for Ubuntu 26.04 (ubuntu-latest); pin to 24.04.
+    runs-on: ubuntu-24.04
     timeout-minutes: 45
     permissions: {contents: read}
     strategy:
@@ -109,7 +111,8 @@ jobs:
           retention-days: 1
   build-stage-sign:
     needs: [identity, build-scan]
-    runs-on: ubuntu-latest
+    # Playwright has no Chromium build for Ubuntu 26.04 (ubuntu-latest); pin to 24.04.
+    runs-on: ubuntu-24.04
     timeout-minutes: 45
     environment: release-candidate
     permissions: {contents: read, packages: write, id-token: write}
@@ -192,7 +195,8 @@ jobs:
           retention-days: 30
   install-and-certify:
     needs: [identity, build-stage-sign]
-    runs-on: ubuntu-latest
+    # Playwright has no Chromium build for Ubuntu 26.04 (ubuntu-latest); pin to 24.04.
+    runs-on: ubuntu-24.04
     timeout-minutes: 75
     permissions: {contents: read, packages: read}
     env:
@@ -292,7 +296,8 @@ jobs:
   verify:
     # Separate job and separate script: re-reads the producer artifacts and re-verifies signatures against the registry.
     needs: [identity, build-stage-sign, install-and-certify]
-    runs-on: ubuntu-latest
+    # Playwright has no Chromium build for Ubuntu 26.04 (ubuntu-latest); pin to 24.04.
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions: {contents: read, packages: read}
     steps:
@@ -326,7 +331,8 @@ jobs:
   emit:
     # Runs only after verify passed (default success() dependency semantics).
     needs: [verify]
-    runs-on: ubuntu-latest
+    # Playwright has no Chromium build for Ubuntu 26.04 (ubuntu-latest); pin to 24.04.
+    runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions: {contents: read}
     steps:
@@ -359,7 +365,8 @@ jobs:
   cleanup:
     needs: [identity, build-scan, build-stage-sign, install-and-certify, verify, emit]
     if: always()
-    runs-on: ubuntu-latest
+    # Playwright has no Chromium build for Ubuntu 26.04 (ubuntu-latest); pin to 24.04.
+    runs-on: ubuntu-24.04
     permissions: {contents: read, packages: write}
     steps:
       - uses: actions/checkout@v4
@@ -373,15 +380,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          owner="${GITHUB_REPOSITORY_OWNER,,}"
-          digest_args=()
-          if [[ -f supply-chain-out/supply-chain.json ]]; then
-            while read -r d; do digest_args+=(--digest "$d"); done < <(python -c 'import json; d=json.load(open("supply-chain-out/supply-chain.json")); print(*[c["digest"] for c in d["components"]]+[(d.get("chart") or {}).get("digest","")], sep="\n")' | grep -E '^sha256:[0-9a-f]{64}$' || true)
-          fi
-          for package in api console quality-worker pathway-worker kafka-observer charts/dataobs; do
-            name="dataobs-staging%2F${package//\//%2F}"
-            gh api --paginate "/users/${owner}/packages/container/${name}/versions" --jq '.[]' 2>/dev/null | jq -s . > /tmp/flat.json || continue
-            for id in $(python -m scripts.platform_certification.supply_chain cleanup-select --versions /tmp/flat.json --run-tag "$RUN_TAG" "${digest_args[@]}"); do
-              gh api -X DELETE "/users/${owner}/packages/container/${name}/versions/${id}"
-            done
-          done
+          # Delete only versions tagged solely with this run's RUN_TAG, created since this run started, whose digest
+          # matches. Never by digest alone: identical inputs reproduce identical digests of older published versions.
+          run_start="$(gh api "/repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}" --jq .run_started_at)"
+          python -m scripts.release.cleanup_staging_versions --owner "$GITHUB_REPOSITORY_OWNER" --run-tag "$RUN_TAG" \
+            --run-start "$run_start" --supply-chain supply-chain-out/supply-chain.json

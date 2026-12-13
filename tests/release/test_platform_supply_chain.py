@@ -104,16 +104,6 @@ def test_cli_assemble_exits_nonzero_unless_pass(tmp_path):
     assert json.loads(out.read_text())["status"] == "fail"
 
 
-def test_cleanup_selects_only_run_owned_versions():
-    versions = [
-        {"id": 1, "name": DIGEST, "metadata": {"container": {"tags": ["run-5-1"]}}},
-        {"id": 2, "name": "sha256:" + "d" * 64, "metadata": {"container": {"tags": ["run-4-1"]}}},
-        {"id": 3, "name": "sha256:" + "e" * 64, "metadata": {"container": {"tags": [f"sha256-{'b' * 64}.sig"]}}},
-        {"id": 4, "name": "sha256:" + "f" * 64, "metadata": {"container": {"tags": ["latest"]}}},
-    ]
-    assert sc.select_run_owned_versions(versions, "run-5-1", {DIGEST}) == [1, 3]
-
-
 def test_producer_output_is_not_a_platform_pass():
     """supply-chain.json is not supported-platform.json; the selector contract stays unsatisfied by this stage."""
     doc = document(all_records())
@@ -168,7 +158,8 @@ def test_signature_verification_pins_workflow_identity_and_issuer():
 def test_cleanup_always_runs_with_run_scoped_selection():
     cleanup = _wf()["jobs"]["cleanup"]
     assert cleanup["if"] == "always()"
-    assert "cleanup-select" in json.dumps(cleanup) and "RUN_TAG" in json.dumps(cleanup)
+    assert "cleanup_staging_versions" in json.dumps(cleanup) and "RUN_TAG" in json.dumps(cleanup)
+    assert "--run-start" in json.dumps(cleanup)
 
 
 def test_matrix_matches_beta_candidate_images():

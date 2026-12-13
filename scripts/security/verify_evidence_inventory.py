@@ -60,8 +60,14 @@ def verify_item(item: Mapping[str, Any], sources: Mapping[str, Any], client: Cli
         spec = sources[item["evidence_type"]]
         if item.get("checksum") != item_checksum(item):
             return "INVENTORY_ITEM_CHECKSUM_MISMATCH"
+        if item.get("environment_class") not in {spec.get("environment_class"), "local"}:
+            return "ENVIRONMENT_CLASS_NOT_IN_REGISTRY"
         run = client.run(item["workflow_run_id"])
         _check_run(item, spec, run, ctx, client)
+        if item.get("environment_class") == "hosted_static" and (
+            item.get("run_event") != run.get("event") or item.get("run_head_sha") != run.get("head_sha")
+        ):
+            return "RUN_IDENTITY_CHANGED"
         artifact = select_artifact(client.run_artifacts(run["id"]), run["id"], item["source_artifact"])
         if artifact.get("id") != item.get("source_artifact_id"):
             return "ARTIFACT_IDENTITY_CHANGED"

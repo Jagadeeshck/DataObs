@@ -13,7 +13,8 @@ from scripts.security.evaluate_security_posture import STATE_RANK, evaluate
 
 ROOT = Path(__file__).parents[2]
 SHA = "a" * 40
-# Static report producers whose class is an open security-owner decision; they must stay local until decided.
+# Static report producers. The owner approved the hosted_static class (docs/security/evidence-classes.md); each static
+# producer is local or hosted_static, never plain hosted, so a relabel needs a visible registry change.
 STATIC_MEMBERS = {
     "route-security-report.json",
     "secret-handling-report.json",
@@ -73,7 +74,8 @@ def test_local_class_sources_never_reach_hosted_tested_even_with_raised_ceiling(
     controls, sources = _load("security-controls.yaml"), _sources()
     artifacts = [_artifact(t, sources[t]["environment_class"]) for t in _all_types(controls) if t in sources]
     rows = _rows(artifacts)
-    local_types = {t for t, s in sources.items() if s["environment_class"] == "local"}
+    # hosted_static artifacts built without run identity (event, head SHA) do not qualify, so they stay below rank 3 too.
+    local_types = {t for t, s in sources.items() if s["environment_class"] in {"local", "hosted_static"}}
     checked = 0
     for c in controls["controls"]:
         if set(c["required_evidence"]) & local_types:
@@ -86,10 +88,10 @@ def test_local_class_sources_never_reach_hosted_tested_even_with_raised_ceiling(
 
 def test_artifact_labelled_hosted_for_a_local_source_is_a_provenance_defect_not_a_remap():
     # The evaluator trusts the class carried by the artifact; the source registry is where the class is fixed.
-    # Pin the static producers to local so a relabel cannot slip through without a visible registry change.
+    # Static producers may only be local or hosted_static, so a relabel cannot slip through to plain hosted.
     for name, spec in _sources().items():
         if spec.get("member") in STATIC_MEMBERS:
-            assert spec["environment_class"] == "local", name
+            assert spec["environment_class"] in {"local", "hosted_static"}, name
 
 
 @pytest.mark.parametrize("kind", ["missing", "failed", "wrong_sha"])

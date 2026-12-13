@@ -386,6 +386,8 @@ def make_item(
         "producer": PRODUCER,
         "verifier": "",
         "environment_class": env_class,
+        "run_event": str(run.get("event", "")),
+        "run_head_sha": str(run.get("head_sha", "")),
         "status": status,
         "source_artifact": spec["artifact"],
         "source_artifact_id": artifact.get("id"),

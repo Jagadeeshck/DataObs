@@ -2,7 +2,7 @@
 # Shared helpers for platform certification scripts. Source, do not execute.
 PLATFORM_WORK_DIR="${PLATFORM_WORK_DIR:-${RUNNER_TEMP:-/tmp}/dataobs-platform}"
 KIND_CLUSTER="${KIND_CLUSTER:-dataobs-platform}"
-KIND_NETWORK="${KIND_NETWORK:-kind}"
+KIND_NETWORK="${KIND_NETWORK:-${KIND_EXPERIMENTAL_DOCKER_NETWORK:-kind}}"
 PLATFORM_NAMESPACE="${PLATFORM_NAMESPACE:-dataobs}"
 PLATFORM_RELEASE="${PLATFORM_RELEASE:-dataobs}"
 mkdir -p "$PLATFORM_WORK_DIR"

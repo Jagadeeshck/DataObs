@@ -26,7 +26,7 @@ controls:
   - development
   - standard
   - production
-  implementation_state: local_tested
+  implementation_state: hosted_tested
   required_evidence:
   - token-claims-hosted
   release_gate: true
@@ -42,7 +42,7 @@ controls:
   - development
   - standard
   - production
-  implementation_state: implemented
+  implementation_state: hosted_tested
   required_evidence:
   - oidc-hosted
   release_gate: false
@@ -58,7 +58,7 @@ controls:
   - development
   - standard
   - production
-  implementation_state: local_tested
+  implementation_state: hosted_tested
   required_evidence:
   - security-test
   release_gate: false
@@ -92,7 +92,7 @@ controls:
   - development
   - standard
   - production
-  implementation_state: local_tested
+  implementation_state: hosted_tested
   required_evidence:
   - iam-governance-hosted
   - tenant-hosted
@@ -111,7 +111,7 @@ controls:
   - development
   - standard
   - production
-  implementation_state: local_tested
+  implementation_state: hosted_tested
   required_evidence:
   - tenant-hosted
   release_gate: true
@@ -128,7 +128,7 @@ controls:
   - development
   - standard
   - production
-  implementation_state: implemented
+  implementation_state: hosted_tested
   required_evidence:
   - tenant-hosted
   release_gate: true
@@ -147,7 +147,7 @@ controls:
   - development
   - standard
   - production
-  implementation_state: local_tested
+  implementation_state: hosted_tested
   required_evidence:
   - privileged-test
   release_gate: true
@@ -165,7 +165,7 @@ controls:
   - development
   - standard
   - production
-  implementation_state: local_tested
+  implementation_state: hosted_tested
   required_evidence:
   - privileged-test
   release_gate: true
@@ -182,7 +182,7 @@ controls:
   - development
   - standard
   - production
-  implementation_state: local_tested
+  implementation_state: hosted_tested
   required_evidence:
   - secret-scan
   release_gate: true
@@ -218,7 +218,7 @@ controls:
   - development
   - standard
   - production
-  implementation_state: implemented
+  implementation_state: hosted_tested
   required_evidence:
   - hosted-tls
   release_gate: true
@@ -236,7 +236,7 @@ controls:
   - development
   - standard
   - production
-  implementation_state: implemented
+  implementation_state: hosted_tested
   required_evidence:
   - configuration-review
   release_gate: false
@@ -253,7 +253,7 @@ controls:
   - development
   - standard
   - production
-  implementation_state: local_tested
+  implementation_state: hosted_tested
   required_evidence:
   - kubernetes-report
   release_gate: true
@@ -269,7 +269,7 @@ controls:
   - development
   - standard
   - production
-  implementation_state: local_tested
+  implementation_state: hosted_tested
   required_evidence:
   - kubernetes-report
   release_gate: true
@@ -321,7 +321,7 @@ controls:
   - development
   - standard
   - production
-  implementation_state: local_tested
+  implementation_state: hosted_tested
   required_evidence:
   - audit-redaction-hosted
   release_gate: true
@@ -337,7 +337,7 @@ controls:
   - development
   - standard
   - production
-  implementation_state: implemented
+  implementation_state: hosted_tested
   required_evidence:
   - sbom
   release_gate: true
@@ -353,7 +353,7 @@ controls:
   - development
   - standard
   - production
-  implementation_state: implemented
+  implementation_state: hosted_tested
   required_evidence:
   - provenance
   release_gate: true
@@ -369,7 +369,7 @@ controls:
   - development
   - standard
   - production
-  implementation_state: implemented
+  implementation_state: hosted_tested
   required_evidence:
   - signature-verification
   release_gate: true
@@ -386,7 +386,7 @@ controls:
   - development
   - standard
   - production
-  implementation_state: implemented
+  implementation_state: hosted_tested
   required_evidence:
   - vulnerability-scan
   release_gate: true
@@ -403,7 +403,7 @@ controls:
   - development
   - standard
   - production
-  implementation_state: implemented
+  implementation_state: hosted_tested
   required_evidence:
   - dependency-report
   release_gate: false
@@ -438,7 +438,7 @@ controls:
   - development
   - standard
   - production
-  implementation_state: implemented
+  implementation_state: hosted_tested
   required_evidence:
   - dr-hosted
   release_gate: true
@@ -455,7 +455,7 @@ controls:
   - development
   - standard
   - production
-  implementation_state: implemented
+  implementation_state: hosted_tested
   required_evidence:
   - release-gate
   release_gate: true
@@ -472,7 +472,7 @@ controls:
   - development
   - standard
   - production
-  implementation_state: local_tested
+  implementation_state: hosted_tested
   required_evidence:
   - contract-test
   release_gate: false
@@ -489,7 +489,7 @@ controls:
   - development
   - standard
   - production
-  implementation_state: local_tested
+  implementation_state: hosted_tested
   required_evidence:
   - support-bundle-hosted
   release_gate: false
@@ -524,7 +524,7 @@ controls:
   - development
   - standard
   - production
-  implementation_state: implemented
+  implementation_state: hosted_tested
   required_evidence:
   - evidence-verification
   release_gate: true

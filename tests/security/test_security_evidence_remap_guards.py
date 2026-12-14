@@ -159,6 +159,8 @@ def test_final_coverage_remaps_point_only_at_hosted_phase_sources():
     # passed in the local platform trial, plus SEC-BACKUP-001 (separately approved). The effective state still needs valid
     # hosted evidence on the release SHA (see test_remapped_controls_block_without_valid_current_hosted_evidence).
     assert all(controls[c]["implementation_state"] == "hosted_tested" for c in RAISED_BY_ROUTE_POLICY_COVERAGE)
+    # Owner-approved ceilings: remapped rows may declare hosted_tested (a maximum), never independently_verified.
+    assert all(controls[c]["implementation_state"] == "hosted_tested" for c in REMAPPED_BY_FINAL_COVERAGE)
     assert not any(c["implementation_state"] == "independently_verified" for c in controls.values())
     assert not any(controls[c]["implementation_state"] == "hosted_tested" for c in NOT_REMAPPED)
 

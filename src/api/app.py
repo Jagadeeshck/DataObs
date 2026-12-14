@@ -281,6 +281,10 @@ def _request_id(request: Request) -> str:
 _AUDIT_BUFFER_MAX = 1000
 
 
+# Audit scope for principals that hold a tenant with no environments (platform administrators).
+PLATFORM_AUDIT_ENVIRONMENT = "platform"
+
+
 def _record_security_event(
     request: Request,
     *,
@@ -308,9 +312,17 @@ def _record_security_event(
     unpersisted audit write is surfaced as HTTP 503 ``audit_unavailable`` and the event is retained in
     ``app.state.security_audit_unpersisted``. Read-only events (required=False) log an error and bump the
     failure counter. No event is ever dropped without an error signal.
+
+    A principal authorised for its tenant with no environments (the platform administrator) resolves to a context
+    without an environment; its events are scoped to the ``platform`` environment, the same scope the platform
+    lifecycle routes use, so they stay durable instead of failing the tenant/environment requirement.
     """
     state = request.app.state
     principal = request.state.principal
+    if environment is None and request.state.environment is None:
+        context = getattr(request.state, "tenant_context", None)
+        if context is not None and context.environment is None:
+            environment = PLATFORM_AUDIT_ENVIRONMENT
     event = AuditEvent(
         event_action=action,
         event_outcome=outcome,
@@ -799,8 +811,6 @@ def create_app(*, settings: AppSettings | None = None, store_bundle: StoreBundle
             action="last_administrator_protection_triggered",
             reason_code="last_administrator",
             category="iam",
-            # A platform-scoped principal holds no environment; record it as "platform" like the lifecycle router.
-            environment=request.state.environment or "platform",
             route=getattr(request.scope.get("route"), "path", request.url.path),
             outcome="denied",
             required=False,
@@ -839,8 +849,6 @@ def create_app(*, settings: AppSettings | None = None, store_bundle: StoreBundle
             action="privileged_access_denied",
             reason_code="privileged_role_requires_grant",
             category="iam",
-            # A platform-scoped principal holds no environment; record it as "platform" like the lifecycle router.
-            environment=request.state.environment or "platform",
             route=getattr(request.scope.get("route"), "path", request.url.path),
             outcome="denied",
             required=False,
@@ -898,8 +906,6 @@ def create_app(*, settings: AppSettings | None = None, store_bundle: StoreBundle
             action="role_binding_created",
             reason_code="binding_created",
             category="iam",
-            # A platform-scoped principal holds no environment; record it as "platform" like the lifecycle router.
-            environment=request.state.environment or "platform",
             route="/api/v1/iam/role-bindings",
             binding_id=document.binding_id,
         )
@@ -947,8 +953,6 @@ def create_app(*, settings: AppSettings | None = None, store_bundle: StoreBundle
             action="role_binding_updated",
             reason_code="binding_updated",
             category="iam",
-            # A platform-scoped principal holds no environment; record it as "platform" like the lifecycle router.
-            environment=request.state.environment or "platform",
             route="/api/v1/iam/role-bindings/{binding_id}",
             binding_id=binding_id,
         )
@@ -979,8 +983,6 @@ def create_app(*, settings: AppSettings | None = None, store_bundle: StoreBundle
             action="role_binding_disabled",
             reason_code="binding_disabled",
             category="iam",
-            # A platform-scoped principal holds no environment; record it as "platform" like the lifecycle router.
-            environment=request.state.environment or "platform",
             route="/api/v1/iam/role-bindings/{binding_id}",
             binding_id=binding_id,
         )

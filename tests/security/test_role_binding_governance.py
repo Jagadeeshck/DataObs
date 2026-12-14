@@ -234,6 +234,103 @@ def test_every_canonical_role_is_still_accepted(api) -> None:
         assert "unknown_role" not in response.text
 
 
+# --- durable audit for a platform administrator with no environments (found by the local platform trial) -----------
+PLATFORM_TENANT = "platform-no-tenant"
+
+
+class PlatformAuthenticator:
+    def authenticate(self, token):
+        if token != "platform":
+            raise SecurityError("token_missing", "An access token is required")
+        roles = frozenset({"platform_admin"})
+        return Principal(
+            subject="sub-platform",
+            issuer=ISS,
+            principal_type="user",
+            roles=roles,
+            permissions=permissions_for_roles(roles),
+            tenant_access=frozenset({TenantAccess(PLATFORM_TENANT, frozenset())}),
+        )
+
+
+@pytest.fixture()
+def durable():
+    from unittest.mock import Mock
+
+    from services.security.elasticsearch_audit_repository import ElasticsearchAuditRepository
+
+    es = Mock()
+    app = create_app()
+    app.state.authenticator = PlatformAuthenticator()
+    app.state.audit_repository = ElasticsearchAuditRepository(es)
+    return app, TestClient(app, raise_server_exceptions=False), es.options.return_value.index
+
+
+def platform_admin_binding(name: str) -> RoleBinding:
+    return RoleBinding.new(
+        issuer=ISS,
+        principal_type="user",
+        principal_id=name,
+        tenant_id=PLATFORM_TENANT,
+        environments=["production"],
+        roles=["platform_admin"],
+        actor="bootstrap",
+    )
+
+
+def indexed(index_mock) -> list[dict]:
+    return [call.kwargs["document"] for call in index_mock.call_args_list]
+
+
+def test_platform_admin_demotion_is_durably_audited_in_the_platform_scope(durable) -> None:
+    app, client, index = durable
+    repo = app.state.role_binding_repository
+    first, _second = repo.create(platform_admin_binding("a")), repo.create(platform_admin_binding("b"))
+    response = client.patch(
+        f"/api/v1/iam/role-bindings/{first.binding_id}",
+        json={"roles": ["viewer"]},
+        headers={
+            "Authorization": f"Bearer {_TOKEN_PLATFORM}",
+            "X-DataObs-Tenant": PLATFORM_TENANT,
+            "If-Match": first.etag,
+        },
+    )
+    assert response.status_code == 200, response.text
+    events = [d for d in indexed(index) if d["event_action"] == "role_binding_updated"]
+    assert len(events) == 1
+    assert events[0]["tenant_id"] == PLATFORM_TENANT and events[0]["environment"] == "platform"
+    assert app.state.security_audit_write_failures == 0
+
+
+def test_platform_admin_last_admin_refusal_is_durably_audited(durable) -> None:
+    app, client, index = durable
+    only = app.state.role_binding_repository.create(platform_admin_binding("only"))
+    response = client.delete(
+        f"/api/v1/iam/role-bindings/{only.binding_id}",
+        headers={
+            "Authorization": f"Bearer {_TOKEN_PLATFORM}",
+            "X-DataObs-Tenant": PLATFORM_TENANT,
+            "If-Match": only.etag,
+        },
+    )
+    assert response.status_code == 409 and "last_administrator" in response.text
+    actions = [d["event_action"] for d in indexed(index)]
+    assert "last_administrator_protection_triggered" in actions
+    assert app.state.security_audit_write_failures == 0
+
+
+def test_an_unscoped_event_is_still_refused_by_the_durable_repository() -> None:
+    from unittest.mock import Mock
+
+    from services.security.audit_repository import AuditEvent, AuditEventInvalid
+    from services.security.elasticsearch_audit_repository import ElasticsearchAuditRepository
+
+    with pytest.raises(AuditEventInvalid):
+        ElasticsearchAuditRepository(Mock()).append(
+            AuditEvent("role_binding_updated", "success", "binding_updated", "r1", tenant_id=PLATFORM_TENANT)
+        )
+
+
 class _AuditClient:
     """Elasticsearch client double for the real audit repository: records the documents it would index."""
 

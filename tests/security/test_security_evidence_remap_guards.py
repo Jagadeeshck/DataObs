@@ -149,7 +149,11 @@ def test_final_coverage_remaps_point_only_at_hosted_phase_sources():
             assert sources[name]["workflow"] == "team-0-first-supported-platform-release-v1.yml"
     for control_id, source in NOT_REMAPPED.items():
         assert source in controls[control_id]["required_evidence"], control_id
-    assert not any(controls[c]["implementation_state"] == "hosted_tested" for c in REMAPPED_BY_FINAL_COVERAGE)
+    # Owner-approved ceilings: remapped rows may declare hosted_tested (a maximum), never independently_verified.
+    # Held rows stay below hosted_tested until their own follow-up PR.
+    assert all(controls[c]["implementation_state"] == "hosted_tested" for c in REMAPPED_BY_FINAL_COVERAGE)
+    assert not any(c["implementation_state"] == "independently_verified" for c in controls.values())
+    assert not any(controls[c]["implementation_state"] == "hosted_tested" for c in NOT_REMAPPED)
 
 
 @pytest.mark.parametrize("kind", ["missing", "failed", "wrong_sha", "local"])

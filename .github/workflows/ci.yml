@@ -755,7 +755,7 @@ jobs:
           KAFKA_BOOTSTRAP_SERVERS: 127.0.0.1:19092
           CONNECT_URL: http://127.0.0.1:18083
           SCHEMA_REGISTRY_URL: http://127.0.0.1:18081
-        run: source certification/runtime-secrets/compose.env; export CERTIFICATION_POSTGRES_PASSWORD_FILE; mkdir -p artifacts/security && python -m pytest tests/certification/test_security.py -q --junitxml=artifacts/security/results.xml
+        run: source certification/runtime-secrets/compose.env; export CERTIFICATION_POSTGRES_PASSWORD_FILE; mkdir -p artifacts/security && python -m pytest tests/certification/test_security.py tests/security/test_audit_persistence.py -q --junitxml=artifacts/security/results.xml
       - name: Diagnostics and memory
         if: always()
         run: source certification/runtime-secrets/compose.env || true; export CERTIFICATION_POSTGRES_PASSWORD_FILE; mkdir -p artifacts/security; docker stats --no-stream > artifacts/security/container-memory.txt || true; docker compose -f docker-compose.certification.yml --profile cert-security logs --no-color > artifacts/security/redacted.log || true

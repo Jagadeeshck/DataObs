@@ -43,7 +43,7 @@ sources:
     validator_args: {testcase_regex: audit}
     environment_class: local
     producer_status: existing
-    note: Requires an executed passing test case whose name contains "audit"; missing today, so it fails with NO_MATCHING_TESTCASE.
+    note: Requires an executed passing test case with "audit" in its class or test name. S2 run 49174310410 had none (NO_MATCHING_TESTCASE), so the certification-security job now also runs tests/security/test_audit_persistence.py into the same results.xml (real unit tests of scoped, redacted, fail-closed audit persistence). The regex is unchanged. Not remapped to the platform audit-redaction phase, which proves one IAM action (role-binding create) emits a durable event with tenant and request id, not the tenant, credential, remediation, release and recovery coverage SEC-AUDIT-001 states. It is local class and can never support a hosted_tested claim.
   contract-test:
     kind: workflow_artifact
     workflow: ci.yml
@@ -87,6 +87,7 @@ sources:
     validator: state_json
     environment_class: local
     producer_status: existing
+    note: supportability-contracts.json is a constant pass document with the SHA, written by generate_supportability_evidence.py; it does not exercise the support bundle collector, so it stays local and is not a hosted behaviour proof.
   backup-hosted:
     kind: workflow_artifact
     workflow: beta-backup-restore.yml
@@ -96,7 +97,7 @@ sources:
     validator_args: {categories: [backup, restore, tenant-isolation, restore-guards, secret-exclusion]}
     environment_class: hosted
     producer_status: existing
-    note: tests/integration/test_beta_backup_restore.py runs the SEC-BACKUP-001 checks against real Elasticsearch (wildcard and _all restore rejected, destructive restore refused without --allow-overwrite, guarded overwrite works, run canary secret absent from scope and manifest) and validate_backup_restore_evidence.py fails closed unless every guard result is pass. The platform backup-restore phase runs the same checks through the product entry points.
+    note: tests/integration/test_beta_backup_restore.py runs the SEC-BACKUP-001 checks against real Elasticsearch (wildcard and _all restore rejected, destructive restore refused without --allow-overwrite, guarded overwrite works, run canary secret absent from scope and manifest) and validate_backup_restore_evidence.py fails closed unless every guard result is pass. The platform backup-restore phase runs the same checks through the product entry points. The workflow uploads only evidence/evidence.json and evidence/results (the tracked evidence/ directory holds repeated base names and caused duplicate_archive_member in S2 run 49174324019). The categories come from the single executed destructive test (tenant isolation, canary-blocked backup, manifest free of the canary) plus the validated guard results.
   release-gate:
     kind: job_result
     workflow: beta-1-release-candidate.yml

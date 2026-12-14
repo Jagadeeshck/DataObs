@@ -799,6 +799,8 @@ def create_app(*, settings: AppSettings | None = None, store_bundle: StoreBundle
             action="last_administrator_protection_triggered",
             reason_code="last_administrator",
             category="iam",
+            # A platform-scoped principal holds no environment; record it as "platform" like the lifecycle router.
+            environment=request.state.environment or "platform",
             route=getattr(request.scope.get("route"), "path", request.url.path),
             outcome="denied",
             required=False,
@@ -837,6 +839,8 @@ def create_app(*, settings: AppSettings | None = None, store_bundle: StoreBundle
             action="privileged_access_denied",
             reason_code="privileged_role_requires_grant",
             category="iam",
+            # A platform-scoped principal holds no environment; record it as "platform" like the lifecycle router.
+            environment=request.state.environment or "platform",
             route=getattr(request.scope.get("route"), "path", request.url.path),
             outcome="denied",
             required=False,
@@ -894,6 +898,8 @@ def create_app(*, settings: AppSettings | None = None, store_bundle: StoreBundle
             action="role_binding_created",
             reason_code="binding_created",
             category="iam",
+            # A platform-scoped principal holds no environment; record it as "platform" like the lifecycle router.
+            environment=request.state.environment or "platform",
             route="/api/v1/iam/role-bindings",
             binding_id=document.binding_id,
         )
@@ -941,6 +947,8 @@ def create_app(*, settings: AppSettings | None = None, store_bundle: StoreBundle
             action="role_binding_updated",
             reason_code="binding_updated",
             category="iam",
+            # A platform-scoped principal holds no environment; record it as "platform" like the lifecycle router.
+            environment=request.state.environment or "platform",
             route="/api/v1/iam/role-bindings/{binding_id}",
             binding_id=binding_id,
         )
@@ -971,6 +979,8 @@ def create_app(*, settings: AppSettings | None = None, store_bundle: StoreBundle
             action="role_binding_disabled",
             reason_code="binding_disabled",
             category="iam",
+            # A platform-scoped principal holds no environment; record it as "platform" like the lifecycle router.
+            environment=request.state.environment or "platform",
             route="/api/v1/iam/role-bindings/{binding_id}",
             binding_id=binding_id,
         )

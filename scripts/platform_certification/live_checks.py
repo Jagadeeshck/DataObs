@@ -382,6 +382,7 @@ def load_env(work_dir: Path) -> dict[str, Any]:
         "alt_issuer": keycloak.get("alt_issuer"),
         "alt_password": passwords.get("PASSWORD_ALT_REALM_USER"),
         "no_role_password": passwords.get("PASSWORD_NO_ROLE"),
+        "workflow_approver_password": passwords.get("PASSWORD_WORKFLOW_APPROVER"),
         "keycloak_ip": keycloak["address"],
         "es_ip": elasticsearch["address"],
         "es_fingerprint": elasticsearch["ca_fingerprint_sha256"],
@@ -399,6 +400,7 @@ def make_recorder(env: dict[str, Any]) -> Recorder:
             *env.get("otp_secrets", {}).values(),
             env.get("alt_password") or "",
             env.get("no_role_password") or "",
+            env.get("workflow_approver_password") or "",
         ]
     )
 
@@ -1503,7 +1505,9 @@ REMEDIATION_STREAMS = {
     "remediation_action": "logs-dataobs.remediation_action-default",
     "approval_event": "logs-dataobs.approval_event-default",
 }
-REMEDIATION_APPROVER = "tenant-a-approver-1"
+# Second tenant-a principal holding workflows:approve (role workflow_approver); the step-up approvers hold only
+# privileged_access_approver, which cannot decide remediation approvals.
+REMEDIATION_APPROVER = "tenant-a-workflow-approver"
 
 
 def remediation_flow(
@@ -1652,7 +1656,7 @@ def remediation_flow(
         rec.run("the requester cannot approve their own remediation", self_approval)
 
         def approve() -> str:
-            user, password = REMEDIATION_APPROVER, env.get("privileged_users", {}).get(REMEDIATION_APPROVER)
+            user, password = REMEDIATION_APPROVER, env.get("workflow_approver_password")
             require(bool(password), "realm has no second tenant-a principal to approve; flow not exercised")
             rec.add_secret(password)
             tokens[user] = OidcClient(env["issuer"], context).login(user, password)
@@ -2099,6 +2103,13 @@ def collect_telemetry(
     return text, text.count(marker)
 
 
+def clean_telemetry_findings(text: str, run_secrets: list[str], canary: str) -> list[str]:
+    """Leak classes in exported telemetry. The planted canary is registered as a secret only so the recorder scrubs it
+    from output; it is expected in the export (the negative control asserts it). Every other run secret must be absent.
+    """
+    return scan_leaks(text, [s for s in run_secrets if s != canary])
+
+
 def phase_telemetry_leak(
     env: dict[str, Any], api_url: str, rec: Recorder, *, kube_context: str, namespace: str
 ) -> None:
@@ -2173,7 +2184,7 @@ def phase_telemetry_leak(
         return
 
     def clean_scan() -> str:
-        found = scan_leaks(held["text"], rec.secrets)
+        found = clean_telemetry_findings(held["text"], rec.secrets, canary)
         require(not found, f"exported telemetry contains: {', '.join(sorted(set(found)))}")
         return "no tokens, passwords, JWT, bearer, cookie or private-key material in exported telemetry"
 
@@ -2396,6 +2407,17 @@ def openapi_operations(document: dict[str, Any]) -> list[tuple[str, str]]:
     return sorted((m.upper(), p) for p, item in paths.items() for m in item if m in ROUTE_METHODS)
 
 
+def runtime_template(method: str, openapi_template: str) -> str:
+    """The route template the API authorises against. OpenAPI drops Starlette path converters (``{name:path}`` is
+    published as ``{name}``) but the runtime policy keys keep them, so map back to the registered explicit key."""
+    from src.security.route_policy import EXPLICIT_ROUTES
+
+    for explicit_method, explicit_template in EXPLICIT_ROUTES:
+        if explicit_method == method and re.sub(r"\{([^}:]+):[^}]+\}", r"{\1}", explicit_template) == openapi_template:
+            return explicit_template
+    return openapi_template
+
+
 def concrete_path(template: str) -> str:
     return re.sub(r"\{[^}]+\}", PROBE_SEGMENT, template)
 
@@ -2461,7 +2483,7 @@ def phase_route_authz(env: dict[str, Any], api_url: str, rec: Recorder) -> None:
         problems = []
         for method, template in protected:
             try:
-                permission = permission_for_route(method, template)
+                permission = permission_for_route(method, runtime_template(method, template))
             except LookupError:
                 problems.append(f"{method} {template}")
                 continue

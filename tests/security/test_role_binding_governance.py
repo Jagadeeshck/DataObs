@@ -224,3 +224,58 @@ def test_every_canonical_role_is_still_accepted(api) -> None:
         )
         assert response.status_code in (201, 403), response.text  # 403: privileged roles need a grant, not unknown_role
         assert "unknown_role" not in response.text
+
+
+class _AuditClient:
+    """Elasticsearch client double for the real audit repository: records the documents it would index."""
+
+    def __init__(self) -> None:
+        self.documents: list[dict[str, Any]] = []
+
+    def options(self, **_kw: Any) -> "_AuditClient":
+        return self
+
+    def index(self, *, index: str, document: dict[str, Any], op_type: str) -> None:
+        self.documents.append(document)
+
+
+class PlatformAdminAuthenticator:
+    """A platform administrator token like the certification realm's: no environment in its access claim."""
+
+    def authenticate(self, token):
+        roles = frozenset({"platform_admin"})
+        return Principal(
+            subject="sub-platform-admin",
+            issuer=ISS,
+            principal_type="user",
+            roles=roles,
+            permissions=permissions_for_roles(roles),
+            tenant_access=frozenset({TenantAccess("t1", frozenset())}),
+        )
+
+
+def test_platform_admin_role_binding_mutations_are_durably_audited_without_an_environment() -> None:
+    """Live iam-governance regression: the real audit repository refuses an event with no environment, which turned a
+    committed demotion into 503 audit_unavailable. Platform-scoped events are recorded as environment "platform"."""
+    from services.security.elasticsearch_audit_repository import ElasticsearchAuditRepository
+
+    app = create_app()
+    app.state.authenticator = PlatformAdminAuthenticator()
+    client = _AuditClient()
+    app.state.audit_repository = ElasticsearchAuditRepository(client)
+    http = TestClient(app, raise_server_exceptions=False)
+    first, second = seed_admin(app, "a"), seed_admin(app, "b")
+    auth = {"Authorization": "Bearer platform", "X-DataObs-Tenant": "t1"}
+    demoted = http.patch(
+        f"/api/v1/iam/role-bindings/{second.binding_id}",
+        json={"roles": ["viewer"]},
+        headers={**auth, "If-Match": second.etag},
+    )
+    assert demoted.status_code == 200, demoted.text
+    refused = http.delete(f"/api/v1/iam/role-bindings/{first.binding_id}", headers={**auth, "If-Match": first.etag})
+    assert refused.status_code == 409 and "last_administrator" in refused.text
+    by_action = {d["event_action"]: d for d in client.documents}
+    assert {"role_binding_updated", "last_administrator_protection_triggered"} <= set(by_action)
+    assert by_action["role_binding_updated"]["environment"] == "platform"
+    assert app.state.security_audit_write_failures == 0
+    assert not app.state.security_audit_unpersisted

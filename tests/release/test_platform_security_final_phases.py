@@ -315,7 +315,7 @@ def run_coverage(
         "es_ip": "127.0.0.1",
         "es_password": "es-secret-pw",
         "issuer": ISSUER,
-        "privileged_users": {} if no_approver else {lc.REMEDIATION_APPROVER: "approver-pw"},
+        "workflow_approver_password": None if no_approver else "approver-pw",
     }
     rec = lc.Recorder()
     lc.phase_audit_coverage(env, "http://api", rec)
@@ -577,7 +577,7 @@ def rendered_realm() -> dict[str, Any]:
     from scripts.platform_certification import render
 
     values = {"CONSOLE_ORIGIN": "http://127.0.0.1:18081", "SIGNING_KEY": "KEYBODY", "SIGNING_CERT": "CERTBODY"}
-    for name in ("PLATFORM_ADMIN", "TENANT_A", "TENANT_B", "TENANT_C", "NO_ROLE"):
+    for name in ("PLATFORM_ADMIN", "TENANT_A", "TENANT_B", "TENANT_C", "NO_ROLE", "WORKFLOW_APPROVER"):
         values[f"PASSWORD_{name}"] = "pw"
     for name in ("TENANT_A_REQUESTER", "TENANT_A_APPROVER_1", "TENANT_A_APPROVER_2", "TENANT_B_APPROVER"):
         values[f"PASSWORD_{name}"], values[f"OTP_SECRET_{name}"] = "pw", "otp"

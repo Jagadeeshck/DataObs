@@ -86,3 +86,12 @@ def test_telemetry_scan_detects_a_planted_canary_and_clean_text_passes() -> None
     assert not live_checks.scan_leaks(text.replace(canary, ""), ["unrelated-secret-value"])
     token = live_checks.make_fake_jwt()
     assert live_checks.scan_leaks(json.dumps({"attr": token}), [])
+
+
+def test_clean_scan_ignores_only_the_planted_canary() -> None:
+    """Live telemetry-leak regression: the canary is a registered (scrubbed) secret, so a plain scan flagged it."""
+    canary, secret = "CANARYTELEM0123456789abcdef", "run-password-value-0123"
+    exported = json.dumps({"dataobs.request.id": canary, "http.route": "/api/v1/auth/me"})
+    assert live_checks.clean_telemetry_findings(exported, [secret, canary], canary) == []
+    leaked = json.dumps({"dataobs.request.id": canary, "attr": secret})
+    assert live_checks.clean_telemetry_findings(leaked, [secret, canary], canary) == ["known secret value"]

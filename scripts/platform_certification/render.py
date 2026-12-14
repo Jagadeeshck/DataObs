@@ -28,6 +28,8 @@ GROUP_ROLE_MAPPINGS = {
     "dataobs-operators": ["operator"],
     "dataobs-viewers": ["viewer"],
     "dataobs-privileged-approvers": ["privileged_access_approver"],
+    # Second tenant-a principal for the approval-bound remediation flow (workflows:approve), separate from step-up users.
+    "dataobs-workflow-approvers": ["workflow_approver"],
 }
 PLATFORM_ADMIN_GROUPS = ["dataobs-platform-admins"]
 # otel/opentelemetry-collector-contrib:0.139.0 (upstream index digest). The collector is enabled in this certification

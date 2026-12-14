@@ -231,3 +231,32 @@ def test_realm_has_a_role_less_user_with_required_claims() -> None:
     }
     assert user["credentials"][0]["value"] == "x-placeholder"
     assert len(realm["clients"]) >= 1 and realm["clientScopes"]
+
+
+def test_openapi_templates_map_back_to_path_converter_policy_keys() -> None:
+    """Live route-authz regression: OpenAPI publishes ``{asset_id:path}`` as ``{asset_id}``."""
+    published = "/api/data-observability/assets/{asset_id}/health"
+    runtime = lc.runtime_template("GET", published)
+    assert runtime == "/api/data-observability/assets/{asset_id:path}/health"
+    assert permission_for_route("GET", runtime) is not None
+    assert lc.runtime_template("POST", published) == published  # method-specific, never a cross-method match
+    assert lc.runtime_template("GET", "/api/v1/streams") == "/api/v1/streams"
+
+
+def test_realm_has_a_tenant_a_workflow_approver_for_remediation() -> None:
+    from scripts.platform_certification import render
+    from src.security.permissions import Permission
+    from src.security.roles import permissions_for_roles
+
+    values = {"CONSOLE_ORIGIN": "https://c.invalid", "SIGNING_KEY": "k", "SIGNING_CERT": "c"}
+    template = (ROOT / "tests/platform/keycloak-realm.json.tmpl").read_text()
+    for name in set(__import__("re").findall(r"@@([A-Z0-9_]+)@@", template)) - set(values):
+        values[name] = "x-placeholder"
+    realm = json.loads(render.render_template(template, values))
+    user = next(u for u in realm["users"] if u["username"] == lc.REMEDIATION_APPROVER)
+    roles = {r for g in user["groups"] for r in render.GROUP_ROLE_MAPPINGS[g]}
+    granted = permissions_for_roles(roles)
+    assert Permission.WORKFLOWS_APPROVE in granted
+    assert Permission.BREAK_GLASS_APPROVE not in granted and Permission.WORKFLOWS_EXECUTE not in granted
+    assert json.loads(user["attributes"]["dataobs_access"][0])["tenant_id"] == "tenant-a"
+    assert "WORKFLOW_APPROVER" in (ROOT / "scripts/platform_certification/start_keycloak.sh").read_text()

@@ -55,7 +55,8 @@
     {"name": "dataobs-tenant-admins"},
     {"name": "dataobs-operators"},
     {"name": "dataobs-viewers"},
-    {"name": "dataobs-privileged-approvers"}
+    {"name": "dataobs-privileged-approvers"},
+    {"name": "dataobs-workflow-approvers"}
   ],
   "clientScopes": [
     {
@@ -346,6 +347,17 @@
       "credentials": [{"type": "password", "value": "@@PASSWORD_NO_ROLE@@", "temporary": false}],
       "groups": [],
       "attributes": {"dataobs_access": ["{\"tenant_id\":\"tenant-c\",\"environments\":[\"production\"]}"]}
+    },
+    {
+      "username": "tenant-a-workflow-approver",
+      "enabled": true,
+      "emailVerified": true,
+      "email": "tenant-a-workflow-approver@dataobs.invalid",
+      "firstName": "Tenant",
+      "lastName": "A Workflow Approver",
+      "credentials": [{"type": "password", "value": "@@PASSWORD_WORKFLOW_APPROVER@@", "temporary": false}],
+      "groups": ["dataobs-workflow-approvers"],
+      "attributes": {"dataobs_access": ["{\"tenant_id\":\"tenant-a\",\"environments\":[\"production\"]}"]}
     },
     {
       "username": "tenant-a-requester",

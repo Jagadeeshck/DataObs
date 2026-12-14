@@ -16,6 +16,9 @@ from src.security.errors import SecurityError
 from src.security.models import Principal, TenantAccess
 from src.security.roles import ROLE_PERMISSIONS, permissions_for_roles
 
+_TOKEN_ADMIN = "admin"
+_TOKEN_PLATFORM = "platform"
+
 ISS = "https://idp.example.test/realms/dataobs"
 
 
@@ -146,7 +149,12 @@ def api():
 
 
 def headers(**extra: str) -> dict[str, str]:
-    return {"Authorization": "Bearer admin", "X-DataObs-Tenant": "t1", "X-DataObs-Environment": "prod", **extra}
+    return {
+        "Authorization": f"Bearer {_TOKEN_ADMIN}",
+        "X-DataObs-Tenant": "t1",
+        "X-DataObs-Environment": "prod",
+        **extra,
+    }
 
 
 def seed_admin(app, name: str = "root") -> RoleBinding:
@@ -281,7 +289,11 @@ def test_platform_admin_demotion_is_durably_audited_in_the_platform_scope(durabl
     response = client.patch(
         f"/api/v1/iam/role-bindings/{first.binding_id}",
         json={"roles": ["viewer"]},
-        headers={"Authorization": "Bearer platform", "X-DataObs-Tenant": PLATFORM_TENANT, "If-Match": first.etag},
+        headers={
+            "Authorization": f"Bearer {_TOKEN_PLATFORM}",
+            "X-DataObs-Tenant": PLATFORM_TENANT,
+            "If-Match": first.etag,
+        },
     )
     assert response.status_code == 200, response.text
     events = [d for d in indexed(index) if d["event_action"] == "role_binding_updated"]
@@ -295,7 +307,11 @@ def test_platform_admin_last_admin_refusal_is_durably_audited(durable) -> None:
     only = app.state.role_binding_repository.create(platform_admin_binding("only"))
     response = client.delete(
         f"/api/v1/iam/role-bindings/{only.binding_id}",
-        headers={"Authorization": "Bearer platform", "X-DataObs-Tenant": PLATFORM_TENANT, "If-Match": only.etag},
+        headers={
+            "Authorization": f"Bearer {_TOKEN_PLATFORM}",
+            "X-DataObs-Tenant": PLATFORM_TENANT,
+            "If-Match": only.etag,
+        },
     )
     assert response.status_code == 409 and "last_administrator" in response.text
     actions = [d["event_action"] for d in indexed(index)]

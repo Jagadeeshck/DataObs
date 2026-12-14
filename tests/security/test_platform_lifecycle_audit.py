@@ -11,6 +11,8 @@ from src.security.errors import SecurityError
 from src.security.models import Principal, TenantAccess
 from src.security.roles import permissions_for_roles
 
+_TOKEN_PLATFORM = "platform"
+
 PLATFORM_TENANT = "platform-no-tenant"
 SHA = "a" * 40
 
@@ -51,7 +53,7 @@ def env():
 
 def call(client, method, path, request_id, *, headers=None, **kwargs):
     merged = {
-        "Authorization": "Bearer platform",
+        "Authorization": f"Bearer {_TOKEN_PLATFORM}",
         "X-DataObs-Tenant": PLATFORM_TENANT,
         "X-Request-ID": request_id,
         "Idempotency-Key": f"key-{request_id}",

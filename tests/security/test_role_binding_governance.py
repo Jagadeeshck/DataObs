@@ -16,6 +16,9 @@ from src.security.errors import SecurityError
 from src.security.models import Principal, TenantAccess
 from src.security.roles import ROLE_PERMISSIONS, permissions_for_roles
 
+_TOKEN_ADMIN = "admin"
+_TOKEN_PLATFORM = "platform"
+
 ISS = "https://idp.example.test/realms/dataobs"
 
 
@@ -146,7 +149,12 @@ def api():
 
 
 def headers(**extra: str) -> dict[str, str]:
-    return {"Authorization": "Bearer admin", "X-DataObs-Tenant": "t1", "X-DataObs-Environment": "prod", **extra}
+    return {
+        "Authorization": f"Bearer {_TOKEN_ADMIN}",
+        "X-DataObs-Tenant": "t1",
+        "X-DataObs-Environment": "prod",
+        **extra,
+    }
 
 
 def seed_admin(app, name: str = "root") -> RoleBinding:
@@ -265,7 +273,7 @@ def test_platform_admin_role_binding_mutations_are_durably_audited_without_an_en
     app.state.audit_repository = ElasticsearchAuditRepository(client)
     http = TestClient(app, raise_server_exceptions=False)
     first, second = seed_admin(app, "a"), seed_admin(app, "b")
-    auth = {"Authorization": "Bearer platform", "X-DataObs-Tenant": "t1"}
+    auth = {"Authorization": f"Bearer {_TOKEN_PLATFORM}", "X-DataObs-Tenant": "t1"}
     demoted = http.patch(
         f"/api/v1/iam/role-bindings/{second.binding_id}",
         json={"roles": ["viewer"]},

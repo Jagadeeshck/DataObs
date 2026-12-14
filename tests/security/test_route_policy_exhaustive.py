@@ -25,6 +25,8 @@ from src.security.permissions import Permission
 from src.security.roles import permissions_for_roles
 from src.security.route_policy import DEVELOPMENT_DOCS_ROUTES, PUBLIC_ROUTES, permission_for_route
 
+_TOKEN_UNKNOWN = "nobody"
+
 ISS = "https://idp.example.test/realms/dataobs"
 
 
@@ -327,7 +329,7 @@ def test_docs_disabled_and_openapi_authenticated_in_poc_and_production(env):
     for path in ("/docs", "/redoc", "/docs/oauth2-redirect"):
         assert client.get(path).status_code == 404, path
     assert client.get("/openapi.json").status_code == 401
-    assert client.get("/openapi.json", headers={"Authorization": "Bearer nobody"}).status_code == 401
+    assert client.get("/openapi.json", headers={"Authorization": f"Bearer {_TOKEN_UNKNOWN}"}).status_code == 401
     assert _call(client, "GET", "/openapi.json", "collector").status_code == 403
     for role in ("viewer", "operator", "tenant_admin", "platform_admin"):
         response = _call(client, "GET", "/openapi.json", role)

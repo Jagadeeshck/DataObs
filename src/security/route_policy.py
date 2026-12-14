@@ -15,6 +15,17 @@ PUBLIC_ROUTES = frozenset(
     {("GET", "/livez"), ("GET", "/startupz"), ("GET", "/readyz"), ("GET", "/health"), ("GET", "/api/v1/auth/config")}
 )
 
+# Interactive API documentation is served unauthenticated ONLY in development and test (create_app registers none
+# of these in poc/production). Reviewed allow-list: the coverage check treats these as public in those two modes.
+DEVELOPMENT_DOCS_ROUTES = frozenset(
+    {
+        ("GET", "/docs"),
+        ("GET", "/docs/oauth2-redirect"),
+        ("GET", "/redoc"),
+        ("GET", "/openapi.json"),
+    }
+)
+
 # Legacy templates are deliberately enumerated while the API converges on /api/v1.
 EXPLICIT_ROUTES = {
     ("POST", "/api/v1/incident-automation/approvals"): Permission.WORKFLOWS_EXECUTE,
@@ -53,6 +64,18 @@ EXPLICIT_ROUTES = {
     ("GET", "/api/v1/events/stream"): Permission.AUTH_READ,
     ("GET", "/strategy/enterprise-backlog"): Permission.PLATFORM_ADMIN,
     ("GET", "/api/v1/platform/{section}"): Permission.PLATFORM_OPERATIONS_READ,
+    ("GET", "/api/v1/platform/compatibility"): Permission.PLATFORM_OPERATIONS_READ,
+    ("GET", "/api/v1/platform/upgrade-readiness"): Permission.PLATFORM_OPERATIONS_READ,
+    # poc/production: the OpenAPI document is authenticated (docs/redoc are not registered at all).
+    ("GET", "/openapi.json"): Permission.PLATFORM_OPERATIONS_READ,
+    # Read-only compute: compares stored samples a streams:read holder can already list, writes nothing.
+    ("POST", "/api/v1/streams/{resource_id}/compare"): Permission.STREAMS_READ,
+    ("POST", "/api/v1/stream-clusters/{resource_id}/compare"): Permission.STREAMS_READ,
+    ("POST", "/api/v1/consumer-groups/{resource_id}/compare"): Permission.STREAMS_READ,
+    # Bounded read-only graph traversal; POST only carries the anchor body.
+    ("POST", "/api/v1/stream-investigation/blast-radius"): Permission.STREAMS_READ,
+    # Persists the approval-bound automation preview (first step of the approval chain); executes nothing.
+    ("POST", "/api/v1/incident-workbench/{incident_id}/actions/preview"): Permission.WORKFLOWS_EXECUTE,
 }
 
 
@@ -79,6 +102,15 @@ def _rule(
 ) -> RouteRule:
     return RouteRule(frozenset(methods.split()), re.compile(r"^" + pattern + r"$"), read, write or read, read_alternate)
 
+
+# Deprecated monitor-* aliases are decorated on the same handlers as the canonical /quality/* routes.
+_QUALITY_ALIASES = r"monitor-(?:coverage|recommendations|runtime)"
+
+_STREAM_READ_ROOTS = (
+    r"streams?|stream-connectors?|stream-intelligence|stream-detectors?|kafka|topics?|connectors?|schemas?"
+    r"|stream-clusters|consumer-groups|schema-subjects|stream-events|stream-topology|stream-investigation"
+    r"|stream-slos|pathway-slos|reliability"
+)
 
 RULES = (
     _rule("GET HEAD", r"/api/v1/dbt(?:/.*)?", Permission.JOBS_READ),
@@ -164,11 +196,12 @@ RULES = (
         Permission.LINEAGE_READ,
         Permission.LINEAGE_WRITE,
     ),
-    _rule("GET HEAD", r"/api(?:/v1)?/(?:quality|rules?)(?:/.*)?", Permission.QUALITY_READ),
+    _rule("GET HEAD", r"/api(?:/v1)?/(?:quality|rules?|%s)(?:/.*)?" % _QUALITY_ALIASES, Permission.QUALITY_READ),
     _rule("POST", r"/api(?:/v1)?/(?:quality|rules?)(?:/.*)?/(?:run|executions?)", Permission.QUALITY_EXECUTE),
     _rule(
         "POST PUT PATCH DELETE",
-        r"/api(?:/v1)?/(?:quality|rules?)(?:/.*)?",
+        # A trailing /run or /execution(s) is an execution (rule above), never a plain write: keep exactly one match.
+        r"/api(?:/v1)?/(?:quality|rules?|%s)(?!(?:/.*)?/(?:run|executions?)$)(?:/.*)?" % _QUALITY_ALIASES,
         Permission.QUALITY_READ,
         Permission.QUALITY_WRITE,
     ),
@@ -176,7 +209,7 @@ RULES = (
     _rule("POST", r"/api(?:/v1)?/monitors?(?:/.*)?/run", Permission.MONITORS_EXECUTE),
     _rule(
         "POST PUT PATCH DELETE",
-        r"/api(?:/v1)?/(?:monitors?|baselines?)(?:/.*)?",
+        r"/api(?:/v1)?/(?:monitors?|baselines?)(?!(?:/.*)?/run$)(?:/.*)?",
         Permission.MONITORS_READ,
         Permission.MONITORS_WRITE,
     ),
@@ -193,7 +226,7 @@ RULES = (
     ),
     _rule(
         "GET HEAD",
-        r"/api(?:/v1)?/(?:streams?|stream-connectors?|stream-intelligence|stream-detectors?|kafka|topics?|connectors?|schemas?)(?:/.*)?",
+        r"/api(?:/v1)?/(?:%s)(?:/.*)?" % _STREAM_READ_ROOTS,
         Permission.STREAMS_READ,
     ),
     _rule(
@@ -202,14 +235,22 @@ RULES = (
         Permission.STREAMS_READ,
         Permission.STREAMS_EXECUTE,
     ),
+    # SLO definitions: no streams write/configure permission exists, so streams:execute (operator and admins).
+    # Other new stream roots stay read-only here: a new write fails closed until deliberately registered.
+    _rule(
+        "POST PUT PATCH DELETE",
+        r"/api(?:/v1)?/(?:stream-slos|pathway-slos)(?:/.*)?",
+        Permission.STREAMS_READ,
+        Permission.STREAMS_EXECUTE,
+    ),
     _rule(
         "GET HEAD",
-        r"/api(?:/v1)?/(?:incidents?|findings?|incident-correlation|incident-floods|incident-automation)(?:/.*)?",
+        r"/api(?:/v1)?/(?:incidents?|findings?|incident-correlation|incident-floods|incident-automation|incident-workbench)(?:/.*)?",
         Permission.INCIDENTS_READ,
     ),
     _rule(
         "POST PUT PATCH DELETE",
-        r"/api(?:/v1)?/(?:incidents?|findings?)(?:/.*)?",
+        r"/api(?:/v1)?/(?:incidents?|findings?|incident-workbench)(?:/.*)?",
         Permission.INCIDENTS_READ,
         Permission.INCIDENTS_WRITE,
     ),

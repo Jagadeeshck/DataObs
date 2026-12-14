@@ -449,7 +449,16 @@ def _paginate(items: List[Dict[str, Any]], limit: int, offset: int) -> Dict[str,
 def create_app(*, settings: AppSettings | None = None, store_bundle: StoreBundle | None = None) -> FastAPI:
     resolved_settings = settings or settings_from_env()
     resolved_bundle = store_bundle or create_store_bundle(resolved_settings)
-    app = FastAPI(title="DataObs API", version="1.0.0")
+    # Interactive docs and the unauthenticated OpenAPI document are development/test conveniences only. In poc and
+    # production /docs, /redoc and the OAuth2 redirect are not registered and /openapi.json requires authentication.
+    docs_public = resolved_settings.runtime.env in {"development", "test"}
+    app = FastAPI(
+        title="DataObs API",
+        version="1.0.0",
+        docs_url="/docs" if docs_public else None,
+        redoc_url="/redoc" if docs_public else None,
+        openapi_url="/openapi.json" if docs_public else None,
+    )
     validate_policy()
     cors = resolved_settings.cors
     app.add_middleware(
@@ -745,6 +754,12 @@ def create_app(*, settings: AppSettings | None = None, store_bundle: StoreBundle
             "logout_supported": bool(oidc.issuer),
             "scopes": ["openid", *oidc.required_scopes],
         }
+
+    if not docs_public:
+        # Authenticated OpenAPI document (platform_operations:read via route_policy.EXPLICIT_ROUTES).
+        @app.get("/openapi.json", include_in_schema=False, dependencies=[Depends(require_auth)])
+        async def authenticated_openapi() -> dict[str, Any]:
+            return app.openapi()
 
     @app.get("/api/v1/auth/me", tags=["auth"], dependencies=[Depends(require_auth)])
     async def auth_me(request: Request) -> Dict[str, Any]:

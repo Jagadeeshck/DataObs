@@ -1725,7 +1725,9 @@ def phase_audit_coverage(env: dict[str, Any], api_url: str, rec: Recorder) -> No
     rec.run("every audited mutation action the product declares was exercised or is a documented exemption", inventory)
 
     def absent_categories() -> str:
-        status, text = api(api_url, "/openapi.json")
+        status, text = api(
+            api_url, "/openapi.json", tokens["platform-admin"], tenant=PLATFORM_TENANT
+        )  # authenticated in poc/production
         require(status == 200, f"openapi returned {status}")
         paths = json.loads(text)["paths"]
         mutating = [

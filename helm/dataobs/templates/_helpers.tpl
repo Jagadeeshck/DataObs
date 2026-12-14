@@ -11,7 +11,7 @@ app.kubernetes.io/name: {{ include "dataobs.name" . }}
 app.kubernetes.io/instance: {{ .Release.Name }}
 app.kubernetes.io/component: {{ .component }}
 {{- end }}
-{{- define "dataobs.image" -}}{{- if .image.digest -}}{{ printf "%s/%s@%s" .root.Values.global.imageRegistry .image.repository .image.digest }}{{- else -}}{{ printf "%s/%s:%s" .root.Values.global.imageRegistry .image.repository .image.tag }}{{- end -}}{{- end }}
+{{- define "dataobs.image" -}}{{- $registry := default .root.Values.global.imageRegistry .image.registry -}}{{- if .image.digest -}}{{ printf "%s/%s@%s" $registry .image.repository .image.digest }}{{- else -}}{{ printf "%s/%s:%s" $registry .image.repository .image.tag }}{{- end -}}{{- end }}
 {{- define "dataobs.commonEnv" -}}
 - name: DATAOBS_ENV
   value: {{ .Values.global.environment | quote }}

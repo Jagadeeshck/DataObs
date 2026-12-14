@@ -261,6 +261,9 @@ jobs:
       - name: Phase support-bundle
         if: always()
         run: bash scripts/platform_certification/live_phase.sh support-bundle
+      - name: Phase telemetry-leak
+        if: always()
+        run: bash scripts/platform_certification/live_phase.sh telemetry-leak
       - name: Phase iam-governance
         if: always()
         run: bash scripts/platform_certification/live_phase.sh iam-governance

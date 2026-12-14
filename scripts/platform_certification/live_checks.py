@@ -2076,6 +2076,118 @@ def phase_support_bundle(env: dict[str, Any], api_url: str, rec: Recorder, *, re
     rec.run("a clean bundle is kept as evidence", publish)
 
 
+# --- phase: telemetry-leak (SEC-SECRETS-002) --------------------------------------------------------------------------
+TELEMETRY_INDEX_PATTERNS = ("traces-*otel*", "metrics-*otel*", "logs-*otel*")
+TELEMETRY_ROUTES = ("/api/v1/auth/me", "/api/v1/auth/config", "/healthz", "/readyz")
+
+
+def collect_telemetry(
+    es: Callable[[str, str, Any], dict[str, Any]], marker: str, *, size: int = 2000
+) -> tuple[str, int]:
+    """Serialized telemetry documents the collector exported to Elasticsearch, and how many carry ``marker``."""
+    corpus: list[str] = []
+    for pattern in TELEMETRY_INDEX_PATTERNS:
+        result = es(
+            "POST",
+            f"/{pattern}/_search?ignore_unavailable=true&allow_no_indices=true",
+            {"size": size, "query": {"match_all": {}}},
+        )
+        corpus.extend(
+            json.dumps(hit.get("_source", {}), sort_keys=True) for hit in result.get("hits", {}).get("hits", [])
+        )
+    text = "\n".join(corpus)
+    return text, text.count(marker)
+
+
+def phase_telemetry_leak(
+    env: dict[str, Any], api_url: str, rec: Recorder, *, kube_context: str, namespace: str
+) -> None:
+    """The API exports through the chart's OpenTelemetry collector into Elasticsearch; the exported documents are scanned
+    for the run's tokens, passwords and credential shapes. A canary planted in a request id (which the API records as a span
+    attribute) must be detected by the same scanner, otherwise a clean result proves nothing."""
+
+    def collector_ready() -> str:
+        found = kubectl_json(
+            kube_context, "-n", namespace, "get", "deployments", "-l", "app.kubernetes.io/component=otel-collector"
+        )
+        require(found.get("items"), "the OpenTelemetry collector Deployment is not installed")
+        status = found["items"][0].get("status", {})
+        require(status.get("availableReplicas", 0) >= 1, "no collector replica is available")
+        return "collector deployment available"
+
+    if not rec.run("OpenTelemetry collector is installed and available", collector_ready):
+        return
+    tokens: dict[str, str] = {}
+    if not rec.run("tokens obtained for telemetry probes", lambda: tokens.update(get_tokens(env, rec)) or "4 tokens"):
+        return
+    context = run_context(env["ca_file"])
+    auth = {"Authorization": "Basic " + base64.b64encode(f"elastic:{env['es_password']}".encode()).decode()}
+    rec.add_secret(auth["Authorization"].split()[1])
+    base = f"https://{env['es_ip']}:9200"
+
+    def es(method: str, path: str, body: Any = None) -> dict[str, Any]:
+        status, _, text = http_request(
+            method,
+            base + path,
+            headers={**auth, "Content-Type": "application/json"},
+            body=None if body is None else json.dumps(body).encode(),
+            context=context,
+        )
+        require(status < 300, f"Elasticsearch {method} {path.split('?')[0]} returned {status}")
+        return json.loads(text or "{}")
+
+    marker = secrets.token_hex(6)
+    canary = f"CANARYTELEM{secrets.token_hex(8)}"
+    rec.add_secret(canary)
+
+    def drive() -> str:
+        sent = 0
+        for user, token in tokens.items():
+            for route in TELEMETRY_ROUTES:
+                api(api_url, route, token, tenant="tenant-a", extra={"X-Request-ID": f"cert-tel-{marker}-{sent}"})
+                sent += 1
+        api(api_url, "/api/v1/auth/me", tokens["tenant-a-admin"], tenant="tenant-a", extra={"X-Request-ID": canary})
+        return f"{sent + 1} requests sent through the API"
+
+    rec.run("traffic driven through the API with every user token", drive)
+    held: dict[str, Any] = {}
+
+    def exported() -> str:
+        deadline = time.monotonic() + 120
+        text, hits = "", 0
+        while time.monotonic() < deadline:
+            es(
+                "POST",
+                "/traces-*otel*,metrics-*otel*,logs-*otel*/_refresh?ignore_unavailable=true&allow_no_indices=true",
+            )
+            text, hits = collect_telemetry(es, canary)
+            if hits and text.count(f"cert-tel-{marker}") >= 1:
+                break
+            time.sleep(5)
+        require(hits, "the canary request never reached Elasticsearch through the collector")
+        require(text.count(f"cert-tel-{marker}") >= 1, "no marked API span reached Elasticsearch through the collector")
+        held["text"] = text
+        return f"{len(text)} bytes of exported telemetry, API spans present"
+
+    if not rec.run("API telemetry reached Elasticsearch through the collector", exported):
+        return
+
+    def clean_scan() -> str:
+        found = scan_leaks(held["text"], rec.secrets)
+        require(not found, f"exported telemetry contains: {', '.join(sorted(set(found)))}")
+        return "no tokens, passwords, JWT, bearer, cookie or private-key material in exported telemetry"
+
+    rec.run("exported telemetry holds no run tokens or secrets", clean_scan)
+
+    def negative_control() -> str:
+        found = scan_leaks(held["text"], rec.secrets, [canary])
+        require("planted canary" in found, "the telemetry scan did not detect the planted canary")
+        require(not scan_leaks(held["text"].replace(canary, ""), rec.secrets), "removing the canary left findings")
+        return "planted canary exported by the API is detected by the scan"
+
+    rec.run("negative control: a planted canary in exported telemetry is detected", negative_control)
+
+
 # --- phase: iam-governance (SEC-AUTHZ-002) ---------------------------------------------------------------------------
 ROLE_BINDING_ALIAS = "dataobs-role-bindings-v1"
 ADMIN_COUNT_QUERY = {
@@ -3109,6 +3221,7 @@ def main(argv: list[str] | None = None) -> int:
             "audit-redaction",
             "audit-coverage",
             "support-bundle",
+            "telemetry-leak",
             "iam-governance",
             "route-authz",
             "privileged-access",
@@ -3138,6 +3251,8 @@ def main(argv: list[str] | None = None) -> int:
         phase_audit_coverage(env, args.api_url, rec)
     elif args.phase == "support-bundle":
         phase_support_bundle(env, args.api_url, rec, repo_root=args.repo_root)
+    elif args.phase == "telemetry-leak":
+        phase_telemetry_leak(env, args.api_url, rec, kube_context=args.kube_context, namespace=args.namespace)
     elif args.phase == "tenant":
         phase_tenant(env, args.api_url, rec)
     elif args.phase == "hosted-tls":

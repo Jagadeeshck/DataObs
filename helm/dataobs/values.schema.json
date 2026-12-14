@@ -1115,6 +1115,10 @@
             "pullPolicy"
           ],
           "properties": {
+            "registry": {
+              "type": "string",
+              "pattern": "^$|^[a-z0-9][a-z0-9.:-]*$"
+            },
             "repository": {
               "type": "string",
               "minLength": 1,

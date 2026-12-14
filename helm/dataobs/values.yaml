@@ -493,6 +493,8 @@ otelCollector:
   enabled: true
   replicaCount: 2
   image:
+    # Optional registry override; empty uses global.imageRegistry.
+    registry: ''
     repository: otel/opentelemetry-collector-contrib
     # Third-party image: pinned upstream version, not the DataObs release version.
     tag: 0.139.0

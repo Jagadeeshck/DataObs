@@ -30,8 +30,9 @@ GROUP_ROLE_MAPPINGS = {
     "dataobs-privileged-approvers": ["privileged_access_approver"],
 }
 PLATFORM_ADMIN_GROUPS = ["dataobs-platform-admins"]
-# otel/opentelemetry-collector-contrib:0.139.0 (upstream index digest). The collector is disabled in this profile; the chart
-# guardrail still requires a real digest for every image block.
+# otel/opentelemetry-collector-contrib:0.139.0 (upstream index digest). The collector is enabled in this certification
+# profile only (the chart default and production values keep their own settings); the chart guardrail requires a digest.
+OTEL_TAG = "0.139.0"
 OTEL_DIGEST = "sha256:faf125d656fa47cea568b2f3b4494efd2525083bc75c1e96038bc23f05cd68fd"
 SMALL_RESOURCES = {"requests": {"cpu": "50m", "memory": "128Mi"}, "limits": {"cpu": "500m", "memory": "512Mi"}}
 
@@ -78,8 +79,15 @@ def render_overlay(
         },
         "networkPolicy": {"additionalEgressCIDRs": [f"{elasticsearch_ip}/32", f"{keycloak_ip}/32"]},
         "migrationJob": {"image": _image_values(by_name["api"], tag), "resources": SMALL_RESOURCES},
-        # The collector image lives in a different registry than the staged images and telemetry is disabled.
-        "otelCollector": {"enabled": False, "image": {"digest": OTEL_DIGEST}},
+        # The collector image lives in a different registry than the staged images, so it carries its own registry.
+        "otelCollector": {
+            "enabled": True,
+            "replicaCount": 1,
+            "resources": SMALL_RESOURCES,
+            "image": {"registry": "docker.io", "tag": OTEL_TAG, "digest": OTEL_DIGEST},
+        },
+        # Every request is traced so the telemetry leak scan sees real API spans.
+        "telemetry": {"enabled": True, "mode": "bundled", "traceSampleRatio": 1.0},
     }
     for name, key in CHART_KEYS.items():
         section: dict[str, Any] = {

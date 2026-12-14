@@ -1,14 +1,11 @@
 {{- if and .Values.otelCollector.enabled (eq .Values.telemetry.mode "bundled") }}
+{{- if and .Values.telemetry.enabled (eq (include "dataobs.trustMode" .) "fingerprint") }}{{ fail "the bundled OpenTelemetry collector verifies Elasticsearch with a CA bundle; fingerprint pinning is not supported (set external.elasticsearch.caSecretName)" }}{{- end }}
 apiVersion: v1
 kind: ConfigMap
 metadata: {name: {{ include "dataobs.fullname" . }}-otel-config}
 data:
   collector.yaml: |
-    extensions: {health_check: {endpoint: 0.0.0.0:13133}, basicauth/elastic: {client_auth: {username: ${ELASTIC_USER}, password: ${ELASTIC_PASSWORD}}}}
-    receivers: {otlp: {protocols: {grpc: {endpoint: 0.0.0.0:4317}, http: {endpoint: 0.0.0.0:4318}}}}
-    processors: {memory_limiter: {check_interval: 1s, limit_mib: 384}, batch: {timeout: 10s}}
-    exporters: {elasticsearch: {endpoints: [${ELASTIC_ENDPOINT}], auth: {authenticator: basicauth/elastic}}}
-    service: {extensions: [health_check, basicauth/elastic], pipelines: {traces: {receivers: [otlp], processors: [memory_limiter, batch], exporters: [elasticsearch]}, metrics: {receivers: [otlp], processors: [memory_limiter, batch], exporters: [elasticsearch]}, logs: {receivers: [otlp], processors: [memory_limiter, batch], exporters: [elasticsearch]}}}
+{{ include "dataobs.otelConfig" . | indent 4 }}
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -21,7 +18,7 @@ spec:
   replicas: {{ .Values.otelCollector.replicaCount }}
   selector: {matchLabels: {app.kubernetes.io/name: {{ include "dataobs.name" . }}, app.kubernetes.io/instance: {{ .Release.Name }}, app.kubernetes.io/component: otel-collector}}
   template:
-    metadata: {labels: {app.kubernetes.io/name: {{ include "dataobs.name" . }}, app.kubernetes.io/instance: {{ .Release.Name }}, app.kubernetes.io/component: otel-collector}, annotations: {checksum/config: {{ toYaml (omit .Values.external "trust") | sha256sum | quote }}}}
+    metadata: {labels: {app.kubernetes.io/name: {{ include "dataobs.name" . }}, app.kubernetes.io/instance: {{ .Release.Name }}, app.kubernetes.io/component: otel-collector}, annotations: {checksum/config: {{ include "dataobs.otelConfig" . | sha256sum | quote }}}}
     spec:
       serviceAccountName: {{ include "dataobs.fullname" . }}-otel-collector
       automountServiceAccountToken: false
@@ -35,11 +32,20 @@ spec:
 {{ include "dataobs.commonEnv" . | indent 8 }}
         securityContext: {{ toYaml .Values.global.securityContext | nindent 10 }}
         resources: {{ toYaml .Values.otelCollector.resources | nindent 10 }}
-        volumeMounts: [{name: config, mountPath: /etc/otel, readOnly: true}]
+        volumeMounts:
+        - {name: config, mountPath: /etc/otel, readOnly: true}
+{{- if eq (include "dataobs.trustMode" .) "ca" }}
+        - {name: elasticsearch-ca, mountPath: /etc/dataobs/tls, readOnly: true}
+{{- end }}
         readinessProbe: {httpGet: {path: /, port: health}, periodSeconds: 10}
         startupProbe: {httpGet: {path: /, port: health}, periodSeconds: 5, failureThreshold: 30}
         livenessProbe: {httpGet: {path: /, port: health}, periodSeconds: 20}
-      volumes: [{name: config, configMap: {name: {{ include "dataobs.fullname" . }}-otel-config}}]
+      volumes:
+      - {name: config, configMap: {name: {{ include "dataobs.fullname" . }}-otel-config}}
+{{- if eq (include "dataobs.trustMode" .) "ca" }}
+      - name: elasticsearch-ca
+        secret: {secretName: {{ .Values.external.elasticsearch.caSecretName | quote }}, defaultMode: 292, items: [{key: {{ .Values.external.elasticsearch.caKey | quote }}, path: ca.crt}]}
+{{- end }}
 ---
 apiVersion: v1
 kind: Service
@@ -47,4 +53,44 @@ metadata: {name: {{ include "dataobs.fullname" . }}-otel-collector}
 spec:
   selector: {app.kubernetes.io/name: {{ include "dataobs.name" . }}, app.kubernetes.io/instance: {{ .Release.Name }}, app.kubernetes.io/component: otel-collector}
   ports: [{name: otlp-grpc, port: 4317}, {name: otlp-http, port: 4318}, {name: health, port: 13133}]
+{{- end }}
+{{- define "dataobs.otelConfig" -}}
+extensions:
+  health_check:
+    endpoint: 0.0.0.0:13133
+  basicauth/elastic:
+    client_auth:
+      username: ${env:ELASTICSEARCH_USER}
+      password: ${env:ELASTICSEARCH_PASSWORD}
+receivers:
+  otlp:
+    protocols:
+      grpc:
+        endpoint: 0.0.0.0:4317
+      http:
+        endpoint: 0.0.0.0:4318
+processors:
+  memory_limiter:
+    check_interval: 1s
+    limit_mib: 384
+  batch:
+    timeout: 10s
+exporters:
+  elasticsearch:
+    endpoints:
+      - ${env:ELASTICSEARCH_URL}
+    auth:
+      authenticator: basicauth/elastic
+    mapping:
+      mode: otel
+{{- if eq (include "dataobs.trustMode" .) "ca" }}
+    tls:
+      ca_file: /etc/dataobs/tls/ca.crt
+{{- end }}
+service:
+  extensions: [health_check, basicauth/elastic]
+  pipelines:
+    traces: {receivers: [otlp], processors: [memory_limiter, batch], exporters: [elasticsearch]}
+    metrics: {receivers: [otlp], processors: [memory_limiter, batch], exporters: [elasticsearch]}
+    logs: {receivers: [otlp], processors: [memory_limiter, batch], exporters: [elasticsearch]}
 {{- end }}

@@ -34,7 +34,7 @@ sources:
     validator_args: {testcase_regex: audit}
     environment_class: local
     producer_status: existing
-    note: Requires an executed passing test case with "audit" in its class or test name. S2 run 49174310410 had none (NO_MATCHING_TESTCASE), so the certification-security job now also runs tests/security/test_audit_persistence.py into the same results.xml (real unit tests of scoped, redacted, fail-closed audit persistence). The regex is unchanged. Not remapped to the platform audit-redaction phase, which proves one IAM action (role-binding create) emits a durable event with tenant and request id, not the tenant, credential, remediation, release and recovery coverage SEC-AUDIT-001 states. It is local class and can never support a hosted_tested claim. Category facts (v1.0.0): iam, tenant and release actions are audited and exercised live by the audit-coverage phase; credential and recovery have no API surface; remediation approval events are durable but go to the approval stream and need an incident fixture, so remediation is not exercised live. That gap is why SEC-AUDIT-001 is not remapped.
+    note: Requires an executed passing test case with "audit" in its class or test name. S2 run 49174310410 had none (NO_MATCHING_TESTCASE), so the certification-security job now also runs tests/security/test_audit_persistence.py into the same results.xml (real unit tests of scoped, redacted, fail-closed audit persistence). The regex is unchanged. Not remapped to the platform audit-redaction phase, which proves one IAM action (role-binding create) emits a durable event with tenant and request id, not the tenant, credential, remediation, release and recovery coverage SEC-AUDIT-001 states. It is local class and can never support a hosted_tested claim. Category facts (v1.0.0) - iam, tenant and release actions are audited and exercised live by the audit-coverage phase; credential and recovery have no API surface; remediation approval events are durable but go to the approval stream and need an incident fixture, so remediation is not exercised live. That gap is why SEC-AUDIT-001 is not remapped.
   contract-test:
     kind: workflow_artifact
     workflow: ci.yml
@@ -126,13 +126,15 @@ sources:
     environment_class: hosted
     producer_status: existing
     note: Candidate dry run certify job; the run conclusion is not used (assemble-candidate fails closed before the gate exists).
-  route-security:
-    kind: self_artifact
-    artifact: team-0-security-runtime-reports-raw
-    member: route-security-report.json
-    validator: state_json
-    environment_class: local
-    producer_status: existing
+  route-authz-hosted:
+    kind: workflow_artifact
+    workflow: team-0-first-supported-platform-release-v1.yml
+    artifact: team-0-first-supported-platform-release-v1-evidence
+    member: phase-route-authz.json
+    validator: phase_pass
+    environment_class: hosted
+    producer_status: not_yet_produced
+    note: "Live route-authz phase (SEC-AUTHZ-001): every operation in the running API's OpenAPI document answers 401 without a token and 403 permission_denied to a token from a realm user with no role, and a platform-admin token is never refused as permission_policy_missing or permission_denied (permitted probes send malformed JSON so nothing is created). Every operation must also map to exactly one route_policy permission that the permitted token holds. Limits: authorisation outcome per operation, not handler behaviour; the permitted probe uses one role (platform_admin), so per-role least privilege is not proven; route-security-report.json from the compliance workflow is still produced as a CI gate but is no longer control evidence. No independence claim."
   secret-scan:
     kind: self_artifact
     artifact: team-0-security-runtime-reports-raw

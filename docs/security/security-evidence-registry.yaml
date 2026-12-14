@@ -55,7 +55,7 @@ evidence:
   source: team-0-security-compliance-evidence-v1-evidence/security-test.json
   status: unvalidated
 - control_id: SEC-AUTHZ-001
-  evidence_type: route-security
+  evidence_type: route-authz-hosted
   producer: IAM Team
   verifier: Security Team
   required_profile:
@@ -64,7 +64,7 @@ evidence:
   - production
   exact_sha_required: true
   maximum_age: exact_sha
-  source: team-0-security-compliance-evidence-v1-evidence/route-security.json
+  source: team-0-first-supported-platform-release-v1-evidence/phase-route-authz.json
   status: unvalidated
 - control_id: SEC-AUTHZ-002
   evidence_type: iam-governance-hosted

@@ -474,7 +474,7 @@ def rendered_realm() -> dict[str, Any]:
     from scripts.platform_certification import render
 
     values = {"CONSOLE_ORIGIN": "http://127.0.0.1:18081", "SIGNING_KEY": "KEYBODY", "SIGNING_CERT": "CERTBODY"}
-    for name in ("PLATFORM_ADMIN", "TENANT_A", "TENANT_B", "TENANT_C"):
+    for name in ("PLATFORM_ADMIN", "TENANT_A", "TENANT_B", "TENANT_C", "NO_ROLE"):
         values[f"PASSWORD_{name}"] = "pw"
     for name in ("TENANT_A_REQUESTER", "TENANT_A_APPROVER_1", "TENANT_A_APPROVER_2", "TENANT_B_APPROVER"):
         values[f"PASSWORD_{name}"], values[f"OTP_SECRET_{name}"] = "pw", "otp"
@@ -542,7 +542,7 @@ def test_keycloak_script_generates_the_key_at_run_time_and_removes_it() -> None:
 def test_new_phases_are_wired_in_scripts_workflow_and_verifier() -> None:
     from scripts.release import verify_supported_platform as verifier
 
-    new = ("token-claims", "audit-coverage", "support-bundle", "iam-governance")
+    new = ("token-claims", "audit-coverage", "support-bundle", "iam-governance", "route-authz")
     shell = (ROOT / "scripts/platform_certification/live_phase.sh").read_text()
     workflow = (ROOT / ".github/workflows/team-0-first-supported-platform-release-v1.yml").read_text()
     for phase in new:

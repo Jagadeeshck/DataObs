@@ -406,6 +406,7 @@ def _realm() -> dict:
         "PASSWORD_TENANT_A": "p2",
         "PASSWORD_TENANT_B": "p3",
         "PASSWORD_TENANT_C": "p4",
+        "PASSWORD_NO_ROLE": "p5",
         "SIGNING_KEY": "test-signing-key-placeholder",
         "SIGNING_CERT": "test-signing-cert-placeholder",
         **{f"PASSWORD_{u}": "pw-step-up" for u in _STEP_UP_USERS},

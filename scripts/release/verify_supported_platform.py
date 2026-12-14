@@ -38,6 +38,7 @@ MANDATORY_PHASES = (
     "audit-coverage",
     "support-bundle",
     "iam-governance",
+    "route-authz",
     "privileged-access",
     "browser",
     "backup-restore",

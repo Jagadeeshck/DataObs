@@ -167,11 +167,11 @@ def test_non_actions_runner_forces_local_class():
     ids=["wrong-sha", "non-dispatch", "failed-run", "incomplete-run", "no-run"],
 )
 def test_unqualified_runs_yield_missing_with_reason(client):
-    inv = build(client, {"route-security": source()})
+    inv = build(client, {"secret-scan": source()})
     assert inv["evidence"] == []
     (gap,) = inv["missing"]
-    assert gap["evidence_type"] == "route-security" and gap["reason"]
-    assert "SEC-AUTHZ-001" in gap["controls"]
+    assert gap["evidence_type"] == "secret-scan" and gap["reason"]
+    assert "SEC-SECRETS-001" in gap["controls"]
 
 
 def test_two_successful_runs_are_ambiguous():
@@ -426,6 +426,7 @@ PLATFORM_PHASES = (
     "audit-coverage",
     "support-bundle",
     "iam-governance",
+    "route-authz",
     "privileged-access",
     "browser",
     "backup-restore",

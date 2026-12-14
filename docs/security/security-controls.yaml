@@ -77,10 +77,10 @@ controls:
   - production
   implementation_state: local_tested
   required_evidence:
-  - route-security
+  - route-authz-hosted
   release_gate: true
   severity_if_missing: critical
-  verification_method: route-security
+  verification_method: route-authz-hosted
   evidence_freshness_policy: source-bound
 - id: SEC-AUTHZ-002
   title: Canonical roles and bindings

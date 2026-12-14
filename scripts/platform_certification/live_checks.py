@@ -381,6 +381,7 @@ def load_env(work_dir: Path) -> dict[str, Any]:
         "issuer": keycloak["issuer"],
         "alt_issuer": keycloak.get("alt_issuer"),
         "alt_password": passwords.get("PASSWORD_ALT_REALM_USER"),
+        "no_role_password": passwords.get("PASSWORD_NO_ROLE"),
         "keycloak_ip": keycloak["address"],
         "es_ip": elasticsearch["address"],
         "es_fingerprint": elasticsearch["ca_fingerprint_sha256"],
@@ -397,6 +398,7 @@ def make_recorder(env: dict[str, Any]) -> Recorder:
             *env.get("privileged_users", {}).values(),
             *env.get("otp_secrets", {}).values(),
             env.get("alt_password") or "",
+            env.get("no_role_password") or "",
         ]
     )
 
@@ -418,6 +420,7 @@ def api(
     tenant: str | None = None,
     extra: dict[str, str] | None = None,
     body: Any = None,
+    raw: bytes | None = None,
 ) -> tuple[int, str]:
     headers = dict(extra or {})
     if token:
@@ -427,6 +430,9 @@ def api(
     data = None
     if body is not None:
         data = json.dumps(body).encode()
+        headers["Content-Type"] = "application/json"
+    if raw is not None:
+        data = raw
         headers["Content-Type"] = "application/json"
     status, _, text = http_request(method, f"{env_api}{path}", headers=headers, body=data)
     return status, text
@@ -2063,6 +2069,139 @@ ELEVATION_PROBE = "/api/v1/platform/tenants"
 STEP_UP_CACHE_SECONDS = 240  # well inside the 600 s strong-authentication age bound
 
 
+# --- phase: route-authz (SEC-AUTHZ-001) ---------------------------------------------------------------------------------
+NO_ROLE_USER = "no-role-user"  # realm user in no group: authenticates, holds no role and therefore no permission
+PROBE_SEGMENT = "cert-probe"  # placeholder for every path parameter; never an identifier that exists
+ROUTE_METHODS = ("get", "post", "put", "patch", "delete")
+POLICY_MISSING = "permission_policy_missing"
+# A permitted token must reach the route handler. Handler-level 403s (for example inspection_disabled) are fine; only the
+# two authorisation-layer refusals mean the policy did not admit a token that holds the permission.
+PERMITTED_REFUSAL_CODES = frozenset({POLICY_MISSING, "permission_denied"})
+
+
+def openapi_operations(document: dict[str, Any]) -> list[tuple[str, str]]:
+    """Every (METHOD, template) operation in an OpenAPI document, sorted; path parameters stay as ``{name}``."""
+    paths: Any = document.get("paths")
+    if not isinstance(paths, dict) or not paths:
+        raise AssertionError("OpenAPI document has no paths")
+    return sorted((m.upper(), p) for p, item in paths.items() for m in item if m in ROUTE_METHODS)
+
+
+def concrete_path(template: str) -> str:
+    return re.sub(r"\{[^}]+\}", PROBE_SEGMENT, template)
+
+
+def probe_route(
+    api_url: str, method: str, template: str, token: str | None, *, send_invalid_body: bool = False
+) -> tuple[int, str | None]:
+    """One request. With ``send_invalid_body`` a body-bearing route gets malformed JSON, which FastAPI refuses with 422
+    after the authentication dependency has run, so a permitted probe can never create or change anything."""
+    raw = b"{" if send_invalid_body and method not in {"GET", "DELETE"} else None
+    status, text = api(api_url, concrete_path(template), token, method=method, raw=raw)
+    return status, error_code(text)
+
+
+def phase_route_authz(env: dict[str, Any], api_url: str, rec: Recorder) -> None:
+    """Live sweep over every OpenAPI operation of the running API.
+
+    No token -> 401. A token without the permission -> 403 permission_denied. A token that holds the route's permission
+    is not refused as permission_policy_missing (or permission_denied). Public routes are the reviewed allow-list."""
+    from src.security.route_policy import PUBLIC_ROUTES, permission_for_route
+
+    context = run_context(env["ca_file"])
+    held: dict[str, Any] = {}
+
+    def login(user: str, password: str | None) -> str:
+        require(password, f"{user} is not part of this install (start_keycloak.sh)")
+        token = OidcClient(env["issuer"], context).login(user, str(password))
+        rec.add_secret(token)
+        return token
+
+    def tokens() -> str:
+        held["admin"] = login("platform-admin", env["users"]["platform-admin"])
+        held["bare"] = login(NO_ROLE_USER, env.get("no_role_password"))
+        return "platform-admin and role-less tokens obtained"
+
+    if not rec.run("tokens obtained for the route sweep", tokens):
+        return
+
+    def role_less_holds_nothing() -> str:
+        status, text = api(api_url, "/api/v1/auth/me", held["admin"])
+        require(status == 200, f"control: platform-admin /auth/me returned {status}")
+        held["admin_permissions"] = set(json.loads(text).get("permissions", []))
+        status, text = api(api_url, "/api/v1/auth/me", held["bare"])
+        require(status == 403 and error_code(text) == "permission_denied", f"role-less token: {status}")
+        return f"role-less user is refused (403 permission_denied); platform-admin holds {len(held['admin_permissions'])} permissions"
+
+    if not rec.run("control: the role-less token authenticates but holds no permission", role_less_holds_nothing):
+        return
+
+    def operations() -> str:
+        status, text = api(api_url, "/openapi.json", held["admin"])
+        require(status == 200, f"OpenAPI document returned {status}")
+        held["ops"] = openapi_operations(json.loads(text))
+        return f"{len(held['ops'])} operations"
+
+    if not rec.run("OpenAPI document lists the operations to sweep", operations):
+        return
+    ops: list[tuple[str, str]] = held["ops"]
+    public = [op for op in ops if op in PUBLIC_ROUTES]
+    protected = [op for op in ops if op not in PUBLIC_ROUTES]
+
+    def policy_known() -> str:
+        problems = []
+        for method, template in protected:
+            try:
+                permission = permission_for_route(method, template)
+            except LookupError:
+                problems.append(f"{method} {template}")
+                continue
+            if permission is None or permission.value not in held["admin_permissions"]:
+                problems.append(f"{method} {template}")
+        require(not problems, f"{len(problems)} operations have no policy or an unheld permission: {problems[:5]}")
+        return f"{len(protected)} protected operations, each with one policy permission the permitted token holds"
+
+    rec.run("every protected operation has a policy permission that the permitted token holds", policy_known)
+
+    def sweep(label: str, token: str | None, expected: tuple[int, str | None], *, invalid_body: bool = False) -> str:
+        bad: list[str] = []
+        for method, template in protected:
+            status, code = probe_route(api_url, method, template, token, send_invalid_body=invalid_body)
+            if (status, code if expected[1] else None) != expected:
+                bad.append(f"{method} {template} -> {status} {code}")
+        require(not bad, f"{label}: {len(bad)} of {len(protected)} operations differ: {bad[:5]}")
+        return f"{len(protected)} operations"
+
+    rec.run("no token: every protected operation answers 401", lambda: sweep("no token", None, (401, None)))
+    rec.run(
+        "role-less token: every protected operation answers 403 permission_denied",
+        lambda: sweep("role-less", held["bare"], (403, "permission_denied")),
+    )
+
+    def permitted() -> str:
+        refused: list[str] = []
+        seen: dict[int, int] = {}
+        for method, template in protected:
+            status, code = probe_route(api_url, method, template, held["admin"], send_invalid_body=True)
+            seen[status] = seen.get(status, 0) + 1
+            if status == 401 or (status == 403 and code in PERMITTED_REFUSAL_CODES):
+                refused.append(f"{method} {template} -> {status} {code}")
+        require(not refused, f"{len(refused)} of {len(protected)} operations refuse a permitted token: {refused[:5]}")
+        require(sum(seen.values()) == len(protected) and len(protected) > 0, "no operation was probed")
+        return "statuses " + ", ".join(f"{k}:{v}" for k, v in sorted(seen.items()))
+
+    rec.run("permitted token: no operation is refused as permission_policy_missing or permission_denied", permitted)
+
+    def public_routes_open() -> str:
+        for method, template in public:
+            status, _ = probe_route(api_url, method, template, None)
+            require(status == 200, f"{method} {template} returned {status} without a token")
+        return f"{len(public)} public operations answer without a token"
+
+    if public:
+        rec.run("allow-listed public operations answer without a token", public_routes_open)
+
+
 def _find_key(payload: Any, key: str) -> Any:
     if isinstance(payload, dict):
         if key in payload:
@@ -2774,6 +2913,7 @@ def main(argv: list[str] | None = None) -> int:
             "audit-coverage",
             "support-bundle",
             "iam-governance",
+            "route-authz",
             "privileged-access",
         ],
     )
@@ -2795,6 +2935,8 @@ def main(argv: list[str] | None = None) -> int:
         phase_token_claims(env, args.api_url, rec)
     elif args.phase == "iam-governance":
         phase_iam_governance(env, args.api_url, rec)
+    elif args.phase == "route-authz":
+        phase_route_authz(env, args.api_url, rec)
     elif args.phase == "audit-coverage":
         phase_audit_coverage(env, args.api_url, rec)
     elif args.phase == "support-bundle":

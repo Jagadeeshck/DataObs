@@ -264,6 +264,9 @@ jobs:
       - name: Phase iam-governance
         if: always()
         run: bash scripts/platform_certification/live_phase.sh iam-governance
+      - name: Phase route-authz
+        if: always()
+        run: bash scripts/platform_certification/live_phase.sh route-authz
       - name: Phase privileged-access
         if: always()
         run: bash scripts/platform_certification/live_phase.sh privileged-access
@@ -292,7 +295,7 @@ jobs:
         if: always()
         run: |
           set -Eeuo pipefail
-          for phase in install upgrade oidc token-claims hosted-tls tenant network-policy audit-redaction audit-coverage support-bundle iam-governance privileged-access browser backup-restore restore-drill k8s; do
+          for phase in install upgrade oidc token-claims hosted-tls tenant network-policy audit-redaction audit-coverage support-bundle iam-governance route-authz privileged-access browser backup-restore restore-drill k8s; do
             python scripts/platform_certification/phases.py validate "$PLATFORM_WORK_DIR/phases/phase-${phase}.json" --phase "$phase" --target-sha "$TARGET_SHA"
             python -c 'import json,sys; d=json.load(open(sys.argv[1])); assert d["status"]=="pass" and d["skipped"]==0 and d["run_id"]==sys.argv[2], d["status"]' "$PLATFORM_WORK_DIR/phases/phase-${phase}.json" "$GITHUB_RUN_ID"
           done

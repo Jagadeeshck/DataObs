@@ -18,7 +18,7 @@ admin_password="$(random_secret)"; mask "$admin_password"
 (umask 077 && printf '%s\n' "$admin_password" >>"$PLATFORM_WORK_DIR/run-secrets.txt")
 declare -a sets=("CONSOLE_ORIGIN=${CONSOLE_ORIGIN}")
 : >"$PLATFORM_WORK_DIR/keycloak-users.env"; chmod 600 "$PLATFORM_WORK_DIR/keycloak-users.env"
-for name in PLATFORM_ADMIN TENANT_A TENANT_B TENANT_C TENANT_A_REQUESTER TENANT_A_APPROVER_1 TENANT_A_APPROVER_2 TENANT_B_APPROVER; do
+for name in PLATFORM_ADMIN TENANT_A TENANT_B TENANT_C TENANT_A_REQUESTER TENANT_A_APPROVER_1 TENANT_A_APPROVER_2 TENANT_B_APPROVER NO_ROLE; do
   value="$(random_secret)"; mask "$value"; sets+=("PASSWORD_${name}=${value}"); printf 'PASSWORD_%s=%s\n' "$name" "$value" >>"$PLATFORM_WORK_DIR/keycloak-users.env"
 done
 # TOTP secrets for the privileged-access step-up users (run-scoped, kept only under PLATFORM_WORK_DIR like the passwords).

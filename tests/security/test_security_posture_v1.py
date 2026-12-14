@@ -133,7 +133,13 @@ def test_implemented_without_evidence_and_local_are_not_hosted():
     r = evaluate(controls(), registry(), [], "a" * 40, "production")
     assert r["overall_state"] in {"INCOMPLETE", "UNVALIDATED"}
     assert any(x["state"] == "implemented" and x["evidence_state"] != "valid" for x in r["controls"])
-    assert any(x["state"] == "local_tested" and x["blocker"] for x in r["controls"])
+    # A local_tested declaration without evidence blocks. Synthetic row: once the owner-approved ceilings land, the real
+    # document may declare no local_tested control, and the rule must still be proven.
+    doc = controls()
+    target = next(c for c in doc["controls"] if "production" in c["applicability"])
+    target["implementation_state"] = "local_tested"
+    rows = {x["control_id"]: x for x in evaluate(doc, registry(), [], "a" * 40, "production")["controls"]}
+    assert rows[target["id"]]["state"] == "local_tested" and rows[target["id"]]["blocker"]
 
 
 def test_critical_failed_control_fails():

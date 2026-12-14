@@ -57,4 +57,13 @@ jobs:
             2>&1 | tee evidence/results/envelope-generation.log
       - uses: actions/upload-artifact@v4
         if: always()
-        with: {name: team-0-backup-restore-v1-evidence, path: evidence, retention-days: 30}
+        with:
+          name: team-0-backup-restore-v1-evidence
+          # Upload only what this run generates. `evidence/` also holds tracked historical evidence snapshots with
+          # repeated file names (README.md, audit.md, evidence-index.json ...); uploading the whole directory made the
+          # archive fail the selector's duplicate_archive_member check (run 49174324019).
+          path: |
+            evidence/evidence.json
+            evidence/results
+          if-no-files-found: error
+          retention-days: 30

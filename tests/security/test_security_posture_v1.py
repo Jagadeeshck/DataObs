@@ -132,7 +132,8 @@ def test_secret_detection_never_returns_secret(tmp_path):
 def test_implemented_without_evidence_and_local_are_not_hosted():
     r = evaluate(controls(), registry(), [], "a" * 40, "production")
     assert r["overall_state"] in {"INCOMPLETE", "UNVALIDATED"}
-    assert any(x["state"] == "implemented" and x["evidence_state"] != "valid" for x in r["controls"])
+    declared_hosted = [x for x in r["controls"] if x["state"] == "hosted_tested"]
+    assert declared_hosted and all(x["evidence_state"] != "valid" and x["blocker"] for x in declared_hosted)
     assert any(x["state"] == "local_tested" and x["blocker"] for x in r["controls"])
 
 
@@ -227,3 +228,41 @@ def test_hosted_valid_evidence_unblocks_hosted_tested_but_not_verified_claim():
 
 def test_empty_inventory_remains_incomplete():
     assert evaluate(controls(), registry(), [], "a" * 40, "production")["overall_state"] == "INCOMPLETE"
+
+
+HELD_CEILINGS = {"SEC-AUTHZ-001", "SEC-AUDIT-001", "SEC-SECRETS-002"}
+
+
+def test_declared_ceilings_are_maxima_never_verified_and_held_rows_not_raised():
+    doc = controls()
+    states = {c["id"]: c["implementation_state"] for c in doc["controls"]}
+    assert "independently_verified" not in states.values()
+    assert all(states[i] != "hosted_tested" for i in HELD_CEILINGS)
+    assert states["SEC-RELEASE-001"] == "hosted_tested"
+
+
+@pytest.mark.parametrize("kind", ["missing", "failed", "local"])
+def test_raised_ceilings_block_unless_evidence_is_valid_and_hosted(kind):
+    # Ceilings are maxima: missing or failed evidence blocks, and local evidence never reaches rank 3.
+    doc, reg = controls(), registry()
+    raised = [c for c in doc["controls"] if c["implementation_state"] == "hosted_tested"]
+    assert raised
+    types = {t for c in raised for t in c["required_evidence"]}
+    items = (
+        []
+        if kind == "missing"
+        else [
+            artifact(
+                evidence_type=t,
+                env="local" if kind == "local" else "hosted",
+                status="failed" if kind == "failed" else "valid",
+            )
+            for t in types
+        ]
+    )
+    rows = {r["control_id"]: r for r in evaluate(doc, reg, items, "a" * 40, "production")["controls"]}
+    for c in raised:
+        row = rows[c["id"]]
+        assert row["effective_state"] != "hosted_tested", c["id"]
+        if "production" in c["applicability"]:
+            assert row["blocker"], c["id"]

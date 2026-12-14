@@ -59,5 +59,6 @@ def test_ci_security_junit_includes_real_audit_tests_for_the_audit_test_source()
     assert "tests/security/test_audit_persistence.py" in commands[0]
     assert "tests/certification/test_security.py" in commands[0]
     sources = yaml.safe_load((ROOT / "docs/security/security-evidence-sources.yaml").read_text())["sources"]
-    assert sources["audit-test"]["validator_args"] == {"testcase_regex": "audit"}
-    assert sources["audit-test"]["environment_class"] == "local"
+    # SEC-AUDIT-001 is evidenced by the hosted audit-coverage phase; the CI audit unit tests remain as unit coverage.
+    assert "audit-test" not in sources
+    assert sources["audit-coverage-hosted"]["environment_class"] == "hosted"

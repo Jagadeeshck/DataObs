@@ -304,10 +304,10 @@ controls:
   - production
   implementation_state: local_tested
   required_evidence:
-  - audit-test
+  - audit-coverage-hosted
   release_gate: false
   severity_if_missing: high
-  verification_method: audit-test
+  verification_method: audit-coverage-hosted
   evidence_freshness_policy: current-release
 - id: SEC-AUDIT-002
   title: Audit event safety

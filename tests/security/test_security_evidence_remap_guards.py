@@ -86,7 +86,8 @@ def test_local_class_sources_never_reach_hosted_tested_even_with_raised_ceiling(
     # 12 before security-final-coverage Part 1. SEC-AUTHN-001, SEC-AUTHZ-002, SEC-AUDIT-002 and SEC-OPERATIONS-001 moved wholly
     # onto hosted platform phases (token-claims, iam-governance + tenant + privileged-access, audit-redaction, support-bundle),
     # so they no longer touch a local or hosted_static source: 12 - 4 = 8; SEC-AUTHZ-001 (route-authz) is the fifth: 7. Asserted exactly so a silent drop is caught.
-    assert checked == 7
+    # SEC-AUDIT-001 (audit-coverage, remediation now exercised) is the sixth: 6.
+    assert checked == 6
 
 
 def test_artifact_labelled_hosted_for_a_local_source_is_a_provenance_defect_not_a_remap():
@@ -134,11 +135,12 @@ REMAPPED_BY_FINAL_COVERAGE = {
     "SEC-AUTHN-001": {"token-claims-hosted"},
     "SEC-AUTHZ-001": {"route-authz-hosted"},
     "SEC-AUTHZ-002": {"iam-governance-hosted", "tenant-hosted", "privileged-test"},
+    "SEC-AUDIT-001": {"audit-coverage-hosted"},
     "SEC-AUDIT-002": {"audit-redaction-hosted"},
     "SEC-OPERATIONS-001": {"support-bundle-hosted"},
 }
 # Controls whose live coverage is incomplete stay on their previous sources (see evidence-remap table).
-NOT_REMAPPED = {"SEC-AUDIT-001": "audit-test", "SEC-SECRETS-002": "audit-safety"}
+NOT_REMAPPED = {"SEC-SECRETS-002": "audit-safety"}
 
 
 def test_final_coverage_remaps_point_only_at_hosted_phase_sources():

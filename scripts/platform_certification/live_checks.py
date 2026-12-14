@@ -1497,10 +1497,205 @@ def declared_audit_actions() -> set[str]:
     return {a for a in SECURITY_ACTIONS if a.startswith(AUDIT_ACTION_PREFIXES) and a not in AUDIT_READ_ONLY_ACTIONS}
 
 
+REMEDIATION_ENV = "production"
+REMEDIATION_ACTION = "suppress_notifications"
+REMEDIATION_STREAMS = {
+    "remediation_action": "logs-dataobs.remediation_action-default",
+    "approval_event": "logs-dataobs.approval_event-default",
+}
+REMEDIATION_APPROVER = "tenant-a-approver-1"
+
+
+def remediation_flow(
+    env: dict[str, Any],
+    api_url: str,
+    rec: Recorder,
+    tokens: dict[str, str],
+    auth: dict[str, str],
+    context: Any,
+    marker: str,
+) -> None:
+    """Approval-bound incident automation, driven through the real API (SEC-AUDIT-001 remediation category).
+
+    The only approval-governed catalogue action is ``suppress_notifications``; its executor is not configured in v1.0.0,
+    so no external side effect can occur and execution is asserted to be refused. The flow is: preview, approval request,
+    self-approval refused, approval by a second principal, execution refused. Preview, request and decision events must
+    reach the remediation_action / approval_event streams with tenant, environment and the exact request id. Nothing is
+    mocked here because nothing external can run; the incident is a tagged ES fixture removed afterwards."""
+    incident_id = f"cert-rem-inc-{marker}"
+    preview_rid, decide_rid, exec_rid = (f"cert-rem-{step}-{marker}" for step in ("preview", "decide", "exec"))
+    state: dict[str, Any] = {}
+    now = datetime.now(timezone.utc).isoformat()
+
+    def es(method: str, path: str, body: Any = None) -> tuple[int, Any]:
+        status, _, text = http_request(
+            method,
+            f"https://{env['es_ip']}:9200/{path}",
+            headers={**auth, "Content-Type": "application/json"},
+            body=json.dumps(body).encode() if body is not None else None,
+            context=context,
+        )
+        try:
+            return status, json.loads(text)
+        except ValueError:
+            return status, {}
+
+    def find(stream: str, request_id: str, event_type: str | None, attempts: int = 12) -> dict[str, Any] | None:
+        filters: list[dict[str, Any]] = [{"term": {"request_id": request_id}}, {"term": {"tenant_id": "tenant-a"}}]
+        if event_type:
+            filters.append({"term": {"event_type": event_type}})
+        for _ in range(attempts):
+            status, body = es("POST", f"{stream}/_search", {"size": 5, "query": {"bool": {"filter": filters}}})
+            hits = body.get("hits", {}).get("hits", []) if status == 200 else []
+            if hits:
+                return dict(hits[0]["_source"])
+            time.sleep(2)
+        return None
+
+    def require_event(stream: str, request_id: str, event_type: str) -> str:
+        event = find(REMEDIATION_STREAMS[stream], request_id, event_type)
+        require(event is not None, f"no durable {event_type} event for request {request_id} in {stream}")
+        require(event.get("tenant_id") == "tenant-a", "tenant_id differs")
+        require(event.get("environment") == REMEDIATION_ENV, "environment differs")
+        require(event.get("request_id") == request_id, "request id differs")
+        require(event.get("event_type") == event_type, "event type differs")
+        return f"{stream}/{event_type}: event with tenant, environment and request id"
+
+    def call(who: str, method: str, path: str, rid: str, body: Any = None) -> tuple[int, dict[str, Any]]:
+        code, text = api(
+            api_url,
+            path,
+            tokens[who],
+            method=method,
+            tenant="tenant-a",
+            extra={"X-Request-ID": rid, "Idempotency-Key": f"{rid}-key"},
+            body=body,
+        )
+        try:
+            return code, json.loads(text) if text else {}
+        except ValueError:
+            return code, {}
+
+    q = f"?environment={REMEDIATION_ENV}"
+    doc = {
+        "id": incident_id,
+        "tenant_id": "tenant-a",
+        "environment": REMEDIATION_ENV,
+        "title": f"certification remediation fixture {marker}",
+        "incident_state": "open",
+        "severity": "medium",
+        "deduplication_key": f"cert-rem-{marker}",
+        "affected_assets": [f"cert-asset-{marker}"],
+        "created_at": now,
+        "updated_at": now,
+        "opened_at": now,
+        "first_observed_at": now,
+        "last_observed_at": now,
+    }
+
+    def seed() -> str:
+        status, _ = es("PUT", f"dataobs-incidents-v1-write/_doc/{incident_id}?refresh=wait_for", doc)
+        require(status in (200, 201), f"incident fixture write returned {status}")
+        return "tagged incident fixture written"
+
+    if not rec.run("remediation: incident fixture for the approval-bound flow", seed):
+        return
+    try:
+
+        def preview() -> str:
+            code, detail = call("tenant-a-admin", "GET", f"/api/v1/incident-workbench/{incident_id}{q}", preview_rid)
+            require(code == 200 and detail.get("revision"), f"incident detail returned {code}")
+            code, body = call(
+                "tenant-a-admin",
+                "POST",
+                f"/api/v1/incident-workbench/{incident_id}/actions/preview{q}",
+                preview_rid,
+                {"action_type": REMEDIATION_ACTION, "incident_revision": detail["revision"]},
+            )
+            require(code == 200, f"action preview returned {code}")
+            require(body.get("approval_required") is True, "preview does not require approval")
+            require(body.get("allowed") is False, "preview allowed an action whose executor is not configured")
+            require(body.get("provider_state") == "not_configured", f"provider_state {body.get('provider_state')}")
+            state["preview"] = body
+            return require_event("remediation_action", preview_rid, "action_previewed")
+
+        rec.run("remediation preview is approval-bound, not executable, and emits a durable event", preview)
+        if "preview" not in state:
+            return
+
+        def request_approval() -> str:
+            code, body = call(
+                "tenant-a-admin",
+                "POST",
+                f"/api/v1/incident-automation/approvals{q}",
+                f"cert-rem-request-{marker}",
+                {"preview_id": state["preview"]["preview_id"], "reason": "certification", "impact": "none"},
+            )
+            require(code == 201, f"approval request returned {code}")
+            require(body.get("state") == "requested", f"approval state {body.get('state')}")
+            state["approval_id"] = body["approval_id"]
+            # The product records the preview request id on the requested event; the request's own id is not stored.
+            return require_event("approval_event", preview_rid, "approval_requested")
+
+        rec.run("remediation approval request emits a durable event with tenant and request id", request_approval)
+        if "approval_id" not in state:
+            return
+        approve_path = f"/api/v1/incident-automation/approvals/{state['approval_id']}"
+
+        def self_approval() -> str:
+            code, _ = call("tenant-a-admin", "POST", f"{approve_path}/approve{q}", f"cert-rem-self-{marker}", {})
+            require(code == 403, f"self-approval returned {code}, expected 403")
+            code, body = call("tenant-a-admin", "GET", f"{approve_path}{q}", f"cert-rem-get-{marker}")
+            require(code == 200 and body.get("state") == "requested", f"approval state after self-approval {body}")
+            return "403; approval still requested"
+
+        rec.run("the requester cannot approve their own remediation", self_approval)
+
+        def approve() -> str:
+            user, password = REMEDIATION_APPROVER, env.get("privileged_users", {}).get(REMEDIATION_APPROVER)
+            require(bool(password), "realm has no second tenant-a principal to approve; flow not exercised")
+            rec.add_secret(password)
+            tokens[user] = OidcClient(env["issuer"], context).login(user, password)
+            rec.add_secret(tokens[user])
+            code, body = call(user, "POST", f"{approve_path}/approve{q}", decide_rid, {"comment": "certification"})
+            require(code == 200 and body.get("state") == "approved", f"approval decision returned {code}")
+            return require_event("approval_event", decide_rid, "approval_approved")
+
+        approved = rec.run("a second principal approval emits a durable event with tenant and request id", approve)
+
+        def execution_refused() -> str:
+            code, _ = call(
+                "tenant-a-admin",
+                "POST",
+                f"/api/v1/incident-automation/executions{q}",
+                exec_rid,
+                {"preview_id": state["preview"]["preview_id"], "approval_id": state["approval_id"]},
+            )
+            require(code == 503, f"execution returned {code}; executor is not configured in v1.0.0, expected 503")
+            for stream in REMEDIATION_STREAMS.values():
+                require(
+                    find(stream, exec_rid, "execution_queued", attempts=2) is None,
+                    "an execution event exists for a refusal",
+                )
+            return "503 executor not configured; no execution event; no external side effect"
+
+        if approved:
+            rec.run("an approved remediation is still refused because no executor is configured", execution_refused)
+    finally:
+        try:
+            es(
+                "POST",
+                "dataobs-incidents-v1-write/_delete_by_query?refresh=true",
+                {"query": {"ids": {"values": [incident_id]}}},
+            )
+        except Exception:  # noqa: BLE001 - best-effort removal of a tagged fixture
+            pass
+
+
 def phase_audit_coverage(env: dict[str, Any], api_url: str, rec: Recorder) -> None:
     """Every audited action category the API has (iam, tenant, release) emits a durable event with tenant, environment,
-    outcome and the exact request id. Credential and recovery have no API surface; remediation events go to the approval
-    stream and need an incident fixture, so they are reported, not claimed."""
+    outcome and the exact request id. Remediation is exercised through the approval-bound incident-automation API
+    (events in the remediation_action / approval_event streams). Credential and recovery have no API surface."""
     tokens: dict[str, str] = {}
     if not rec.run("tokens obtained for audit coverage", lambda: tokens.update(get_tokens(env, rec)) or "4 tokens"):
         return
@@ -1721,6 +1916,8 @@ def phase_audit_coverage(env: dict[str, Any], api_url: str, rec: Recorder) -> No
         body={**{k: True for k in PROMOTION_EVIDENCE}, "release_sha": sha, "destination_class": "staging"},
         **plat,
     )
+
+    remediation_flow(env, api_url, rec, tokens, auth, context, marker)
 
     def inventory() -> str:
         declared = declared_audit_actions()

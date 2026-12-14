@@ -178,8 +178,15 @@ def test_scan_leaks_does_not_flag_redacted_cookie_markers() -> None:
 class FakeAuditStack:
     """API plus security stream: a request with an ``X-Request-ID`` stores an event unless its action is muted."""
 
-    def __init__(self, muted: set[str] | None = None, missing_env: bool = False) -> None:
+    def __init__(
+        self, muted: set[str] | None = None, missing_env: bool = False, mute_remediation: set[str] | None = None
+    ) -> None:
         self.events: dict[str, dict[str, Any]] = {}
+        self.rem_events: dict[tuple[str, str], dict[str, Any]] = {}
+        self.mute_remediation = mute_remediation or set()
+        self.executions_queued = False
+        self.self_approval_allowed = False
+        self.approvals = 0
         self.muted, self.missing_env = muted or set(), missing_env
         self.next_etag = 1
 
@@ -198,7 +205,53 @@ class FakeAuditStack:
         ("POST", "/api/v1/platform/promotions"): ("release", "platform_promotion_validated", 201),
     }
 
+    def _rem_event(self, event_type: str, request_id: str) -> None:
+        if event_type in self.mute_remediation:
+            return
+        self.rem_events[(event_type, request_id)] = {
+            "event_type": event_type,
+            "tenant_id": "tenant-a",
+            "environment": "production",
+            "request_id": request_id,
+        }
+
+    def remediation_api(self, path, token, method, extra, body):  # type: ignore[no-untyped-def]
+        rid = (extra or {})["X-Request-ID"]
+        route = path.split("?")[0]
+        if method == "GET" and "/approvals/" in route:
+            return 200, json.dumps({"state": "approved" if self.approvals else "requested"})
+        if method == "GET":
+            return 200, json.dumps({"revision": "1:1"})
+        if route.endswith("/actions/preview"):
+            self._rem_event("action_previewed", rid)
+            self.preview_rid = rid
+            return 200, json.dumps(
+                {
+                    "preview_id": "prv_1",
+                    "approval_required": True,
+                    "allowed": False,
+                    "provider_state": "not_configured",
+                }
+            )
+        if route.endswith("/approvals"):
+            self._rem_event("approval_requested", self.preview_rid)
+            return 201, json.dumps({"approval_id": "apr_1", "state": "requested"})
+        if route.endswith("/approve"):
+            if token == "t":
+                return (200, json.dumps({"state": "approved"})) if self.self_approval_allowed else (403, "{}")
+            self.approvals += 1
+            self._rem_event("approval_approved", rid)
+            return 200, json.dumps({"state": "approved"})
+        if route.endswith("/executions"):
+            if self.executions_queued:
+                self._rem_event("execution_queued", rid)
+                return 201, "{}"
+            return 503, "{}"
+        raise AssertionError(route)
+
     def api(self, env_api: str, path: str, token: str | None = None, *, method: str = "GET", tenant=None, extra=None, body=None):  # type: ignore[no-untyped-def]
+        if path.startswith(("/api/v1/incident-workbench", "/api/v1/incident-automation")):
+            return self.remediation_api(path, token, method, extra, body)
         if path == "/openapi.json":
             return 200, json.dumps({"paths": {"/api/v1/platform/{section}": {"get": {}}}})
         key = (method, path)
@@ -228,17 +281,42 @@ class FakeAuditStack:
         return status, "" if status == 204 else json.dumps(payload)
 
     def http_request(self, method: str, url: str, **kwargs: Any):  # type: ignore[no-untyped-def]
+        if "dataobs-incidents-v1-write" in url:
+            return 200, {}, "{}"
+        if "remediation_action" in url or "approval_event" in url:
+            filters = json.loads(kwargs["body"])["query"]["bool"]["filter"]
+            rid = filters[0]["term"]["request_id"]
+            kind = filters[2]["term"]["event_type"]
+            event = self.rem_events.get((kind, rid))
+            return 200, {}, json.dumps({"hits": {"hits": [{"_source": event}] if event else []}})
         wanted = json.loads(kwargs["body"])["query"]["bool"]["filter"][0]["term"]["request_id"]
         hits = [{"_source": self.events[wanted]}] if wanted in self.events else []
         return 200, {}, json.dumps({"hits": {"hits": hits}})
 
 
-def run_coverage(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, stack: FakeAuditStack, clock: Clock) -> lc.Recorder:
+def run_coverage(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, stack: FakeAuditStack, clock: Clock, no_approver: bool = False
+) -> lc.Recorder:
     monkeypatch.setattr(lc, "api", stack.api)
     monkeypatch.setattr(lc, "http_request", stack.http_request)
     monkeypatch.setattr(lc, "run_context", lambda ca: None)
     monkeypatch.setattr(lc, "get_tokens", lambda env, rec: {"tenant-a-admin": "t", "platform-admin": "p"})
-    env = {"ca_file": tmp_path / "ca", "es_ip": "127.0.0.1", "es_password": "es-secret-pw", "issuer": ISSUER}
+    monkeypatch.setattr(lc.time, "sleep", lambda _s: None)
+
+    class FakeOidc:
+        def __init__(self, *_a: Any) -> None: ...
+
+        def login(self, *_a: Any, **_k: Any) -> str:
+            return "approver-token"
+
+    monkeypatch.setattr(lc, "OidcClient", FakeOidc)
+    env = {
+        "ca_file": tmp_path / "ca",
+        "es_ip": "127.0.0.1",
+        "es_password": "es-secret-pw",
+        "issuer": ISSUER,
+        "privileged_users": {} if no_approver else {lc.REMEDIATION_APPROVER: "approver-pw"},
+    }
     rec = lc.Recorder()
     lc.phase_audit_coverage(env, "http://api", rec)
     return rec
@@ -247,7 +325,7 @@ def run_coverage(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, stack: FakeAud
 def test_audit_coverage_passes_when_every_action_is_audited(monkeypatch, tmp_path, clock) -> None:
     rec = run_coverage(monkeypatch, tmp_path, FakeAuditStack(), clock)
     assert rec.failed == 0, [line for line in rec.lines if line[0] == "fail"]
-    assert len(rec.lines) == 15
+    assert len(rec.lines) == 21
 
 
 @pytest.mark.parametrize("muted", ["platform_tenant_requested", "platform_promotion_validated", "role_binding_created"])
@@ -256,6 +334,31 @@ def test_audit_coverage_fails_when_an_action_emits_no_event(monkeypatch, tmp_pat
     failed = [name for state, name, _ in rec.lines if state == "fail"]
     assert failed, "a silent mutation must fail the phase"
     assert any("inventory" in n or "every audited" in n for n in failed)
+
+
+@pytest.mark.parametrize("muted", ["action_previewed", "approval_requested", "approval_approved"])
+def test_remediation_fails_when_an_event_is_not_durable(monkeypatch, tmp_path, clock, muted) -> None:
+    rec = run_coverage(monkeypatch, tmp_path, FakeAuditStack(mute_remediation={muted}), clock)
+    assert rec.failed > 0, "a remediation step with no durable event must fail"
+
+
+def test_remediation_fails_when_the_requester_can_self_approve(monkeypatch, tmp_path, clock) -> None:
+    stack = FakeAuditStack()
+    stack.self_approval_allowed = True
+    rec = run_coverage(monkeypatch, tmp_path, stack, clock)
+    assert any(state == "fail" and "own remediation" in name for state, name, _ in rec.lines)
+
+
+def test_remediation_fails_when_an_execution_is_queued(monkeypatch, tmp_path, clock) -> None:
+    stack = FakeAuditStack()
+    stack.executions_queued = True
+    rec = run_coverage(monkeypatch, tmp_path, stack, clock)
+    assert any(state == "fail" and "no executor" in name for state, name, _ in rec.lines)
+
+
+def test_remediation_fails_closed_without_a_second_principal(monkeypatch, tmp_path, clock) -> None:
+    rec = run_coverage(monkeypatch, tmp_path, FakeAuditStack(), clock, no_approver=True)
+    assert any(state == "fail" and "second principal" in name for state, name, _ in rec.lines)
 
 
 def test_audit_coverage_fails_when_an_event_has_no_environment(monkeypatch, tmp_path, clock) -> None:

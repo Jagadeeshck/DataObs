@@ -25,16 +25,15 @@
 # Validators: junit, state_json, envelope, phase_pass, supply_chain, json_object (scripts/security/build_evidence_inventory.py).
 schema_version: '1.0'
 sources:
-  audit-test:
+  audit-coverage-hosted:
     kind: workflow_artifact
-    workflow: ci.yml
-    artifact: security
-    member: results.xml
-    validator: junit
-    validator_args: {testcase_regex: audit}
-    environment_class: local
-    producer_status: existing
-    note: Requires an executed passing test case with "audit" in its class or test name. S2 run 49174310410 had none (NO_MATCHING_TESTCASE), so the certification-security job now also runs tests/security/test_audit_persistence.py into the same results.xml (real unit tests of scoped, redacted, fail-closed audit persistence). The regex is unchanged. Not remapped to the platform audit-redaction phase, which proves one IAM action (role-binding create) emits a durable event with tenant and request id, not the tenant, credential, remediation, release and recovery coverage SEC-AUDIT-001 states. It is local class and can never support a hosted_tested claim. Category facts (v1.0.0) - iam, tenant and release actions are audited and exercised live by the audit-coverage phase; credential and recovery have no API surface; remediation approval events are durable but go to the approval stream and need an incident fixture, so remediation is not exercised live. That gap is why SEC-AUDIT-001 is not remapped.
+    workflow: team-0-first-supported-platform-release-v1.yml
+    artifact: team-0-first-supported-platform-release-v1-evidence
+    member: phase-audit-coverage.json
+    validator: phase_pass
+    environment_class: hosted
+    producer_status: not_yet_produced
+    note: "Live audit-coverage phase (SEC-AUDIT-001): a durable event with tenant, environment, outcome and the exact request id for every IAM, tenant and release mutation the API exposes, plus the approval-bound remediation flow (incident-automation: preview, approval request, self-approval refused, approval by a second principal, execution refused). Remediation events are read from the remediation_action and approval_event streams, not the security stream; the approval_requested event carries the preview request id, not the approval request's own id. Execution is refused (503, no executor configured in v1.0.0), so no external side effect occurs and none is mocked. Credential and recovery have no API mutation surface (asserted absent from the OpenAPI document), so they are not claimed. The remediation approver is tenant-a-approver-1 from the privileged-access realm users; if the realm lacks it the phase fails. The previous local audit-test source (CI unit tests of audit persistence) is no longer a required evidence item; those tests still run in CI. Hosted phase unproven until the install-and-certify run."
   contract-test:
     kind: workflow_artifact
     workflow: ci.yml

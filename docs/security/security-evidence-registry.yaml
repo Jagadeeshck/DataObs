@@ -229,7 +229,7 @@ evidence:
   source: team-0-security-compliance-evidence-v1-evidence/kubernetes-report.json
   status: unvalidated
 - control_id: SEC-AUDIT-001
-  evidence_type: audit-test
+  evidence_type: audit-coverage-hosted
   producer: Operations Team
   verifier: Security Team
   required_profile:
@@ -238,7 +238,7 @@ evidence:
   - production
   exact_sha_required: true
   maximum_age: exact_sha
-  source: team-0-security-compliance-evidence-v1-evidence/audit-test.json
+  source: team-0-first-supported-platform-release-v1-evidence/phase-audit-coverage.json
   status: unvalidated
 - control_id: SEC-AUDIT-002
   evidence_type: audit-redaction-hosted

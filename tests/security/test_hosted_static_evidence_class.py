@@ -36,7 +36,7 @@ BEHAVIOUR_TYPES = {
     "backup-hosted",
     "dr-hosted",
     "privileged-test",
-    "audit-test",
+    "audit-coverage-hosted",
 }
 
 
@@ -154,7 +154,7 @@ def test_missing_run_identity_fields_do_not_qualify():
         ("SEC-AUTHN-002", "oidc-hosted"),
         ("SEC-CRYPTO-001", "hosted-tls"),
         ("SEC-PRIV-001", "privileged-test"),
-        ("SEC-AUDIT-001", "audit-test"),
+        ("SEC-AUDIT-001", "audit-coverage-hosted"),
     ],
 )
 def test_behaviour_controls_can_never_use_the_class(control_id, evidence_type):

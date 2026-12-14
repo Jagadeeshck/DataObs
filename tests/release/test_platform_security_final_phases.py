@@ -645,7 +645,7 @@ def test_keycloak_script_generates_the_key_at_run_time_and_removes_it() -> None:
 def test_new_phases_are_wired_in_scripts_workflow_and_verifier() -> None:
     from scripts.release import verify_supported_platform as verifier
 
-    new = ("token-claims", "audit-coverage", "support-bundle", "iam-governance", "route-authz")
+    new = ("token-claims", "audit-coverage", "support-bundle", "telemetry-leak", "iam-governance", "route-authz")
     shell = (ROOT / "scripts/platform_certification/live_phase.sh").read_text()
     workflow = (ROOT / ".github/workflows/team-0-first-supported-platform-release-v1.yml").read_text()
     for phase in new:

@@ -37,6 +37,7 @@ MANDATORY_PHASES = (
     "audit-redaction",
     "audit-coverage",
     "support-bundle",
+    "telemetry-leak",
     "iam-governance",
     "route-authz",
     "privileged-access",

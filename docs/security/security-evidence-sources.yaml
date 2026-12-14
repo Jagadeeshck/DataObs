@@ -33,7 +33,7 @@ sources:
     validator: phase_pass
     environment_class: hosted
     producer_status: not_yet_produced
-    note: "Live audit-coverage phase (SEC-AUDIT-001): a durable event with tenant, environment, outcome and the exact request id for every IAM, tenant and release mutation the API exposes, plus the approval-bound remediation flow (incident-automation: preview, approval request, self-approval refused, approval by a second principal, execution refused). Remediation events are read from the remediation_action and approval_event streams, not the security stream; the approval_requested event carries the preview request id, not the approval request's own id. Execution is refused (503, no executor configured in v1.0.0), so no external side effect occurs and none is mocked. Credential and recovery have no API mutation surface (asserted absent from the OpenAPI document), so they are not claimed. The remediation approver is tenant-a-approver-1 from the privileged-access realm users; if the realm lacks it the phase fails. The previous local audit-test source (CI unit tests of audit persistence) is no longer a required evidence item; those tests still run in CI. Hosted phase unproven until the install-and-certify run."
+    note: "Live audit-coverage phase (SEC-AUDIT-001): a durable event with tenant, environment, outcome and the exact request id for every IAM, tenant and release mutation the API exposes, plus the approval-bound remediation flow (incident-automation: preview, approval request, self-approval refused, approval by a second principal, execution refused). Remediation events are read from the remediation_action and approval_event streams, not the security stream; the approval_requested event carries the preview request id, not the approval request's own id. Execution is refused (503, no executor configured in v1.0.0), so no external side effect occurs and none is mocked. Credential and recovery have no API mutation surface (asserted absent from the OpenAPI document), so they are not claimed. The remediation approver is the realm user tenant-a-workflow-approver (role workflow_approver, the only role besides the admins that holds workflows:approve; the privileged-access step-up approvers hold privileged_access_approver, which cannot decide remediation approvals); if the realm lacks it the phase fails. The previous local audit-test source (CI unit tests of audit persistence) is no longer a required evidence item; those tests still run in CI. Hosted phase unproven until the install-and-certify run."
   contract-test:
     kind: workflow_artifact
     workflow: ci.yml
@@ -105,6 +105,15 @@ sources:
     environment_class: hosted
     producer_status: not_yet_produced
     note: "Live support-bundle phase (SEC-OPERATIONS-001): the product collector builds a bundle from the running API's platform sections; allowlist, bounds, checksums, redaction report and a leak scan are validated, and a planted-value negative control proves redaction and the scan can fail. Replaces the supportability workflow's constant pass document, which is now derived from a real collector run but remains CI-local."
+  telemetry-leak-hosted:
+    kind: workflow_artifact
+    workflow: team-0-first-supported-platform-release-v1.yml
+    artifact: team-0-first-supported-platform-release-v1-evidence
+    member: phase-telemetry-leak.json
+    validator: phase_pass
+    environment_class: hosted
+    producer_status: not_yet_produced
+    note: "Live telemetry-leak phase (SEC-SECRETS-002, with audit-redaction-hosted for audit events and pod logs and support-bundle-hosted for bundles): the API exports through the chart's pinned OpenTelemetry collector (certification overlay; chart defaults and production values keep telemetry off) into Elasticsearch; traffic is driven with every run user token, the exported trace, metric and log documents are scanned for the run's tokens and passwords, JWT, bearer, cookie and private-key shapes, and a canary request id the API records as a span attribute must be detected (negative control). Mandatory phase. Limits: the scan covers up to 2000 documents per telemetry index pattern from this run; it proves the certification profile's export, not every exporter configuration. The compliance workflow's audit-safety-report.json still runs as a CI gate but is no longer control evidence."
   backup-hosted:
     kind: workflow_artifact
     workflow: beta-backup-restore.yml
@@ -140,13 +149,6 @@ sources:
     member: secret-handling-report.json
     validator: state_json
     environment_class: hosted_static
-    producer_status: existing
-  audit-safety:
-    kind: self_artifact
-    artifact: team-0-security-runtime-reports-raw
-    member: audit-safety-report.json
-    validator: state_json
-    environment_class: local
     producer_status: existing
   workflow-security:
     kind: self_artifact

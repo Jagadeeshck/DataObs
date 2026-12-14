@@ -75,7 +75,7 @@ controls:
   - development
   - standard
   - production
-  implementation_state: local_tested
+  implementation_state: hosted_tested
   required_evidence:
   - route-authz-hosted
   release_gate: true
@@ -199,12 +199,14 @@ controls:
   - development
   - standard
   - production
-  implementation_state: local_tested
+  implementation_state: hosted_tested
   required_evidence:
-  - audit-safety
+  - audit-redaction-hosted
+  - support-bundle-hosted
+  - telemetry-leak-hosted
   release_gate: false
   severity_if_missing: high
-  verification_method: audit-safety
+  verification_method: telemetry-leak-hosted
   evidence_freshness_policy: source-bound
 - id: SEC-CRYPTO-001
   title: TLS for external boundaries
@@ -302,7 +304,7 @@ controls:
   - development
   - standard
   - production
-  implementation_state: local_tested
+  implementation_state: hosted_tested
   required_evidence:
   - audit-coverage-hosted
   release_gate: false
@@ -418,7 +420,7 @@ controls:
   - development
   - standard
   - production
-  implementation_state: local_tested
+  implementation_state: hosted_tested
   required_evidence:
   - backup-hosted
   release_gate: true

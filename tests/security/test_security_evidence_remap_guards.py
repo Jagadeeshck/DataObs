@@ -86,8 +86,9 @@ def test_local_class_sources_never_reach_hosted_tested_even_with_raised_ceiling(
     # 12 before security-final-coverage Part 1. SEC-AUTHN-001, SEC-AUTHZ-002, SEC-AUDIT-002 and SEC-OPERATIONS-001 moved wholly
     # onto hosted platform phases (token-claims, iam-governance + tenant + privileged-access, audit-redaction, support-bundle),
     # so they no longer touch a local or hosted_static source: 12 - 4 = 8; SEC-AUTHZ-001 (route-authz) is the fifth: 7. Asserted exactly so a silent drop is caught.
-    # SEC-AUDIT-001 (audit-coverage, remediation now exercised) is the sixth: 6.
-    assert checked == 6
+    # SEC-AUDIT-001 (audit-coverage, remediation now exercised) is the sixth: 6. SEC-SECRETS-002 (audit-redaction +
+    # support-bundle + telemetry-leak, the collector now part of the certification install) is the seventh: 5.
+    assert checked == 5
 
 
 def test_artifact_labelled_hosted_for_a_local_source_is_a_provenance_defect_not_a_remap():
@@ -138,9 +139,11 @@ REMAPPED_BY_FINAL_COVERAGE = {
     "SEC-AUDIT-001": {"audit-coverage-hosted"},
     "SEC-AUDIT-002": {"audit-redaction-hosted"},
     "SEC-OPERATIONS-001": {"support-bundle-hosted"},
+    "SEC-SECRETS-002": {"audit-redaction-hosted", "support-bundle-hosted", "telemetry-leak-hosted"},
 }
 # Controls whose live coverage is incomplete stay on their previous sources (see evidence-remap table).
-NOT_REMAPPED = {"SEC-SECRETS-002": "audit-safety"}
+NOT_REMAPPED: dict[str, str] = {}
+RAISED_BY_ROUTE_POLICY_COVERAGE = {"SEC-AUTHZ-001", "SEC-AUDIT-001", "SEC-SECRETS-002", "SEC-BACKUP-001"}
 
 
 def test_final_coverage_remaps_point_only_at_hosted_phase_sources():
@@ -152,7 +155,12 @@ def test_final_coverage_remaps_point_only_at_hosted_phase_sources():
             assert sources[name]["workflow"] == "team-0-first-supported-platform-release-v1.yml"
     for control_id, source in NOT_REMAPPED.items():
         assert source in controls[control_id]["required_evidence"], control_id
-    assert not any(controls[c]["implementation_state"] == "hosted_tested" for c in REMAPPED_BY_FINAL_COVERAGE)
+    # Owner-approved ceilings (maxima, never independently_verified). This PR raises the three controls whose live phases
+    # passed in the local platform trial, plus SEC-BACKUP-001 (separately approved). The effective state still needs valid
+    # hosted evidence on the release SHA (see test_remapped_controls_block_without_valid_current_hosted_evidence).
+    assert all(controls[c]["implementation_state"] == "hosted_tested" for c in RAISED_BY_ROUTE_POLICY_COVERAGE)
+    assert not any(c["implementation_state"] == "independently_verified" for c in controls.values())
+    assert not any(controls[c]["implementation_state"] == "hosted_tested" for c in NOT_REMAPPED)
 
 
 @pytest.mark.parametrize("kind", ["missing", "failed", "wrong_sha", "local"])

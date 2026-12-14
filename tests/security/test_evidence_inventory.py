@@ -363,6 +363,7 @@ def test_sources_cover_every_registry_evidence_type_with_known_validators():
     }
     # 24 - support-bundle - unit-test (replaced) + token-claims-hosted, iam-governance-hosted, audit-redaction-hosted,
     # support-bundle-hosted (security-final-coverage Part 1)
+    # route-policy-coverage: - audit-safety (SEC-SECRETS-002 remapped) + telemetry-leak-hosted
     assert set(sources) == registry_types and len(sources) == 26
     for name, spec in sources.items():
         assert spec["environment_class"] in {"hosted", "hosted_static", "local"}, name
@@ -425,6 +426,7 @@ PLATFORM_PHASES = (
     "audit-redaction",
     "audit-coverage",
     "support-bundle",
+    "telemetry-leak",
     "iam-governance",
     "route-authz",
     "privileged-access",

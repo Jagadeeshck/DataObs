@@ -159,7 +159,7 @@ evidence:
   source: team-0-security-compliance-evidence-v1-evidence/secret-scan.json
   status: unvalidated
 - control_id: SEC-SECRETS-002
-  evidence_type: audit-safety
+  evidence_type: audit-redaction-hosted
   producer: Operations Team
   verifier: Security Team
   required_profile:
@@ -168,7 +168,31 @@ evidence:
   - production
   exact_sha_required: true
   maximum_age: exact_sha
-  source: team-0-security-compliance-evidence-v1-evidence/audit-safety.json
+  source: team-0-first-supported-platform-release-v1-evidence/phase-audit-redaction.json
+  status: unvalidated
+- control_id: SEC-SECRETS-002
+  evidence_type: support-bundle-hosted
+  producer: Operations Team
+  verifier: Security Team
+  required_profile:
+  - development
+  - standard
+  - production
+  exact_sha_required: true
+  maximum_age: exact_sha
+  source: team-0-first-supported-platform-release-v1-evidence/phase-support-bundle.json
+  status: unvalidated
+- control_id: SEC-SECRETS-002
+  evidence_type: telemetry-leak-hosted
+  producer: Operations Team
+  verifier: Security Team
+  required_profile:
+  - development
+  - standard
+  - production
+  exact_sha_required: true
+  maximum_age: exact_sha
+  source: team-0-first-supported-platform-release-v1-evidence/phase-telemetry-leak.json
   status: unvalidated
 - control_id: SEC-CRYPTO-001
   evidence_type: hosted-tls

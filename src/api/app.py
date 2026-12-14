@@ -85,6 +85,7 @@ from src.security.authorization import authorize
 from src.security.errors import SecurityError
 from src.security.permissions import Permission
 from src.security.privileged_access import PRIVILEGED_ROLE_SET, GrantKind, PrivilegedAccessPolicy, utcnow
+from src.security.roles import ROLE_PERMISSIONS
 from src.security.route_policy import permission_for_route, read_alternate_for_route, validate_policy
 from src.security.tenant_context import resolve_tenant_context
 from src.telemetry import telemetry_status
@@ -298,6 +299,8 @@ def _record_security_event(
     acr: str | None = None,
     auth_age_seconds: int | None = None,
     permission_used: str | None = None,
+    tenant_id: str | None = None,
+    environment: str | None = None,
 ) -> None:
     """Persist a tenant/environment-scoped security event through the audit repository.
 
@@ -317,8 +320,8 @@ def _record_security_event(
         principal_subject=principal.subject,
         principal_type=getattr(principal, "principal_type", None),
         issuer=getattr(principal, "issuer", None),
-        tenant_id=request.state.tenant_id,
-        environment=request.state.environment,
+        tenant_id=tenant_id or request.state.tenant_id,
+        environment=environment or request.state.environment,
         binding_id=binding_id,
         route=route,
         http_method=request.method,
@@ -728,7 +731,7 @@ def create_app(*, settings: AppSettings | None = None, store_bundle: StoreBundle
             ) from exc
 
     app.include_router(monitor_router, dependencies=[Depends(require_auth)])
-    app.include_router(create_platform_lifecycle_router(require_auth))
+    app.include_router(create_platform_lifecycle_router(require_auth, _record_security_event))
     app.include_router(create_privileged_access_router(require_auth, _record_security_event))
 
     @app.get("/api/v1/auth/config", tags=["auth"])
@@ -765,6 +768,27 @@ def create_app(*, settings: AppSettings | None = None, store_bundle: StoreBundle
             "authentication_provider": resolved_settings.auth.provider,
             "token_expiry": principal.expires_at.isoformat() if principal.expires_at else None,
         }
+
+    def _require_canonical_roles(roles: List[str] | None) -> None:
+        """Only the canonical role set may be bound; an unknown name would be stored but grant nothing (SEC-AUTHZ-002)."""
+        unknown = sorted(set(roles or ()) - set(ROLE_PERMISSIONS))
+        if unknown:
+            raise HTTPException(
+                status_code=422,
+                detail={"code": "unknown_role", "message": "Roles must be canonical DataObs roles"},
+            )
+
+    def _last_administrator_refused(request: Request, exc: Exception) -> HTTPException:
+        _record_security_event(
+            request,
+            action="last_administrator_protection_triggered",
+            reason_code="last_administrator",
+            category="iam",
+            route=getattr(request.scope.get("route"), "path", request.url.path),
+            outcome="denied",
+            required=False,
+        )
+        return HTTPException(status_code=409, detail={"code": "last_administrator", "message": str(exc)})
 
     def _require_privileged_role_grant(request: Request, roles: List[str] | None) -> None:
         """Decision d1: privileged roles in role-binding writes need an active covering grant (audited denial)."""
@@ -821,6 +845,7 @@ def create_app(*, settings: AppSettings | None = None, store_bundle: StoreBundle
             raise HTTPException(
                 status_code=403, detail={"code": "tenant_access_denied", "message": "Cannot manage another tenant"}
             )
+        _require_canonical_roles(payload.roles)
         _require_privileged_role_grant(request, payload.roles)
         return RoleBinding.new(**payload.model_dump(), actor=principal.subject)
 
@@ -878,6 +903,7 @@ def create_app(*, settings: AppSettings | None = None, store_bundle: StoreBundle
             raise HTTPException(
                 status_code=428, detail={"code": "if_match_required", "message": "If-Match is required"}
             )
+        _require_canonical_roles(payload.roles)
         _require_privileged_role_grant(request, payload.roles)
         try:
             document = request.app.state.role_binding_repository.update(
@@ -891,6 +917,8 @@ def create_app(*, settings: AppSettings | None = None, store_bundle: StoreBundle
             raise HTTPException(
                 status_code=404, detail={"code": "role_binding_not_found", "message": "Role binding not found"}
             )
+        except LastAdministratorError as exc:
+            raise _last_administrator_refused(request, exc) from exc
         except RoleBindingConflict as exc:
             raise HTTPException(status_code=409, detail={"code": "etag_mismatch", "message": str(exc)}) from exc
         _record_security_event(
@@ -920,7 +948,7 @@ def create_app(*, settings: AppSettings | None = None, store_bundle: StoreBundle
         except RoleBindingNotFound:
             raise HTTPException(status_code=404, detail="Role binding not found")
         except LastAdministratorError as exc:
-            raise HTTPException(status_code=409, detail={"code": "last_administrator", "message": str(exc)}) from exc
+            raise _last_administrator_refused(request, exc) from exc
         except RoleBindingConflict as exc:
             raise HTTPException(status_code=409, detail={"code": "etag_mismatch", "message": str(exc)}) from exc
         _record_security_event(

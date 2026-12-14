@@ -343,6 +343,14 @@ class OidcClient:
         except ValueError:
             return status, {}
 
+    def login_full(self, username: str, password: str) -> dict[str, Any]:
+        """Password login returning the whole token response (access, ID and refresh tokens)."""
+        verifier, challenge = pkce_pair()
+        code = self.authorize(username, password, challenge)
+        status, tokens = self.exchange(code, verifier)
+        require(status == 200 and "access_token" in tokens, f"token exchange failed ({status})")
+        return tokens
+
     def login(self, username: str, password: str, *, otp_secret: str | None = None) -> str:
         """Password login; with ``otp_secret`` the LoA 2 (OTP step-up) level is requested and completed."""
         verifier, challenge = pkce_pair()
@@ -371,6 +379,8 @@ def load_env(work_dir: Path) -> dict[str, Any]:
         "work_dir": work_dir,
         "ca_file": work_dir / "tls" / "ca.crt",
         "issuer": keycloak["issuer"],
+        "alt_issuer": keycloak.get("alt_issuer"),
+        "alt_password": passwords.get("PASSWORD_ALT_REALM_USER"),
         "keycloak_ip": keycloak["address"],
         "es_ip": elasticsearch["address"],
         "es_fingerprint": elasticsearch["ca_fingerprint_sha256"],
@@ -386,6 +396,7 @@ def make_recorder(env: dict[str, Any]) -> Recorder:
             *env["users"].values(),
             *env.get("privileged_users", {}).values(),
             *env.get("otp_secrets", {}).values(),
+            env.get("alt_password") or "",
         ]
     )
 
@@ -580,6 +591,145 @@ def phase_oidc(env: dict[str, Any], api_url: str, rec: Recorder) -> None:
             return "401"
 
         rec.run(f"API denies {name}", denied)
+
+
+# --- phase: token-claims (SEC-AUTHN-001) -------------------------------------------------------------------------------
+CERT_SHORT_CLIENT = "dataobs-cert-short"  # realm attribute access.token.lifespan = 5 seconds
+CERT_WRONG_AUDIENCE_CLIENT = "dataobs-cert-wrongaud"  # audience mapper emits "not-dataobs-api" only
+CERT_ID_TOKEN_CLIENT = "dataobs-cert-idtoken"  # ID token carries the API audience, so only its type is wrong
+ALT_REALM_USER = "alt-realm-user"
+SHORT_TOKEN_LIFESPAN_SECONDS = 5
+OIDC_CLOCK_SKEW_SECONDS = 30  # DATAOBS_OIDC_CLOCK_SKEW_SECONDS default; the chart overlay does not override it
+# Keycloak signs refresh tokens with its realm HMAC key (HS512): the API refuses the algorithm before it reads the type
+# or the audience. Any of these codes is a fail-closed rejection; the exact code is recorded, never assumed.
+REFRESH_TOKEN_REJECTION_CODES = frozenset(
+    {"algorithm_unsupported", "token_type_invalid", "audience_mismatch", "signing_key_unknown"}
+)
+
+
+def audiences(payload: dict[str, Any]) -> list[str]:
+    aud = payload.get("aud")
+    return [aud] if isinstance(aud, str) else [a for a in aud or [] if isinstance(a, str)]
+
+
+def expect_rejection(api_url: str, token: str, codes: set[str] | frozenset[str]) -> str:
+    """The API must answer 401 with one of ``codes``. Returns the observed code (never the token)."""
+    status, text = api(api_url, "/api/v1/auth/me", token)
+    code = error_code(text)
+    require(status == 401, f"expected 401, got {status} (code {code})")
+    require(code in codes, f"expected reason code in {sorted(codes)}, got {code}")
+    return str(code)
+
+
+def phase_token_claims(
+    env: dict[str, Any], api_url: str, rec: Recorder, *, sleeper: Callable[[float], None] = time.sleep
+) -> None:
+    """Validly signed realm tokens that each carry exactly one defect must be refused with the specific reason code."""
+    context = run_context(env["ca_file"])
+    admin, password = "tenant-a-admin", env["users"]["tenant-a-admin"]
+    held: dict[str, Any] = {}
+
+    def client_for(client_id: str) -> OidcClient:
+        return OidcClient(env["issuer"], context, client_id=client_id)
+
+    def good_token() -> str:
+        full = client_for(CLIENT_ID).login_full(admin, password)
+        held["good"], held["good_header"] = full["access_token"], jwt_parts(full["access_token"])[0]
+        rec.add_secret(full["access_token"])
+        status, _ = api(api_url, "/api/v1/auth/me", full["access_token"])
+        require(status == 200, f"control: a normal access token returned {status}")
+        payload = jwt_parts(full["access_token"])[1]
+        require(payload.get("iss") == env["issuer"] and AUDIENCE in audiences(payload), "control token claims")
+        return "normal access token accepted (200); every negative case below differs from it by one defect"
+
+    if not rec.run("control: a normal realm access token is accepted", good_token):
+        return
+
+    def short_token() -> str:
+        full = client_for(CERT_SHORT_CLIENT).login_full(admin, password)
+        token = full["access_token"]
+        rec.add_secret(token)
+        payload = jwt_parts(token)[1]
+        require(payload["exp"] - payload["iat"] <= SHORT_TOKEN_LIFESPAN_SECONDS + 5, "client lifespan is not short")
+        status, _ = api(api_url, "/api/v1/auth/me", token)
+        require(status == 200, f"control: the short-lived token returned {status} before it expired")
+        held["short"], held["short_exp"] = token, int(payload["exp"])
+        return f"valid for {payload['exp'] - payload['iat']} s; accepted before expiry"
+
+    short_ok = rec.run("control: a short-lived realm token is accepted before it expires", short_token)
+
+    def wrong_audience() -> str:
+        token = client_for(CERT_WRONG_AUDIENCE_CLIENT).login_full(admin, password)["access_token"]
+        rec.add_secret(token)
+        payload = jwt_parts(token)[1]
+        require(AUDIENCE not in audiences(payload) and audiences(payload), "audience is not the wrong one")
+        require(payload.get("iss") == env["issuer"] and payload.get("groups"), "token has other defects")
+        require(payload["exp"] > time.time(), "token is already expired")
+        return expect_rejection(api_url, token, {"audience_mismatch"})
+
+    rec.run("a validly signed token with the wrong audience is refused with audience_mismatch", wrong_audience)
+
+    def wrong_issuer() -> str:
+        alt_issuer, alt_password = env.get("alt_issuer"), env.get("alt_password")
+        require(alt_issuer and alt_password, "alternate realm is not part of this install (start_keycloak.sh)")
+        require(alt_issuer != env["issuer"], "alternate issuer equals the API issuer")
+        token = OidcClient(str(alt_issuer), context).login_full(ALT_REALM_USER, str(alt_password))["access_token"]
+        rec.add_secret(token)
+        header, payload, _ = jwt_parts(token)
+        require(payload.get("iss") == alt_issuer, "token was not issued by the alternate realm")
+        require(AUDIENCE in audiences(payload), "alternate token audience is wrong, so issuer is not the only defect")
+        # Prove the signature is valid for the API: the alternate realm signs with the key the API's JWKS publishes.
+        require(header.get("kid") == held["good_header"].get("kid"), "alternate realm key differs from the API's key")
+        return expect_rejection(api_url, token, {"issuer_mismatch"})
+
+    rec.run("a validly signed token from another realm is refused with issuer_mismatch", wrong_issuer)
+
+    def id_and_refresh() -> str:
+        full = client_for(CERT_ID_TOKEN_CLIENT).login_full(admin, password)
+        held["id_token"], held["refresh_token"] = full.get("id_token", ""), full.get("refresh_token", "")
+        rec.add_secret(held["id_token"])
+        rec.add_secret(held["refresh_token"])
+        return "issued"
+
+    id_ok = rec.run("an ID token and a refresh token are issued by the realm", id_and_refresh)
+
+    def id_token() -> str:
+        require(held.get("id_token"), "the realm issued no ID token")
+        header, payload, _ = jwt_parts(held["id_token"])
+        require(header.get("kid") == held["good_header"].get("kid"), "ID token is not signed with the realm key")
+        require(payload.get("typ") == "ID", "token is not an ID token")
+        require(payload.get("iss") == env["issuer"] and AUDIENCE in audiences(payload), "other defects present")
+        return expect_rejection(api_url, held["id_token"], {"token_type_invalid"})
+
+    if id_ok:
+        rec.run("an ID token is refused with token_type_invalid", id_token)
+
+    def refresh_token() -> str:
+        require(held.get("refresh_token"), "the realm issued no refresh token")
+        payload = jwt_parts(held["refresh_token"])[1]
+        require(payload.get("typ") in ("Refresh", "Offline"), "token is not a refresh token")
+        code = expect_rejection(api_url, held["refresh_token"], REFRESH_TOKEN_REJECTION_CODES)
+        return f"refused with {code}"
+
+    if id_ok:
+        rec.run("a refresh token is refused (reason code recorded)", refresh_token)
+
+    def expired() -> str:
+        require("short" in held, "no short-lived token to expire")
+        wait = held["short_exp"] + OIDC_CLOCK_SKEW_SECONDS + 10 - time.time()
+        if wait > 0:
+            sleeper(wait)
+        return expect_rejection(api_url, held["short"], {"token_expired"})
+
+    if short_ok:
+        rec.run("a validly signed token past expiry and clock skew is refused with token_expired", expired)
+
+    def good_still_valid() -> str:
+        status, _ = api(api_url, "/api/v1/auth/me", held["good"])
+        require(status == 200, f"the normal token returned {status} after the negative cases")
+        return "200"
+
+    rec.run("control: the normal token is still accepted after the negative cases", good_still_valid)
 
 
 # --- phase: tenant -----------------------------------------------------------------------------------------------
@@ -1119,6 +1269,40 @@ def find_secrets_in_text(text: str, secrets_list: list[str]) -> list[str]:
     return found
 
 
+PEM_PRIVATE_KEY_RE = re.compile(r"-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----")
+COOKIE_RE = re.compile(
+    r"(?i)(?:\"|\b)(?:set-)?cookie(?:\"|\b)?\s*[:=]\s*\"?(?!\[REDACTED\])[A-Za-z0-9_.-]+=[^\s;\"]{6,}"
+)
+
+
+def scan_leaks(text: str, secrets_list: list[str], canaries: list[str] | None = None) -> list[str]:
+    """Names of leak classes found (never the values): everything ``find_secrets_in_text`` finds, plus cookie
+    values, PEM private-key blocks and caller-supplied canaries (planted business payloads, cookie values)."""
+    found = find_secrets_in_text(text, secrets_list)
+    if PEM_PRIVATE_KEY_RE.search(text):
+        found.append("private key block")
+    if COOKIE_RE.search(text):
+        found.append("cookie value")
+    if any(c and c in text for c in (canaries or [])):
+        found.append("planted canary")
+    return found
+
+
+def make_fake_jwt() -> str:
+    """JWT-shaped string with a random body: only ever used to prove a scanner can see the shape."""
+    return f"eyJ{secrets.token_urlsafe(12)}.{secrets.token_urlsafe(16)}.{secrets.token_urlsafe(16)}"
+
+
+def audit_probes() -> dict[str, str]:
+    marker = secrets.token_hex(8)
+    return {
+        "cookie_value": f"sess-{secrets.token_hex(12)}",
+        "canary": f"CANARY-BUSINESS-{marker}",
+        "pem_marker": f"FAKEKEY{marker}",
+        "pem_header": f"-----BEGIN PRIVATE KEY----- FAKEKEY{marker} -----END PRIVATE KEY-----",
+    }
+
+
 def phase_audit(env: dict[str, Any], api_url: str, rec: Recorder, *, kube_context: str, namespace: str) -> None:
     tokens: dict[str, str] = {}
     if not rec.run(
@@ -1130,6 +1314,10 @@ def phase_audit(env: dict[str, Any], api_url: str, rec: Recorder, *, kube_contex
     rec.add_secret(auth["Authorization"].split()[1])
     marker = secrets.token_hex(6)
     ids = {"allowed": f"cert-allow-{marker}", "denied": f"cert-deny-{marker}", "create": f"cert-create-{marker}"}
+    # SEC-AUDIT-002 probes planted in the audited create request: a session cookie, a (fake, generated) private-key block in
+    # a header and a business-payload canary in the binding description. None of them may reach an audit document.
+    probes = audit_probes()
+    rec.add_secret(probes["cookie_value"])
     api(api_url, "/api/v1/auth/me", tokens["tenant-a-admin"], tenant="tenant-a", extra={"X-Request-ID": ids["allowed"]})
     api(api_url, "/api/v1/auth/me", tokens["tenant-a-admin"], tenant="tenant-b", extra={"X-Request-ID": ids["denied"]})
     binding = {
@@ -1146,8 +1334,13 @@ def phase_audit(env: dict[str, Any], api_url: str, rec: Recorder, *, kube_contex
         tokens["tenant-a-admin"],
         method="POST",
         tenant="tenant-a",
-        extra={"Idempotency-Key": f"cert-{marker}", "X-Request-ID": ids["create"]},
-        body=binding,
+        extra={
+            "Idempotency-Key": f"cert-{marker}",
+            "X-Request-ID": ids["create"],
+            "Cookie": f"dataobs_session={probes['cookie_value']}",
+            "X-Cert-Key-Probe": probes["pem_header"],
+        },
+        body={**binding, "description": probes["canary"]},
     )
 
     def request_id_echoed() -> str:
@@ -1202,6 +1395,45 @@ def phase_audit(env: dict[str, Any], api_url: str, rec: Recorder, *, kube_contex
 
     rec.run("audit events contain no secrets or bearer credentials", secrets_not_in_audit)
 
+    def audit_excludes_cookies_keys_and_payloads() -> str:
+        require(created_status in (200, 201), f"probe request returned {created_status}; nothing was audited")
+        ids_query = {"size": 20, "query": {"terms": {"request_id": list(ids.values())}}}
+        recent_query = {"size": 200, "sort": [{"@timestamp": "desc"}], "query": {"match_all": {}}}
+        texts = []
+        for query in (ids_query, recent_query):
+            status, _, text = http_request(
+                "POST",
+                f"https://{env['es_ip']}:9200/{SECURITY_STREAM}/_search",
+                headers={**auth, "Content-Type": "application/json"},
+                body=json.dumps(query).encode(),
+                context=ca_context,
+            )
+            require(status == 200, f"audit stream search returned {status}")
+            texts.append(text)
+        probe_hits = json.loads(texts[0])["hits"]["hits"]
+        require(
+            any(h["_source"].get("request_id") == ids["create"] for h in probe_hits),
+            "no audit event for the probe request: the scan would pass on an empty result",
+        )
+        scanned = "\n".join(texts)
+        planted = [probes["canary"], probes["cookie_value"], probes["pem_marker"]]
+        leaks = scan_leaks(scanned, rec.secrets, planted)
+        require(not leaks, f"audit events contain: {', '.join(leaks)}")
+        # Negative control: the same scan must detect each planted class, or a clean result proves nothing.
+        control = (
+            f"{scanned}\n{{\"cookie\": \"session={secrets.token_hex(8)}\"}}\n{probes['pem_header']}\n"
+            f"{probes['canary']}\n{make_fake_jwt()}"
+        )
+        detected = set(scan_leaks(control, rec.secrets, planted))
+        blind = {"cookie value", "private key block", "planted canary", "JWT-shaped token"} - detected
+        require(not blind, f"the audit scan is blind to: {', '.join(sorted(blind))}")
+        return f"{len(probe_hits)} probe events and up to 200 recent events scanned; negative control detects 4 classes"
+
+    rec.run(
+        "audit events exclude cookies, private keys and a planted business-payload canary (scan can detect them)",
+        audit_excludes_cookies_keys_and_payloads,
+    )
+
     def logs_clean() -> str:
         pods = [p["metadata"]["name"] for p in kubectl_json(kube_context, "-n", namespace, "get", "pods")["items"]]
         require(pods, "no pods found")
@@ -1230,6 +1462,594 @@ def phase_audit(env: dict[str, Any], api_url: str, rec: Recorder, *, kube_contex
         return "responses free of secret values"
 
     rec.run("API responses contain no secret values", responses_clean)
+
+
+# --- phase: audit-coverage (SEC-AUDIT-001) -----------------------------------------------------------------------
+PLATFORM_TENANT = "platform-no-tenant"
+# Audited actions the product declares that this phase deliberately does not drive, with the reason (never silent).
+AUDIT_NOT_EXERCISED = {
+    "platform_tenant_deletion_approved": "needs a tenant already in the deleting state; transition path is exercised",
+}
+AUDIT_ACTION_PREFIXES = ("role_binding_", "platform_")
+AUDIT_READ_ONLY_ACTIONS = frozenset({"platform_operations_viewed"})
+PROMOTION_EVIDENCE = (
+    "signature_valid",
+    "digests_match",
+    "source_certified",
+    "destination_supported",
+    "migration_compatible",
+    "backup_ready",
+    "security_certified",
+    "slo_healthy",
+)
+
+
+def declared_audit_actions() -> set[str]:
+    """Mutation actions the product declares in SECURITY_ACTIONS (stdlib-only module, imported from the checkout)."""
+    from services.security.audit_repository import SECURITY_ACTIONS
+
+    return {a for a in SECURITY_ACTIONS if a.startswith(AUDIT_ACTION_PREFIXES) and a not in AUDIT_READ_ONLY_ACTIONS}
+
+
+def phase_audit_coverage(env: dict[str, Any], api_url: str, rec: Recorder) -> None:
+    """Every audited action category the API has (iam, tenant, release) emits a durable event with tenant, environment,
+    outcome and the exact request id. Credential and recovery have no API surface; remediation events go to the approval
+    stream and need an incident fixture, so they are reported, not claimed."""
+    tokens: dict[str, str] = {}
+    if not rec.run("tokens obtained for audit coverage", lambda: tokens.update(get_tokens(env, rec)) or "4 tokens"):
+        return
+    context = run_context(env["ca_file"])
+    auth = {"Authorization": "Basic " + base64.b64encode(f"elastic:{env['es_password']}".encode()).decode()}
+    rec.add_secret(auth["Authorization"].split()[1])
+    marker = secrets.token_hex(4)
+    seen_actions: set[str] = set()
+    state: dict[str, Any] = {}
+
+    def find_event(request_id: str) -> dict[str, Any]:
+        query = {"size": 5, "query": {"bool": {"filter": [{"term": {"request_id": request_id}}]}}}
+        for _ in range(12):
+            status, _, text = http_request(
+                "POST",
+                f"https://{env['es_ip']}:9200/{SECURITY_STREAM}/_search",
+                headers={**auth, "Content-Type": "application/json"},
+                body=json.dumps(query).encode(),
+                context=context,
+            )
+            hits = json.loads(text)["hits"]["hits"] if status == 200 else []
+            if hits:
+                return dict(hits[0]["_source"])
+            time.sleep(2)
+        raise AssertionError(f"no durable audit event for request {request_id} in {SECURITY_STREAM}")
+
+    def audited(
+        label: str,
+        who: str,
+        method: str,
+        path: Any,
+        *,
+        status: int,
+        category: str,
+        action: str,
+        tenant: Any,
+        body: Any = None,
+        if_match: Any = None,
+        tenant_header: str | None = None,
+        keep: str | None = None,
+    ) -> bool:
+        request_id = f"cert-cov-{action}-{marker}"[:100]
+
+        def go() -> str:
+            extra = {"X-Request-ID": request_id, "Idempotency-Key": f"{request_id}-key"}
+            if if_match is not None:
+                extra["If-Match"] = if_match(state) if callable(if_match) else if_match
+            code, text = api(
+                api_url,
+                path(state) if callable(path) else path,
+                tokens[who],
+                method=method,
+                tenant=tenant_header,
+                extra=extra,
+                body=body(state) if callable(body) else body,
+            )
+            require(code == status, f"{method} {label} returned {code}, expected {status}")
+            if keep and text:
+                state[keep] = json.loads(text)
+            event = find_event(request_id)
+            require(event.get("event_category") == category, f"category {event.get('event_category')}")
+            require(event.get("event_action") == action, f"action {event.get('event_action')}")
+            require(event.get("event_outcome") == "success", f"outcome {event.get('event_outcome')}")
+            require(event.get("tenant_id") == (tenant(state) if callable(tenant) else tenant), "tenant_id differs")
+            require(bool(event.get("environment")), "event has no environment")
+            require(event.get("request_id") == request_id, "request id differs")
+            seen_actions.add(action)
+            return f"{category}/{action}: event with tenant, environment, outcome and request id"
+
+        return rec.run(f"{label} emits a durable audit event with tenant and request id", go)
+
+    binding = lambda s_: {  # noqa: E731
+        "issuer": env["issuer"],
+        "principal_type": "user",
+        "principal_id": f"cert-cov-{marker}",
+        "tenant_id": "tenant-a",
+        "environments": ["production"],
+        "roles": ["viewer"],
+    }
+    iam = dict(who="tenant-a-admin", tenant="tenant-a", tenant_header="tenant-a", category="iam")
+    created = audited(
+        "IAM role-binding create",
+        method="POST",
+        path="/api/v1/iam/role-bindings",
+        status=201,
+        action="role_binding_created",
+        body=binding,
+        keep="binding",
+        **iam,
+    )
+    if created:
+        bpath = lambda s_: f"/api/v1/iam/role-bindings/{s_['binding']['binding_id']}"  # noqa: E731
+        updated = audited(
+            "IAM role-binding update",
+            method="PATCH",
+            path=bpath,
+            status=200,
+            action="role_binding_updated",
+            body={"description": "cert coverage"},
+            if_match=lambda s_: s_["binding"]["etag"],
+            keep="binding",
+            **iam,
+        )
+        if updated:
+            audited(
+                "IAM role-binding disable",
+                method="DELETE",
+                path=bpath,
+                status=204,
+                action="role_binding_disabled",
+                if_match=lambda s_: s_["binding"]["etag"],
+                **iam,
+            )
+    env_id, tenant_id, cluster_id = f"cert-env-{marker}", f"cert-ten-{marker}", f"cert-cl-{marker}"
+    plat = dict(who="platform-admin", tenant=PLATFORM_TENANT)
+    sha = hashlib.sha1(marker.encode()).hexdigest()  # noqa: S324 - an arbitrary 40-hex release SHA, not a security use
+    env_ok = audited(
+        "platform environment create",
+        method="POST",
+        path="/api/v1/platform/environments",
+        status=201,
+        category="tenant",
+        action="platform_environment_created",
+        keep="env",
+        body={"environment_id": env_id, "name": env_id, "region": "cert-region", "desired_state": {}},
+        **plat,
+    )
+    if env_ok:
+        audited(
+            "platform environment transition",
+            method="POST",
+            path=f"/api/v1/platform/environments/{env_id}/transition",
+            status=200,
+            category="tenant",
+            action="platform_environment_transitioned",
+            if_match="1",
+            body={"target_state": "provisioning", "reason_code": "certification"},
+            **plat,
+        )
+        audited(
+            "platform tenant request",
+            method="POST",
+            path="/api/v1/platform/tenants",
+            status=201,
+            category="tenant",
+            action="platform_tenant_requested",
+            keep="tenant",
+            **{**plat, "tenant": tenant_id},
+            body={"tenant_id": tenant_id, "requested_environment": env_id, "initial_administrators": ["oidc:cert:1"]},
+        )
+        audited(
+            "platform tenant transition",
+            method="POST",
+            path=f"/api/v1/platform/tenants/{tenant_id}/approve",
+            status=200,
+            category="tenant",
+            action="platform_tenant_transitioned",
+            if_match="1",
+            body={},
+            **{**plat, "tenant": tenant_id},
+        )
+        audited(
+            "platform cluster registration",
+            method="POST",
+            path="/api/v1/platform/clusters/register",
+            status=201,
+            category="tenant",
+            action="platform_cluster_registered",
+            body={"cluster_id": cluster_id, "kubernetes_version": "1.30.1", "region": "cert-region"},
+            **plat,
+        )
+        audited(
+            "platform installation registration",
+            method="POST",
+            path="/api/v1/platform/installations",
+            status=201,
+            category="tenant",
+            action="platform_installation_registered",
+            body={
+                "installation_id": f"cert-in-{marker}",
+                "cluster_id": cluster_id,
+                "environment_id": env_id,
+                "namespace": f"cert-{marker}",
+                "helm_release_name": f"cert-{marker}",
+                "release_sha": sha,
+            },
+            **plat,
+        )
+        plan_ok = audited(
+            "release deployment plan create",
+            method="POST",
+            path="/api/v1/platform/deployment-plans",
+            status=201,
+            category="release",
+            action="platform_deployment_plan_created",
+            keep="plan",
+            body={"environment_id": env_id, "current": {"release": "a"}, "desired": {"release": "b"}},
+            **plat,
+        )
+        if plan_ok:
+            audited(
+                "release deployment plan transition",
+                method="POST",
+                path=lambda s_: f"/api/v1/platform/deployment-plans/{s_['plan']['plan_id']}/transition",
+                status=200,
+                category="release",
+                action="platform_deployment_plan_transitioned",
+                body={"target_state": "validated"},
+                **plat,
+            )
+    audited(
+        "release promotion validation",
+        method="POST",
+        path="/api/v1/platform/promotions",
+        status=201,
+        category="release",
+        action="platform_promotion_validated",
+        body={**{k: True for k in PROMOTION_EVIDENCE}, "release_sha": sha, "destination_class": "staging"},
+        **plat,
+    )
+
+    def inventory() -> str:
+        declared = declared_audit_actions()
+        unaccounted = sorted(declared - seen_actions - set(AUDIT_NOT_EXERCISED))
+        require(not unaccounted, f"audited actions declared by the product but not exercised live: {unaccounted}")
+        return f"{len(seen_actions)} audited actions exercised; documented exemptions: {sorted(AUDIT_NOT_EXERCISED)}"
+
+    rec.run("every audited mutation action the product declares was exercised or is a documented exemption", inventory)
+
+    def absent_categories() -> str:
+        status, text = api(api_url, "/openapi.json")
+        require(status == 200, f"openapi returned {status}")
+        paths = json.loads(text)["paths"]
+        mutating = [
+            f"{m.upper()} {p}"
+            for p, ops in paths.items()
+            for m in ops
+            if m in ("post", "put", "patch", "delete") and re.search(r"credential|restore|recover", p, re.I)
+        ]
+        require(
+            not mutating,
+            f"a credential or recovery mutation route now exists and has no audit coverage here: {mutating}",
+        )
+        return "no credential or recovery mutation routes at the API (categories absent, not claimed)"
+
+    rec.run("credential and recovery audit categories have no API mutation surface to audit", absent_categories)
+
+
+# --- phase: support-bundle (SEC-OPERATIONS-001) ----------------------------------------------------------------------
+BUNDLE_SECTION_FILES = {
+    "health": "platform-health.json",
+    "components": "components.json",
+    "workers": "worker-heartbeats.json",
+    "migrations": "migrations.json",
+    "backups": "backup-summary.json",
+    "release": "release-summary.json",
+    "slos": "slo-evaluations.json",
+    "error-budgets": "error-budgets.json",
+    "support": "support-status.json",
+    "diagnostics": "diagnostics.json",
+    "configuration": "configuration-fingerprint.json",
+    "maintenance": "maintenance-state.json",
+    "known-issues": "known-issues.json",
+}
+MIN_BUNDLE_SECTIONS = 8
+
+
+def bundle_members(path: Path) -> dict[str, str]:
+    import tarfile
+
+    with tarfile.open(path, "r:gz") as tar:
+        return {m.name: (tar.extractfile(m).read().decode() if tar.extractfile(m) else "") for m in tar.getmembers()}  # type: ignore[union-attr]
+
+
+def phase_support_bundle(env: dict[str, Any], api_url: str, rec: Recorder, *, repo_root: Path) -> None:
+    """Build a support bundle from the running API's own platform sections with the product collector, then validate the
+    bundle, its redaction and scan it. A planted-value control proves the redaction and the scan can fail."""
+    import os
+    import shutil
+
+    from scripts.operations import collect_support_bundle as collector
+
+    token_holder: dict[str, str] = {}
+    if not rec.run(
+        "platform administrator token obtained",
+        lambda: token_holder.update(token=get_tokens(env, rec)["platform-admin"]) or "ok",
+    ):
+        return
+    work = Path(env["work_dir"]) / "support-bundle"
+    shutil.rmtree(work, ignore_errors=True)
+    source = work / "source"
+    source.mkdir(parents=True)
+    fetched: list[str] = []
+
+    def fetch_sections() -> str:
+        for section, filename in BUNDLE_SECTION_FILES.items():
+            status, text = api(api_url, f"/api/v1/platform/{section}", token_holder["token"])
+            if status == 200:
+                (source / filename).write_text(json.dumps(json.loads(text)))
+                fetched.append(filename)
+        require(len(fetched) >= MIN_BUNDLE_SECTIONS, f"only {len(fetched)} platform sections were returned")
+        (source / "version.json").write_text(
+            json.dumps({"version": "live-platform", "release_sha": os.environ.get("TARGET_SHA", "unknown")})
+        )
+        return f"{len(fetched)} of {len(BUNDLE_SECTION_FILES)} platform sections fetched from the running API"
+
+    if not rec.run("platform sections are fetched from the running API into the bundle source", fetch_sections):
+        return
+    bundle = work / "support-bundle.tar.gz"
+
+    def collect_and_validate() -> str:
+        collector.collect(source, bundle, 0)
+        members = bundle_members(bundle)
+        allowed = collector.ALLOWLIST | {"manifest.json", "support-bundle-manifest.json", "redaction-report.json"}
+        require(set(members) <= allowed, f"unexpected bundle members {sorted(set(members) - allowed)}")
+        require({"manifest.json", "redaction-report.json"} <= set(members), "bundle lacks manifest or redaction report")
+        manifest, report = json.loads(members["manifest.json"]), json.loads(members["redaction-report.json"])
+        require(manifest["redaction_result"] == "pass" and report["verified"] is True, "redaction not verified")
+        sections = [n for n in members if n in collector.ALLOWLIST]
+        require(len(sections) >= MIN_BUNDLE_SECTIONS, f"bundle holds only {len(sections)} sections")
+        for name, digest in manifest["checksums"].items():
+            require(hashlib.sha256(members[name].encode()).hexdigest() == digest, f"checksum mismatch for {name}")
+        require(sum(len(t) for t in members.values()) <= collector.MAX_TOTAL, "bundle exceeds the size bound")
+        held["members"] = members
+        return f"{len(sections)} allowlisted sections, manifest and redaction report valid, checksums match"
+
+    held: dict[str, Any] = {}
+    if not rec.run(
+        "collector output is allowlisted, bounded, checksummed and redaction-verified", collect_and_validate
+    ):
+        return
+
+    def no_leaks() -> str:
+        for name, text in held["members"].items():
+            leaks = scan_leaks(text, rec.secrets)
+            require(not leaks, f"{name} contains: {', '.join(leaks)}")
+        return f"{len(held['members'])} bundle members free of run secrets, tokens, bearer values, cookies and private keys"
+
+    rec.run("the bundle contains no run secrets, tokens, cookies or private keys", no_leaks)
+
+    def negative_control() -> str:
+        canary = "CANARY-" + secrets.token_hex(8)
+        planted = {
+            "authorization": f"Bearer {canary}{'x' * 24}",
+            "token": canary,
+            "password": canary,
+            "api_key": canary,
+        }
+        victim = source / "diagnostics.json"
+        original = victim.read_text() if victim.exists() else "{}"
+        victim.write_text(json.dumps({**json.loads(original), **planted}))
+        try:
+            control = work / "planted.tar.gz"
+            collector.collect(source, control, 0)
+            members = bundle_members(control)
+        finally:
+            victim.write_text(original)
+        require(not any(canary in text for text in members.values()), "a planted value survived redaction")
+        reported = {f["path"].rsplit(".", 1)[-1] for f in json.loads(members["redaction-report.json"])["findings"]}
+        require(set(planted) <= reported, f"the redaction report missed {sorted(set(planted) - reported)}")
+        require(scan_leaks(json.dumps(planted), []), "the leak scan is blind to planted values")
+        return "planted sensitive keys are redacted and reported; the scan detects unredacted ones"
+
+    rec.run("negative control: planted sensitive values are redacted, reported and detectable", negative_control)
+
+    def publish() -> str:
+        require(rec.failed == 0, "a check failed: the bundle is not published as evidence")
+        target = Path(env["work_dir"]) / "diagnostics" / "support-bundle"
+        target.mkdir(parents=True, exist_ok=True)
+        shutil.copy(bundle, target / bundle.name)
+        (target / "redaction-report.json").write_text(held["members"]["redaction-report.json"])
+        return "bundle and redaction report copied to diagnostics"
+
+    rec.run("a clean bundle is kept as evidence", publish)
+
+
+# --- phase: iam-governance (SEC-AUTHZ-002) ---------------------------------------------------------------------------
+ROLE_BINDING_ALIAS = "dataobs-role-bindings-v1"
+ADMIN_COUNT_QUERY = {
+    "query": {
+        "bool": {
+            "filter": [
+                {"term": {"active": True}},
+                {"term": {"roles": "platform_admin"}},
+                {"exists": {"field": "environments"}},
+            ]
+        }
+    }
+}
+
+
+def phase_iam_governance(env: dict[str, Any], api_url: str, rec: Recorder) -> None:
+    """Canonical roles only, and the last platform administrator can neither be deleted, disabled, demoted nor rescoped.
+    Administrator bindings are fixtures written straight to Elasticsearch (the API cannot create one without an approved
+    privileged grant); every call under test goes through the API."""
+    tokens: dict[str, str] = {}
+    if not rec.run("tokens obtained for IAM governance", lambda: tokens.update(get_tokens(env, rec)) or "4 tokens"):
+        return
+    context = run_context(env["ca_file"])
+    auth = {"Authorization": "Basic " + base64.b64encode(f"elastic:{env['es_password']}".encode()).decode()}
+    rec.add_secret(auth["Authorization"].split()[1])
+    marker = secrets.token_hex(5)
+    base = f"https://{env['es_ip']}:9200"
+    fixtures: list[str] = []
+
+    def es(method: str, path: str, body: Any = None) -> dict[str, Any]:
+        status, _, text = http_request(
+            method,
+            f"{base}{path}",
+            headers={**auth, "Content-Type": "application/json"},
+            body=json.dumps(body).encode() if body is not None else None,
+            context=context,
+        )
+        require(status in (200, 201), f"Elasticsearch {method} {path.split('?')[0]} returned {status}")
+        return dict(json.loads(text))
+
+    def seed_admin(name: str) -> dict[str, Any]:
+        from services.security.role_binding_repository import RoleBinding
+
+        binding = RoleBinding.new(
+            issuer=env["issuer"],
+            principal_type="user",
+            principal_id=f"cert-admin-{name}-{marker}",
+            tenant_id=PLATFORM_TENANT,
+            environments=["production"],
+            roles=["platform_admin"],
+            actor="certification-fixture",
+        )
+        es("PUT", f"/{ROLE_BINDING_ALIAS}/_doc/{binding.binding_id}?refresh=wait_for", binding.document())
+        fixtures.append(binding.binding_id)
+        return binding.document()
+
+    def current(binding_id: str) -> dict[str, Any]:
+        return dict(es("GET", f"/{ROLE_BINDING_ALIAS}/_doc/{binding_id}")["_source"])
+
+    def admin_count() -> int:
+        return int(es("POST", f"/{ROLE_BINDING_ALIAS}/_count", ADMIN_COUNT_QUERY)["count"])
+
+    def call(method: str, binding: dict[str, Any], body: Any = None) -> tuple[int, str]:
+        return api(
+            api_url,
+            f"/api/v1/iam/role-bindings/{binding['binding_id']}",
+            tokens["platform-admin"],
+            method=method,
+            extra={"If-Match": current(binding["binding_id"])["etag"]},
+            body=body,
+        )
+
+    try:
+        held: dict[str, Any] = {}
+
+        def precondition() -> str:
+            before = admin_count()
+            require(before == 0, f"{before} active platform administrator bindings already exist; precondition not met")
+            held["first"] = seed_admin("one")
+            require(admin_count() == 1, "fixture did not establish exactly one administrator")
+            return "exactly one active platform administrator binding"
+
+        if not rec.run("fixture: exactly one platform administrator binding exists", precondition):
+            return
+        first = held["first"]
+
+        def refused(label: str, method: str, body: Any = None) -> str:
+            status, text = call(method, first, body)
+            require(status == 409 and error_code(text) == "last_administrator", f"{label} returned {status}")
+            after = current(first["binding_id"])
+            require(after["active"] and after["roles"] == ["platform_admin"], f"{label} changed the binding")
+            require(admin_count() == 1, f"{label} left {admin_count()} administrators")
+            return "409 last_administrator; binding unchanged"
+
+        rec.run("DELETE of the last administrator is refused", lambda: refused("DELETE", "DELETE"))
+        rec.run(
+            "PATCH active=false on the last administrator is refused",
+            lambda: refused("PATCH", "PATCH", {"active": False}),
+        )
+        rec.run(
+            "PATCH removing platform_admin from the last administrator is refused",
+            lambda: refused("PATCH", "PATCH", {"roles": ["viewer"]}),
+        )
+        rec.run(
+            "PATCH rescoping the last administrator to no environment is refused",
+            lambda: refused("PATCH", "PATCH", {"environments": []}),
+        )
+
+        def second_admin_allows_one_removal() -> str:
+            second = seed_admin("two")
+            require(admin_count() == 2, "second administrator fixture missing")
+            status, text = call("PATCH", second, {"roles": ["viewer"]})
+            require(status == 200, f"demoting one of two administrators returned {status} ({error_code(text)})")
+            require(admin_count() == 1, "the demotion did not take effect")
+            status, text = call("DELETE", first)
+            require(
+                status == 409 and error_code(text) == "last_administrator", "the remaining administrator was removable"
+            )
+            return "one of two administrators can be demoted; the remaining one is protected"
+
+        rec.run("control: protection blocks only the last administrator", second_admin_allows_one_removal)
+
+        def binding_body(roles: list[str]) -> dict[str, Any]:
+            return {
+                "issuer": env["issuer"],
+                "principal_type": "user",
+                "principal_id": f"cert-roles-{marker}",
+                "tenant_id": "tenant-a",
+                "environments": ["production"],
+                "roles": roles,
+            }
+
+        def unknown_role_create() -> str:
+            status, text = api(
+                api_url,
+                "/api/v1/iam/role-bindings",
+                tokens["tenant-a-admin"],
+                method="POST",
+                tenant="tenant-a",
+                extra={"Idempotency-Key": f"cert-unknown-{marker}"},
+                body=binding_body(["viewer", "not-a-canonical-role"]),
+            )
+            require(status == 422 and error_code(text) == "unknown_role", f"unknown role returned {status}")
+            return "422 unknown_role"
+
+        rec.run("a binding with an unknown role is rejected on create", unknown_role_create)
+
+        def unknown_role_patch() -> str:
+            status, text = api(
+                api_url,
+                "/api/v1/iam/role-bindings",
+                tokens["tenant-a-admin"],
+                method="POST",
+                tenant="tenant-a",
+                extra={"Idempotency-Key": f"cert-canon-{marker}"},
+                body=binding_body(["viewer"]),
+            )
+            require(status == 201, f"control: a canonical-role binding returned {status}")
+            created = json.loads(text)
+            fixtures.append(created["binding_id"])
+            status, text = api(
+                api_url,
+                f"/api/v1/iam/role-bindings/{created['binding_id']}",
+                tokens["tenant-a-admin"],
+                method="PATCH",
+                tenant="tenant-a",
+                extra={"If-Match": created["etag"]},
+                body={"roles": ["root"]},
+            )
+            require(status == 422 and error_code(text) == "unknown_role", f"unknown role patch returned {status}")
+            return "canonical role accepted (201); unknown role on PATCH refused (422 unknown_role)"
+
+        rec.run("a canonical role binding is accepted and an unknown role is rejected on PATCH", unknown_role_patch)
+    finally:
+        for binding_id in fixtures:
+            try:
+                es("DELETE", f"/{ROLE_BINDING_ALIAS}/_doc/{binding_id}?refresh=wait_for")
+            except Exception as exc:  # noqa: BLE001 - cleanup failure is its own recorded failure
+                rec.lines.append(("fail", "fixture cleanup", rec.scrub(f"{type(exc).__name__}: {exc}")))
 
 
 # --- phase: privileged-access ------------------------------------------------------------------------------------
@@ -1941,7 +2761,19 @@ def phase_privileged_access(env: dict[str, Any], api_url: str, rec: Recorder) ->
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
-        "phase", choices=["oidc", "hosted-tls", "tenant", "network-policy", "audit-redaction", "privileged-access"]
+        "phase",
+        choices=[
+            "oidc",
+            "token-claims",
+            "hosted-tls",
+            "tenant",
+            "network-policy",
+            "audit-redaction",
+            "audit-coverage",
+            "support-bundle",
+            "iam-governance",
+            "privileged-access",
+        ],
     )
     parser.add_argument("--work-dir", required=True, type=Path)
     parser.add_argument("--checks", required=True, type=Path, help="TSV file appended to")
@@ -1957,6 +2789,14 @@ def main(argv: list[str] | None = None) -> int:
     rec = make_recorder(env)
     if args.phase == "oidc":
         phase_oidc(env, args.api_url, rec)
+    elif args.phase == "token-claims":
+        phase_token_claims(env, args.api_url, rec)
+    elif args.phase == "iam-governance":
+        phase_iam_governance(env, args.api_url, rec)
+    elif args.phase == "audit-coverage":
+        phase_audit_coverage(env, args.api_url, rec)
+    elif args.phase == "support-bundle":
+        phase_support_bundle(env, args.api_url, rec, repo_root=args.repo_root)
     elif args.phase == "tenant":
         phase_tenant(env, args.api_url, rec)
     elif args.phase == "hosted-tls":

@@ -128,6 +128,30 @@ def render_template(template: str, values: dict[str, str]) -> str:
     return rendered
 
 
+ALT_REALM = "dataobs-alt"
+ALT_USER = "alt-realm-user"
+
+
+def derive_alt_realm(realm: dict[str, Any], password: str) -> dict[str, Any]:
+    """Second realm for the wrong-issuer check: same client scopes, flows and shared signing key as the main realm, one
+    user and only the console client, so a token from it differs from a main-realm token only by its issuer."""
+    alt = json.loads(json.dumps(realm))
+    alt["realm"] = ALT_REALM
+    alt["clients"] = [c for c in alt["clients"] if c["clientId"] == "dataobs-console"]
+    source = next(u for u in alt["users"] if u["username"] == "tenant-a-admin")
+    alt["users"] = [
+        {
+            **{k: source[k] for k in ("enabled", "emailVerified", "groups", "attributes")},
+            "username": ALT_USER,
+            "email": "alt-realm-user@dataobs.invalid",
+            "firstName": "Alt",
+            "lastName": "Realm",
+            "credentials": [{"type": "password", "value": password, "temporary": False}],
+        }
+    ]
+    return alt
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
@@ -140,9 +164,19 @@ def main(argv: list[str] | None = None) -> int:
     realm.add_argument("--template", required=True, type=Path)
     realm.add_argument("--set", action="append", default=[], metavar="NAME=VALUE")
     realm.add_argument("--output", required=True, type=Path)
+    alt = sub.add_parser("alt-realm")
+    alt.add_argument("--template", required=True, type=Path)
+    alt.add_argument("--set", action="append", default=[], metavar="NAME=VALUE")
+    alt.add_argument("--alt-password", required=True)
+    alt.add_argument("--output", required=True, type=Path)
     args = parser.parse_args(argv)
     try:
-        if args.command == "overlay":
+        if args.command == "alt-realm":
+            pairs = dict(item.split("=", 1) for item in args.set)
+            realm_doc = json.loads(render_template(args.template.read_text(), pairs))
+            args.output.write_text(json.dumps(derive_alt_realm(realm_doc, args.alt_password)))
+            args.output.chmod(0o600)
+        elif args.command == "overlay":
             doc = render_overlay(
                 json.loads(args.supply_chain.read_text()),
                 elasticsearch_ip=args.elasticsearch_ip,

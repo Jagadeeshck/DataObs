@@ -32,6 +32,16 @@ SECURITY_ACTIONS = frozenset(
         "privileged_access_used",
         "privileged_access_denied",
         "privileged_access_strong_auth_failed",
+        "platform_environment_created",
+        "platform_environment_transitioned",
+        "platform_cluster_registered",
+        "platform_installation_registered",
+        "platform_tenant_requested",
+        "platform_tenant_deletion_approved",
+        "platform_tenant_transitioned",
+        "platform_deployment_plan_created",
+        "platform_deployment_plan_transitioned",
+        "platform_promotion_validated",
     }
 )
 

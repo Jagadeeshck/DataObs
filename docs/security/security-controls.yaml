@@ -28,10 +28,10 @@ controls:
   - production
   implementation_state: local_tested
   required_evidence:
-  - unit-test
+  - token-claims-hosted
   release_gate: true
   severity_if_missing: critical
-  verification_method: unit-test
+  verification_method: token-claims-hosted
   evidence_freshness_policy: source-bound
 - id: SEC-AUTHN-002
   title: OIDC PKCE and JWKS
@@ -94,10 +94,12 @@ controls:
   - production
   implementation_state: local_tested
   required_evidence:
-  - unit-test
+  - iam-governance-hosted
+  - tenant-hosted
+  - privileged-test
   release_gate: false
   severity_if_missing: high
-  verification_method: unit-test
+  verification_method: iam-governance-hosted
   evidence_freshness_policy: source-bound
 - id: SEC-TENANCY-001
   title: Tenant data isolation
@@ -319,10 +321,10 @@ controls:
   - production
   implementation_state: local_tested
   required_evidence:
-  - audit-safety
+  - audit-redaction-hosted
   release_gate: true
   severity_if_missing: critical
-  verification_method: audit-safety
+  verification_method: audit-redaction-hosted
   evidence_freshness_policy: source-bound
 - id: SEC-SUPPLY-001
   title: Software bill of materials
@@ -487,10 +489,10 @@ controls:
   - production
   implementation_state: local_tested
   required_evidence:
-  - support-bundle
+  - support-bundle-hosted
   release_gate: false
   severity_if_missing: high
-  verification_method: support-bundle
+  verification_method: support-bundle-hosted
   evidence_freshness_policy: current-release
 - id: SEC-OPERATIONS-002
   title: Workflow least privilege

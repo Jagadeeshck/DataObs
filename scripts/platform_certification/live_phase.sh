@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Run one live-deployment certification phase: oidc | hosted-tls | tenant | network-policy | audit-redaction | privileged-access | browser | backup-restore | restore-drill.
+# Run one live-deployment certification phase: oidc | token-claims | hosted-tls | tenant | network-policy | audit-redaction | audit-coverage | support-bundle | iam-governance | privileged-access | browser | backup-restore | restore-drill.
 # Requires the install phase to have completed (stack up). Each phase writes phase-<name>.json; a failed check never aborts recording.
 # Linux runners only: the kind docker network addresses of Elasticsearch and Keycloak must be routable from the host.
 set -uo pipefail
@@ -27,7 +27,7 @@ live_py() { # module args...: failures inside are recorded as checks; a crash is
 api_image="$(python3 -c 'import json,sys; print([c["image"] for c in json.load(open(sys.argv[1]))["components"] if c["component"]=="api"][0])' "$SUPPLY_CHAIN")"
 common_args=(--work-dir "$PLATFORM_WORK_DIR" --checks "$PHASE_CHECKS" --kube-context "$ctx" --namespace "$ns" --release "$PLATFORM_RELEASE")
 case "$phase" in
-  oidc|tenant|hosted-tls|audit-redaction|privileged-access)
+  oidc|token-claims|tenant|hosted-tls|audit-redaction|audit-coverage|support-bundle|iam-governance|privileged-access)
     forward api "$API_PORT" 8080
     if run_check "API reachable through port-forward" wait_http "http://127.0.0.1:${API_PORT}/api/v1/auth/config"; then
       live_py scripts.platform_certification.live_checks "$phase" "${common_args[@]}" --api-url "http://127.0.0.1:${API_PORT}" --run-id "${GITHUB_RUN_ID:-0}"
@@ -66,6 +66,10 @@ python3 - "$PHASE_DETAILS" "$phase" "$TARGET_SHA" <<'PY'
 import json, sys
 scope = {
     "oidc": "Authorization Code + PKCE against Keycloak, token validation and tamper denials",
+    "token-claims": "validly signed Keycloak tokens with one defect each (expired, wrong issuer, wrong audience, ID token, refresh token) refused with specific reason codes; a normal token is accepted before and after",
+    "audit-coverage": "durable audit events with tenant, environment, outcome and request id for every audited IAM, tenant and release mutation the API exposes; credential and recovery have no API mutation surface; remediation events use the approval stream and are not exercised",
+    "iam-governance": "last platform administrator cannot be deleted, disabled, demoted or rescoped (DELETE and PATCH, fixtures written to Elasticsearch); unknown roles are rejected on create and PATCH",
+    "support-bundle": "support bundle built by the product collector from the running API's platform sections: allowlist, bounds, checksums, redaction report, leak scan and a planted-value negative control",
     "hosted-tls": "Elasticsearch and Keycloak TLS, CA and fingerprint pinning on every workload; ingress TLS is verified from rendered objects (no ingress controller in this topology)",
     "tenant": "adversarial cross-tenant, selector, environment and escalation cases through the API",
     "network-policy": "in-cluster allow and deny probes under Calico with an unselected control pod",

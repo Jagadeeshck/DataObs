@@ -361,7 +361,9 @@ def test_sources_cover_every_registry_evidence_type_with_known_validators():
         e["evidence_type"]
         for e in yaml.safe_load((ROOT / "docs/security/security-evidence-registry.yaml").read_text())["evidence"]
     }
-    assert set(sources) == registry_types and len(sources) == 24
+    # 24 - support-bundle - unit-test (replaced) + token-claims-hosted, iam-governance-hosted, audit-redaction-hosted,
+    # support-bundle-hosted (security-final-coverage Part 1)
+    assert set(sources) == registry_types and len(sources) == 26
     for name, spec in sources.items():
         assert spec["environment_class"] in {"hosted", "hosted_static", "local"}, name
         if spec["kind"] != "derived":
@@ -416,10 +418,14 @@ PLATFORM_PHASES = (
     "install",
     "upgrade",
     "oidc",
+    "token-claims",
     "hosted-tls",
     "tenant",
     "network-policy",
     "audit-redaction",
+    "audit-coverage",
+    "support-bundle",
+    "iam-governance",
     "privileged-access",
     "browser",
     "backup-restore",

@@ -4,7 +4,13 @@ from __future__ import annotations
 
 from threading import RLock
 
-from .role_binding_repository import LastAdministratorError, RoleBinding, RoleBindingConflict, RoleBindingNotFound
+from .role_binding_repository import (
+    LastAdministratorError,
+    RoleBinding,
+    RoleBindingConflict,
+    RoleBindingNotFound,
+    removes_platform_administrator,
+)
 
 
 class InMemoryRoleBindingRepository:
@@ -54,6 +60,8 @@ class InMemoryRoleBindingRepository:
             if current.etag != if_match:
                 raise RoleBindingConflict("role binding ETag mismatch")
             updated = current.changed(actor=actor, **changes)
+            if removes_platform_administrator(current, updated) and self.count_active_platform_administrators() <= 1:
+                raise LastAdministratorError("cannot demote, disable or rescope the final platform administrator")
             self._bindings[binding_id] = updated
             return updated
 
@@ -72,7 +80,9 @@ class InMemoryRoleBindingRepository:
 
     def count_active_platform_administrators(self) -> int:
         with self._lock:
-            return sum(v.active and "platform_admin" in v.roles for v in self._bindings.values())
+            return sum(
+                v.active and "platform_admin" in v.roles and bool(v.environments) for v in self._bindings.values()
+            )
 
     def find_effective_bindings(
         self,

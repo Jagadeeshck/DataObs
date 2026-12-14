@@ -10,7 +10,11 @@ from src.platform_lifecycle.compatibility import PlatformProfile, assess_upgrade
 from src.platform_lifecycle.planning import create_plan, validate_promotion
 
 
-def create_platform_lifecycle_router(require_auth: Callable[..., Any]) -> APIRouter:
+def create_platform_lifecycle_router(
+    require_auth: Callable[..., Any], record_event: Callable[..., None] | None = None
+) -> APIRouter:
+    """``record_event`` is the app's fail-closed security-event writer (SEC-AUDIT-001): every successful mutation
+    emits one durable, tenant-scoped event in category ``tenant`` or ``release``."""
     router = APIRouter(prefix="/api/v1/platform", tags=["platform-lifecycle"], dependencies=[Depends(require_auth)])
 
     def service(request: Request) -> PlatformLifecycleService:
@@ -26,6 +30,20 @@ def create_platform_lifecycle_router(require_auth: Callable[..., Any]) -> APIRou
             return int(if_match.removeprefix('W/"').removesuffix('"'))
         except ValueError as exc:
             raise HTTPException(400, detail={"code": "invalid_etag", "message": "Malformed If-Match"}) from exc
+
+    def audit(request: Request, action: str, category: str, tenant_id: str | None = None) -> None:
+        if record_event is None:
+            return
+        route = request.scope.get("route")
+        record_event(
+            request,
+            action=action,
+            reason_code="lifecycle_mutation",
+            category=category,
+            route=getattr(route, "path", request.url.path),
+            tenant_id=tenant_id,
+            environment=request.state.environment or "platform",
+        )
 
     def invoke(call: Callable[[], Any]) -> Any:
         try:
@@ -44,7 +62,9 @@ def create_platform_lifecycle_router(require_auth: Callable[..., Any]) -> APIRou
         idempotency_key: str = Header(alias="Idempotency-Key"),
         lifecycle=Depends(service),
     ):
-        return invoke(lambda: lifecycle.create_environment(payload, actor(request), idempotency_key))
+        result = invoke(lambda: lifecycle.create_environment(payload, actor(request), idempotency_key))
+        audit(request, "platform_environment_created", "tenant")
+        return result
 
     @router.get("/environments")
     def environments(lifecycle=Depends(service)):
@@ -63,7 +83,7 @@ def create_platform_lifecycle_router(require_auth: Callable[..., Any]) -> APIRou
         idempotency_key: str = Header(alias="Idempotency-Key"),
         lifecycle=Depends(service),
     ):
-        return invoke(
+        result = invoke(
             lambda: lifecycle.transition(
                 "environment",
                 environment_id,
@@ -75,6 +95,8 @@ def create_platform_lifecycle_router(require_auth: Callable[..., Any]) -> APIRou
                 idempotency_key,
             )
         )
+        audit(request, "platform_environment_transitioned", "tenant")
+        return result
 
     @router.post("/clusters/register", status_code=201)
     def register_cluster(
@@ -83,7 +105,9 @@ def create_platform_lifecycle_router(require_auth: Callable[..., Any]) -> APIRou
         idempotency_key: str = Header(alias="Idempotency-Key"),
         lifecycle=Depends(service),
     ):
-        return invoke(lambda: lifecycle.register_cluster(payload, actor(request), idempotency_key))
+        result = invoke(lambda: lifecycle.register_cluster(payload, actor(request), idempotency_key))
+        audit(request, "platform_cluster_registered", "tenant")
+        return result
 
     @router.get("/clusters")
     def clusters(lifecycle=Depends(service)):
@@ -100,7 +124,9 @@ def create_platform_lifecycle_router(require_auth: Callable[..., Any]) -> APIRou
         idempotency_key: str = Header(alias="Idempotency-Key"),
         lifecycle=Depends(service),
     ):
-        return invoke(lambda: lifecycle.register_installation(payload, actor(request), idempotency_key))
+        result = invoke(lambda: lifecycle.register_installation(payload, actor(request), idempotency_key))
+        audit(request, "platform_installation_registered", "tenant")
+        return result
 
     @router.get("/installations")
     def installations(lifecycle=Depends(service)):
@@ -117,7 +143,9 @@ def create_platform_lifecycle_router(require_auth: Callable[..., Any]) -> APIRou
         idempotency_key: str = Header(alias="Idempotency-Key"),
         lifecycle=Depends(service),
     ):
-        return invoke(lambda: lifecycle.request_tenant(payload, actor(request), idempotency_key))
+        result = invoke(lambda: lifecycle.request_tenant(payload, actor(request), idempotency_key))
+        audit(request, "platform_tenant_requested", "tenant", str(payload.get("tenant_id") or ""))
+        return result
 
     @router.get("/tenants")
     def tenants(lifecycle=Depends(service)):
@@ -149,7 +177,9 @@ def create_platform_lifecycle_router(require_auth: Callable[..., Any]) -> APIRou
             "verify-deletion": "deleted",
         }
         if action == "approve-deletion":
-            return invoke(lambda: lifecycle.approve_deletion(tenant_id, actor(request), revision(if_match)))
+            deletion = invoke(lambda: lifecycle.approve_deletion(tenant_id, actor(request), revision(if_match)))
+            audit(request, "platform_tenant_deletion_approved", "tenant", tenant_id)
+            return deletion
         if action not in targets:
             raise HTTPException(404, detail={"code": "action_not_found"})
         permission = (
@@ -157,7 +187,7 @@ def create_platform_lifecycle_router(require_auth: Callable[..., Any]) -> APIRou
             if action in {"offboard", "delete", "verify-deletion"}
             else ("tenants:suspend" if action in {"suspend", "resume"} else "tenants:provision")
         )
-        return invoke(
+        result = invoke(
             lambda: lifecycle.transition(
                 "tenant",
                 tenant_id,
@@ -169,6 +199,8 @@ def create_platform_lifecycle_router(require_auth: Callable[..., Any]) -> APIRou
                 idempotency_key,
             )
         )
+        audit(request, "platform_tenant_transitioned", "tenant", tenant_id)
+        return result
 
     @router.get("/tenants/{tenant_id}/offboarding-preview")
     def preview(tenant_id: str, lifecycle=Depends(service)):
@@ -226,21 +258,25 @@ def create_platform_lifecycle_router(require_auth: Callable[..., Any]) -> APIRou
         }
 
     @router.post("/deployment-plans", status_code=201)
-    def deployment_plan(payload: dict[str, Any], lifecycle=Depends(service)):
+    def deployment_plan(payload: dict[str, Any], request: Request, lifecycle=Depends(service)):
         plan = create_plan(payload["environment_id"], payload.get("current", {}), payload["desired"])
         lifecycle.plans[plan.plan_id] = plan
+        audit(request, "platform_deployment_plan_created", "release")
         return plan.__dict__
 
     @router.post("/deployment-plans/{plan_id}/transition")
-    def transition_plan(plan_id: str, payload: dict[str, Any], lifecycle=Depends(service)):
+    def transition_plan(plan_id: str, payload: dict[str, Any], request: Request, lifecycle=Depends(service)):
         if plan_id not in lifecycle.plans:
             raise HTTPException(404, detail={"code": "plan_not_found"})
         plan = invoke(lambda: lifecycle.plans[plan_id].advance(payload["target_state"]))
         lifecycle.plans[plan_id] = plan
+        audit(request, "platform_deployment_plan_transitioned", "release")
         return plan.__dict__
 
     @router.post("/promotions", status_code=201)
-    def promotion(payload: dict[str, Any]):
-        return invoke(lambda: validate_promotion(payload, payload.get("destination_class") == "production"))
+    def promotion(payload: dict[str, Any], request: Request):
+        result = invoke(lambda: validate_promotion(payload, payload.get("destination_class") == "production"))
+        audit(request, "platform_promotion_validated", "release")
+        return result
 
     return router

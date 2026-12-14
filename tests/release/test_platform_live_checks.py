@@ -23,10 +23,14 @@ WORKFLOW = ROOT / ".github/workflows/team-0-first-supported-platform-release-v1.
 SCRIPTS = ROOT / "scripts/platform_certification"
 LIVE_PHASES = [
     "oidc",
+    "token-claims",
     "hosted-tls",
     "tenant",
     "network-policy",
     "audit-redaction",
+    "audit-coverage",
+    "support-bundle",
+    "iam-governance",
     "privileged-access",
     "browser",
     "backup-restore",

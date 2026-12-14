@@ -83,7 +83,10 @@ def test_local_class_sources_never_reach_hosted_tested_even_with_raised_ceiling(
             assert row["blocker"], c["id"]
             assert STATE_RANK[row["effective_state"]] < 3, c["id"]
             checked += 1
-    assert checked >= 12  # SEC-PRIV-001/002 moved to the hosted platform phase (privileged-test)
+    # 12 before security-final-coverage Part 1. SEC-AUTHN-001, SEC-AUTHZ-002, SEC-AUDIT-002 and SEC-OPERATIONS-001 moved wholly
+    # onto hosted platform phases (token-claims, iam-governance + tenant + privileged-access, audit-redaction, support-bundle),
+    # so they no longer touch a local or hosted_static source: 12 - 4 = 8. Asserted exactly so a silent drop is caught.
+    assert checked == 8
 
 
 def test_artifact_labelled_hosted_for_a_local_source_is_a_provenance_defect_not_a_remap():
@@ -125,3 +128,53 @@ def test_hosted_valid_evidence_with_independent_verifier_is_the_only_path_to_ran
     assert not row["blocker"] and row["effective_state"] == "hosted_tested"
     row = _rows([_artifact(e, "local") for e in target["required_evidence"]])[target["id"]]
     assert row["blocker"] and row["effective_state"] == "local_tested"
+
+
+REMAPPED_BY_FINAL_COVERAGE = {
+    "SEC-AUTHN-001": {"token-claims-hosted"},
+    "SEC-AUTHZ-002": {"iam-governance-hosted", "tenant-hosted", "privileged-test"},
+    "SEC-AUDIT-002": {"audit-redaction-hosted"},
+    "SEC-OPERATIONS-001": {"support-bundle-hosted"},
+}
+# Controls whose live coverage is incomplete stay on their previous sources (see evidence-remap table).
+NOT_REMAPPED = {"SEC-AUTHZ-001": "route-security", "SEC-AUDIT-001": "audit-test", "SEC-SECRETS-002": "audit-safety"}
+
+
+def test_final_coverage_remaps_point_only_at_hosted_phase_sources():
+    controls, sources = {c["id"]: c for c in _load("security-controls.yaml")["controls"]}, _sources()
+    for control_id, expected in REMAPPED_BY_FINAL_COVERAGE.items():
+        assert set(controls[control_id]["required_evidence"]) == expected
+        for name in expected:
+            assert sources[name]["environment_class"] == "hosted" and sources[name]["validator"] == "phase_pass"
+            assert sources[name]["workflow"] == "team-0-first-supported-platform-release-v1.yml"
+    for control_id, source in NOT_REMAPPED.items():
+        assert source in controls[control_id]["required_evidence"], control_id
+    assert not any(controls[c]["implementation_state"] == "hosted_tested" for c in REMAPPED_BY_FINAL_COVERAGE)
+
+
+@pytest.mark.parametrize("kind", ["missing", "failed", "wrong_sha", "local"])
+def test_remapped_controls_block_without_valid_current_hosted_evidence(kind):
+    sources = _sources()
+    for control_id, needed in REMAPPED_BY_FINAL_COVERAGE.items():
+        artifacts = [
+            _artifact(
+                name,
+                "local" if kind == "local" else "hosted",
+                status="failed" if kind == "failed" else "valid",
+                sha="b" * 40 if kind == "wrong_sha" else SHA,
+            )
+            for name in needed
+            if kind != "missing" and name in sources
+        ]
+        row = _rows(artifacts)[control_id]
+        assert row["blocker"], (control_id, kind)
+        assert STATE_RANK[row["effective_state"]] < 3, (control_id, kind)
+
+
+def test_remapped_controls_reach_rank_three_only_with_every_hosted_item_valid():
+    for control_id, needed in REMAPPED_BY_FINAL_COVERAGE.items():
+        rows = _rows([_artifact(n, "hosted") for n in sorted(needed)])
+        assert not rows[control_id]["blocker"] and rows[control_id]["effective_state"] == "hosted_tested", control_id
+        partial = _rows([_artifact(n, "hosted") for n in sorted(needed)[1:]])
+        if len(needed) > 1:
+            assert partial[control_id]["blocker"], control_id

@@ -21,7 +21,7 @@ provenance_required:
 - environment_class
 evidence:
 - control_id: SEC-AUTHN-001
-  evidence_type: unit-test
+  evidence_type: token-claims-hosted
   producer: Authentication Team
   verifier: Security Team
   required_profile:
@@ -30,7 +30,7 @@ evidence:
   - production
   exact_sha_required: true
   maximum_age: exact_sha
-  source: team-0-security-compliance-evidence-v1-evidence/unit-test.json
+  source: team-0-first-supported-platform-release-v1-evidence/phase-token-claims.json
   status: unvalidated
 - control_id: SEC-AUTHN-002
   evidence_type: oidc-hosted
@@ -55,7 +55,7 @@ evidence:
   source: team-0-security-compliance-evidence-v1-evidence/security-test.json
   status: unvalidated
 - control_id: SEC-AUTHZ-001
-  evidence_type: route-security
+  evidence_type: route-authz-hosted
   producer: IAM Team
   verifier: Security Team
   required_profile:
@@ -64,10 +64,10 @@ evidence:
   - production
   exact_sha_required: true
   maximum_age: exact_sha
-  source: team-0-security-compliance-evidence-v1-evidence/route-security.json
+  source: team-0-first-supported-platform-release-v1-evidence/phase-route-authz.json
   status: unvalidated
 - control_id: SEC-AUTHZ-002
-  evidence_type: unit-test
+  evidence_type: iam-governance-hosted
   producer: IAM Team
   verifier: Security Team
   required_profile:
@@ -76,7 +76,31 @@ evidence:
   - production
   exact_sha_required: true
   maximum_age: exact_sha
-  source: team-0-security-compliance-evidence-v1-evidence/unit-test.json
+  source: team-0-first-supported-platform-release-v1-evidence/phase-iam-governance.json
+  status: unvalidated
+- control_id: SEC-AUTHZ-002
+  evidence_type: tenant-hosted
+  producer: IAM Team
+  verifier: Security Team
+  required_profile:
+  - development
+  - standard
+  - production
+  exact_sha_required: true
+  maximum_age: exact_sha
+  source: team-0-first-supported-platform-release-v1-evidence/phase-tenant.json
+  status: unvalidated
+- control_id: SEC-AUTHZ-002
+  evidence_type: privileged-test
+  producer: IAM Team
+  verifier: Security Team
+  required_profile:
+  - development
+  - standard
+  - production
+  exact_sha_required: true
+  maximum_age: exact_sha
+  source: team-0-first-supported-platform-release-v1-evidence/phase-privileged-access.json
   status: unvalidated
 - control_id: SEC-TENANCY-001
   evidence_type: tenant-hosted
@@ -135,7 +159,7 @@ evidence:
   source: team-0-security-compliance-evidence-v1-evidence/secret-scan.json
   status: unvalidated
 - control_id: SEC-SECRETS-002
-  evidence_type: audit-safety
+  evidence_type: audit-redaction-hosted
   producer: Operations Team
   verifier: Security Team
   required_profile:
@@ -144,7 +168,31 @@ evidence:
   - production
   exact_sha_required: true
   maximum_age: exact_sha
-  source: team-0-security-compliance-evidence-v1-evidence/audit-safety.json
+  source: team-0-first-supported-platform-release-v1-evidence/phase-audit-redaction.json
+  status: unvalidated
+- control_id: SEC-SECRETS-002
+  evidence_type: support-bundle-hosted
+  producer: Operations Team
+  verifier: Security Team
+  required_profile:
+  - development
+  - standard
+  - production
+  exact_sha_required: true
+  maximum_age: exact_sha
+  source: team-0-first-supported-platform-release-v1-evidence/phase-support-bundle.json
+  status: unvalidated
+- control_id: SEC-SECRETS-002
+  evidence_type: telemetry-leak-hosted
+  producer: Operations Team
+  verifier: Security Team
+  required_profile:
+  - development
+  - standard
+  - production
+  exact_sha_required: true
+  maximum_age: exact_sha
+  source: team-0-first-supported-platform-release-v1-evidence/phase-telemetry-leak.json
   status: unvalidated
 - control_id: SEC-CRYPTO-001
   evidence_type: hosted-tls
@@ -205,7 +253,7 @@ evidence:
   source: team-0-security-compliance-evidence-v1-evidence/kubernetes-report.json
   status: unvalidated
 - control_id: SEC-AUDIT-001
-  evidence_type: audit-test
+  evidence_type: audit-coverage-hosted
   producer: Operations Team
   verifier: Security Team
   required_profile:
@@ -214,10 +262,10 @@ evidence:
   - production
   exact_sha_required: true
   maximum_age: exact_sha
-  source: team-0-security-compliance-evidence-v1-evidence/audit-test.json
+  source: team-0-first-supported-platform-release-v1-evidence/phase-audit-coverage.json
   status: unvalidated
 - control_id: SEC-AUDIT-002
-  evidence_type: audit-safety
+  evidence_type: audit-redaction-hosted
   producer: Operations Team
   verifier: Security Team
   required_profile:
@@ -226,7 +274,7 @@ evidence:
   - production
   exact_sha_required: true
   maximum_age: exact_sha
-  source: team-0-security-compliance-evidence-v1-evidence/audit-safety.json
+  source: team-0-first-supported-platform-release-v1-evidence/phase-audit-redaction.json
   status: unvalidated
 - control_id: SEC-SUPPLY-001
   evidence_type: sbom
@@ -333,7 +381,7 @@ evidence:
   source: team-0-security-compliance-evidence-v1-evidence/contract-test.json
   status: unvalidated
 - control_id: SEC-OPERATIONS-001
-  evidence_type: support-bundle
+  evidence_type: support-bundle-hosted
   producer: Operations Team
   verifier: Security Team
   required_profile:
@@ -342,7 +390,7 @@ evidence:
   - production
   exact_sha_required: true
   maximum_age: exact_sha
-  source: team-0-security-compliance-evidence-v1-evidence/support-bundle.json
+  source: team-0-first-supported-platform-release-v1-evidence/phase-support-bundle.json
   status: unvalidated
 - control_id: SEC-OPERATIONS-002
   evidence_type: workflow-security

@@ -13,6 +13,14 @@ spec:
         matchLabels:
           app.kubernetes.io/instance: {{ .Release.Name }}
     ports: [{protocol: TCP, port: 8080}]
+{{- if and .Values.otelCollector.enabled .Values.telemetry.enabled (eq .Values.telemetry.mode "bundled") }}
+  - to:
+    - podSelector:
+        matchLabels:
+          app.kubernetes.io/instance: {{ .Release.Name }}
+          app.kubernetes.io/component: otel-collector
+    ports: [{protocol: TCP, port: 4317}, {protocol: TCP, port: 4318}]
+{{- end }}
   - to: [{namespaceSelector: {}}]
     ports: [{protocol: UDP, port: 53}, {protocol: TCP, port: 53}]
   {{- range .Values.networkPolicy.additionalEgressCIDRs }}

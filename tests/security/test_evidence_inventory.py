@@ -167,11 +167,11 @@ def test_non_actions_runner_forces_local_class():
     ids=["wrong-sha", "non-dispatch", "failed-run", "incomplete-run", "no-run"],
 )
 def test_unqualified_runs_yield_missing_with_reason(client):
-    inv = build(client, {"route-security": source()})
+    inv = build(client, {"secret-scan": source()})
     assert inv["evidence"] == []
     (gap,) = inv["missing"]
-    assert gap["evidence_type"] == "route-security" and gap["reason"]
-    assert "SEC-AUTHZ-001" in gap["controls"]
+    assert gap["evidence_type"] == "secret-scan" and gap["reason"]
+    assert "SEC-SECRETS-001" in gap["controls"]
 
 
 def test_two_successful_runs_are_ambiguous():
@@ -361,7 +361,10 @@ def test_sources_cover_every_registry_evidence_type_with_known_validators():
         e["evidence_type"]
         for e in yaml.safe_load((ROOT / "docs/security/security-evidence-registry.yaml").read_text())["evidence"]
     }
-    assert set(sources) == registry_types and len(sources) == 24
+    # 24 - support-bundle - unit-test (replaced) + token-claims-hosted, iam-governance-hosted, audit-redaction-hosted,
+    # support-bundle-hosted (security-final-coverage Part 1)
+    # route-policy-coverage: - audit-safety (SEC-SECRETS-002 remapped) + telemetry-leak-hosted
+    assert set(sources) == registry_types and len(sources) == 26
     for name, spec in sources.items():
         assert spec["environment_class"] in {"hosted", "hosted_static", "local"}, name
         if spec["kind"] != "derived":
@@ -416,10 +419,16 @@ PLATFORM_PHASES = (
     "install",
     "upgrade",
     "oidc",
+    "token-claims",
     "hosted-tls",
     "tenant",
     "network-policy",
     "audit-redaction",
+    "audit-coverage",
+    "support-bundle",
+    "telemetry-leak",
+    "iam-governance",
+    "route-authz",
     "privileged-access",
     "browser",
     "backup-restore",

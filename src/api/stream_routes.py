@@ -514,7 +514,7 @@ def create_stream_router(get_es: Callable[..., Any], require_auth: Callable[...,
 
     @router.post("/streams/{resource_id}/inspect", status_code=403)
     async def inspect(resource_id: str, request: Request) -> None:
-        scope(request, "streams:inspect")
+        scope(request, Permission.STREAMS_READ)
         raise HTTPException(403, detail={"code": "inspection_disabled", "message": "Message inspection is disabled"})
 
     for root in ("streams", "stream-clusters", "consumer-groups"):
@@ -527,7 +527,7 @@ def create_stream_router(get_es: Callable[..., Any], require_auth: Callable[...,
             repository: StreamRepository = Depends(repo),
             _root: str = root,
         ) -> dict[str, Any]:
-            scope(request, "streams:compare")
+            scope(request, Permission.STREAMS_READ)
             if body.end <= body.start or body.end - body.start > timedelta(days=31):
                 raise HTTPException(
                     422,

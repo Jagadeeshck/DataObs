@@ -26,6 +26,14 @@ class LastAdministratorError(RoleBindingConflict):
     pass
 
 
+def removes_platform_administrator(current: "RoleBinding", updated: "RoleBinding") -> bool:
+    """True when ``updated`` stops ``current`` from acting as an active platform administrator: it is disabled, loses the
+    platform_admin role, or is rescoped to no environments."""
+    was_admin = current.active and "platform_admin" in current.roles
+    still_admin = updated.active and "platform_admin" in updated.roles and bool(updated.environments)
+    return was_admin and not still_admin
+
+
 def deterministic_binding_id(issuer: str, principal_type: str, principal_id: str, tenant_id: str) -> str:
     value = "\0".join((issuer, principal_type, principal_id, tenant_id)).encode()
     return hashlib.sha256(value).hexdigest()[:32]

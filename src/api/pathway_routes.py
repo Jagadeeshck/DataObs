@@ -259,8 +259,11 @@ def create_pathway_router(get_es: Callable[..., Any], require_auth: Callable[...
         tenant = getattr(request.state, "tenant_id", None)
         environment = getattr(request.state, "environment", None)
         principal = getattr(request.state, "principal", None)
-        if not tenant or not environment or principal is None:
+        if principal is None:
             raise HTTPException(401, detail="Trusted investigation context is required")
+        if not tenant or not environment:
+            # Authenticated, but the token carries no tenant/environment scope (for example a platform administrator).
+            raise HTTPException(403, detail={"code": "environment_access_denied"})
         return tenant, environment
 
     def response_envelope(request: Request, found: bool, sources: list[str] | None = None) -> dict[str, Any]:

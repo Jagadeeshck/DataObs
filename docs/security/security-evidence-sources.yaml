@@ -25,25 +25,15 @@
 # Validators: junit, state_json, envelope, phase_pass, supply_chain, json_object (scripts/security/build_evidence_inventory.py).
 schema_version: '1.0'
 sources:
-  unit-test:
+  audit-coverage-hosted:
     kind: workflow_artifact
-    workflow: ci.yml
-    artifact: security
-    member: results.xml
-    validator: junit
-    environment_class: local
-    producer_status: existing
-    note: JUnit of tests/certification/test_security.py from the CI certification-security job.
-  audit-test:
-    kind: workflow_artifact
-    workflow: ci.yml
-    artifact: security
-    member: results.xml
-    validator: junit
-    validator_args: {testcase_regex: audit}
-    environment_class: local
-    producer_status: existing
-    note: Requires an executed passing test case with "audit" in its class or test name. S2 run 49174310410 had none (NO_MATCHING_TESTCASE), so the certification-security job now also runs tests/security/test_audit_persistence.py into the same results.xml (real unit tests of scoped, redacted, fail-closed audit persistence). The regex is unchanged. Not remapped to the platform audit-redaction phase, which proves one IAM action (role-binding create) emits a durable event with tenant and request id, not the tenant, credential, remediation, release and recovery coverage SEC-AUDIT-001 states. It is local class and can never support a hosted_tested claim.
+    workflow: team-0-first-supported-platform-release-v1.yml
+    artifact: team-0-first-supported-platform-release-v1-evidence
+    member: phase-audit-coverage.json
+    validator: phase_pass
+    environment_class: hosted
+    producer_status: not_yet_produced
+    note: "Live audit-coverage phase (SEC-AUDIT-001): a durable event with tenant, environment, outcome and the exact request id for every IAM, tenant and release mutation the API exposes, plus the approval-bound remediation flow (incident-automation: preview, approval request, self-approval refused, approval by a second principal, execution refused). Remediation events are read from the remediation_action and approval_event streams, not the security stream; the approval_requested event carries the preview request id, not the approval request's own id. Execution is refused (503, no executor configured in v1.0.0), so no external side effect occurs and none is mocked. Credential and recovery have no API mutation surface (asserted absent from the OpenAPI document), so they are not claimed. The remediation approver is the realm user tenant-a-workflow-approver (role workflow_approver, the only role besides the admins that holds workflows:approve; the privileged-access step-up approvers hold privileged_access_approver, which cannot decide remediation approvals); if the realm lacks it the phase fails. The previous local audit-test source (CI unit tests of audit persistence) is no longer a required evidence item; those tests still run in CI. Hosted phase unproven until the install-and-certify run."
   contract-test:
     kind: workflow_artifact
     workflow: ci.yml
@@ -79,15 +69,51 @@ sources:
     environment_class: hosted_static
     producer_status: existing
     note: Automated chart and manifest assertions (design decision c-5, pending security-owner approval).
-  support-bundle:
+  token-claims-hosted:
     kind: workflow_artifact
-    workflow: team-0-platform-supportability-operations-v1.yml
-    artifact: team-0-platform-supportability-operations-v1-evidence
-    member: supportability-contracts.json
-    validator: state_json
-    environment_class: local
-    producer_status: existing
-    note: supportability-contracts.json is a constant pass document with the SHA, written by generate_supportability_evidence.py; it does not exercise the support bundle collector, so it stays local and is not a hosted behaviour proof.
+    workflow: team-0-first-supported-platform-release-v1.yml
+    artifact: team-0-first-supported-platform-release-v1-evidence
+    member: phase-token-claims.json
+    validator: phase_pass
+    environment_class: hosted
+    producer_status: not_yet_produced
+    note: "Live token-claims phase (SEC-AUTHN-001): validly signed Keycloak tokens, each with one defect (expired, wrong issuer from a second realm sharing the signing key, wrong audience, ID token, refresh token), must be refused with the specific reason code; a normal token is accepted before and after. Limit: Keycloak signs refresh tokens with HS512, so the API refuses them at the algorithm check; the observed code is recorded and token type is proven by the ID token case. No independence claim."
+  iam-governance-hosted:
+    kind: workflow_artifact
+    workflow: team-0-first-supported-platform-release-v1.yml
+    artifact: team-0-first-supported-platform-release-v1-evidence
+    member: phase-iam-governance.json
+    validator: phase_pass
+    environment_class: hosted
+    producer_status: not_yet_produced
+    note: "Live iam-governance phase (SEC-AUTHZ-002): the last platform administrator cannot be deleted, disabled, demoted or rescoped (DELETE and PATCH; administrator bindings are Elasticsearch fixtures because the API cannot create one without a privileged grant) and unknown roles are rejected on create and PATCH. Binding scope and privileged permissions come from the tenant-hosted and privileged-test sources. No independence claim."
+  audit-redaction-hosted:
+    kind: workflow_artifact
+    workflow: team-0-first-supported-platform-release-v1.yml
+    artifact: team-0-first-supported-platform-release-v1-evidence
+    member: phase-audit-redaction.json
+    validator: phase_pass
+    environment_class: hosted
+    producer_status: not_yet_produced
+    note: "Live audit-redaction phase (SEC-AUDIT-002): scans recent audit events and the probe request's event for known secrets, JWTs, bearer values, cookies, private-key blocks and a planted business-payload canary, after proving with a negative control that the scan detects each class. Limit: the scan covers the 200 most recent events plus the probe events, not the whole stream."
+  support-bundle-hosted:
+    kind: workflow_artifact
+    workflow: team-0-first-supported-platform-release-v1.yml
+    artifact: team-0-first-supported-platform-release-v1-evidence
+    member: phase-support-bundle.json
+    validator: phase_pass
+    environment_class: hosted
+    producer_status: not_yet_produced
+    note: "Live support-bundle phase (SEC-OPERATIONS-001): the product collector builds a bundle from the running API's platform sections; allowlist, bounds, checksums, redaction report and a leak scan are validated, and a planted-value negative control proves redaction and the scan can fail. Replaces the supportability workflow's constant pass document, which is now derived from a real collector run but remains CI-local."
+  telemetry-leak-hosted:
+    kind: workflow_artifact
+    workflow: team-0-first-supported-platform-release-v1.yml
+    artifact: team-0-first-supported-platform-release-v1-evidence
+    member: phase-telemetry-leak.json
+    validator: phase_pass
+    environment_class: hosted
+    producer_status: not_yet_produced
+    note: "Live telemetry-leak phase (SEC-SECRETS-002, with audit-redaction-hosted for audit events and pod logs and support-bundle-hosted for bundles): the API exports through the chart's pinned OpenTelemetry collector (certification overlay; chart defaults and production values keep telemetry off) into Elasticsearch; traffic is driven with every run user token, the exported trace, metric and log documents are scanned for the run's tokens and passwords, JWT, bearer, cookie and private-key shapes, and a canary request id the API records as a span attribute must be detected (negative control). Mandatory phase. Limits: the scan covers up to 2000 documents per telemetry index pattern from this run; it proves the certification profile's export, not every exporter configuration. The compliance workflow's audit-safety-report.json still runs as a CI gate but is no longer control evidence."
   backup-hosted:
     kind: workflow_artifact
     workflow: beta-backup-restore.yml
@@ -108,26 +134,21 @@ sources:
     environment_class: hosted
     producer_status: existing
     note: Candidate dry run certify job; the run conclusion is not used (assemble-candidate fails closed before the gate exists).
-  route-security:
-    kind: self_artifact
-    artifact: team-0-security-runtime-reports-raw
-    member: route-security-report.json
-    validator: state_json
-    environment_class: local
-    producer_status: existing
+  route-authz-hosted:
+    kind: workflow_artifact
+    workflow: team-0-first-supported-platform-release-v1.yml
+    artifact: team-0-first-supported-platform-release-v1-evidence
+    member: phase-route-authz.json
+    validator: phase_pass
+    environment_class: hosted
+    producer_status: not_yet_produced
+    note: "Live route-authz phase (SEC-AUTHZ-001): every operation in the running API's OpenAPI document answers 401 without a token and 403 permission_denied to a token from a realm user with no role, and a platform-admin token is never refused as permission_policy_missing or permission_denied (permitted probes send malformed JSON so nothing is created). Every operation must also map to exactly one route_policy permission that the permitted token holds. Limits: authorisation outcome per operation, not handler behaviour; the permitted probe uses one role (platform_admin), so per-role least privilege is not proven; route-security-report.json from the compliance workflow is still produced as a CI gate but is no longer control evidence. No independence claim."
   secret-scan:
     kind: self_artifact
     artifact: team-0-security-runtime-reports-raw
     member: secret-handling-report.json
     validator: state_json
     environment_class: hosted_static
-    producer_status: existing
-  audit-safety:
-    kind: self_artifact
-    artifact: team-0-security-runtime-reports-raw
-    member: audit-safety-report.json
-    validator: state_json
-    environment_class: local
     producer_status: existing
   workflow-security:
     kind: self_artifact

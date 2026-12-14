@@ -36,7 +36,7 @@ BEHAVIOUR_TYPES = {
     "backup-hosted",
     "dr-hosted",
     "privileged-test",
-    "audit-test",
+    "audit-coverage-hosted",
 }
 
 
@@ -148,14 +148,13 @@ def test_missing_run_identity_fields_do_not_qualify():
 @pytest.mark.parametrize(
     "control_id,evidence_type",
     [
-        ("SEC-AUTHZ-001", "route-security"),  # authorization is a behaviour category
         ("SEC-BACKUP-001", "backup-hosted"),
         ("SEC-DR-001", "dr-hosted"),
         ("SEC-TENANCY-001", "tenant-hosted"),
         ("SEC-AUTHN-002", "oidc-hosted"),
         ("SEC-CRYPTO-001", "hosted-tls"),
         ("SEC-PRIV-001", "privileged-test"),
-        ("SEC-AUDIT-001", "audit-test"),
+        ("SEC-AUDIT-001", "audit-coverage-hosted"),
     ],
 )
 def test_behaviour_controls_can_never_use_the_class(control_id, evidence_type):
@@ -163,6 +162,14 @@ def test_behaviour_controls_can_never_use_the_class(control_id, evidence_type):
     assert row["blocker"] and row["evidence_state"] == "failed"
     assert row["remediation_code"].startswith("HOSTED_STATIC_REJECTED:")
     assert STATE_RANK[row["effective_state"]] < 3
+
+
+def test_authorization_control_cannot_use_a_hosted_static_route_security_item():
+    # SEC-AUTHZ-001 is evidenced by the hosted route-authz phase; a relabelled static route report is a misuse.
+    rejections, _ = hosted_static_findings(_artifact("route-security"), _control("SEC-AUTHZ-001"), SHA)
+    assert any("BEHAVIOUR_CONTROL" in r for r in rejections) and _control("SEC-AUTHZ-001")["required_evidence"] == [
+        "route-authz-hosted"
+    ]
 
 
 def test_behaviour_category_alone_rejects_a_static_looking_control():
@@ -204,8 +211,8 @@ def test_registry_assigns_the_class_only_to_static_sources_with_a_hosted_dispatc
         for c in users:
             assert c["verification_method"] in HOSTED_STATIC_EVIDENCE_TYPES, c["id"]
             assert c["category"] not in BEHAVIOUR_CATEGORIES, c["id"]
-    # route-security is eligible but its only consumer is an authorization control, so it stays local.
-    assert sources["route-security"]["environment_class"] == "local"
+    # route-security is eligible but its only consumer was an authorization control; it now has no source entry.
+    assert "route-security" not in sources
     for name, spec in sources.items():
         if name in BEHAVIOUR_TYPES:
             assert spec["environment_class"] != "hosted_static", name

@@ -7,6 +7,7 @@ from .role_binding_repository import (
     RoleBinding,
     RoleBindingConflict,
     RoleBindingNotFound,
+    removes_platform_administrator,
 )
 
 # Exact mutable index alias released by migration 0020. Callers cannot override it.
@@ -70,6 +71,9 @@ class ElasticsearchRoleBindingRepository:
         if not if_match or current.etag != if_match:
             raise RoleBindingConflict("role binding ETag mismatch")
         updated = current.changed(actor=actor, **changes)
+        removes_admin = removes_platform_administrator(current, updated)
+        if removes_admin and self.count_active_platform_administrators() <= 1:
+            raise LastAdministratorError("cannot demote, disable or rescope the final platform administrator")
         # ETag is checked again atomically in the update script, so concurrent writers cannot both succeed.
         script = {
             "lang": "painless",
@@ -85,6 +89,22 @@ class ElasticsearchRoleBindingRepository:
         )
         if result.get("result") == "noop":
             raise RoleBindingConflict("concurrent role binding update")
+        if removes_admin and self.count_active_platform_administrators() < 1:
+            # Two writers removed different administrators concurrently and each passed the pre-check. Restore this
+            # binding (compare-and-set on the new ETag) so the platform is never left without an administrator.
+            restore = {
+                "lang": "painless",
+                "source": "if (ctx._source.etag != params.expected) { ctx.op='none'; } else { ctx._source=params.doc; }",
+                "params": {"expected": updated.etag, "doc": current.document()},
+            }
+            self.client.update(
+                index=ROLE_BINDING_ALIAS,
+                id=binding_id,
+                script=restore,
+                refresh="wait_for",
+                request_timeout=self.request_timeout,
+            )
+            raise LastAdministratorError("concurrent change would remove the final platform administrator")
         return updated
 
     def disable(self, binding_id: str, tenant_id: str, *, if_match: str, actor: str) -> RoleBinding:
@@ -133,7 +153,15 @@ class ElasticsearchRoleBindingRepository:
     def count_active_platform_administrators(self) -> int:
         result = self.client.count(
             index=ROLE_BINDING_ALIAS,
-            query={"bool": {"filter": [{"term": {"active": True}}, {"term": {"roles": "platform_admin"}}]}},
+            query={
+                "bool": {
+                    "filter": [
+                        {"term": {"active": True}},
+                        {"term": {"roles": "platform_admin"}},
+                        {"exists": {"field": "environments"}},
+                    ]
+                }
+            },
             request_timeout=self.request_timeout,
         )
         return int(result["count"])

@@ -37,8 +37,9 @@ Outcomes the evaluator produces:
 | Item for a SHA other than the target | `failed`, `WRONG_SHA` |
 | Non-static evidence type, non-static `verification_method`, or behaviour control | `failed`, `HOSTED_STATIC_REJECTED:<reason>` |
 
-`route-security` is eligible for the class but stays `local` in the registry. Its only consumer, `SEC-AUTHZ-001`, is an
-authorization control and therefore cannot use the class.
+`route-security` is eligible for the class, but its only consumer was `SEC-AUTHZ-001`, an authorization control that
+cannot use the class. That control is now evidenced by the hosted `route-authz-hosted` phase, so `route-security` has no
+registry entry; the CI route-coverage gate still runs.
 
 No independence is claimed. The producer and the verifier are both DataObs repository scripts operated by the same team.
 This policy changes a CI gate and needs Team 0 and security-owner review for every edit.

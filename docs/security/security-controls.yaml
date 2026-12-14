@@ -26,12 +26,12 @@ controls:
   - development
   - standard
   - production
-  implementation_state: local_tested
+  implementation_state: hosted_tested
   required_evidence:
-  - unit-test
+  - token-claims-hosted
   release_gate: true
   severity_if_missing: critical
-  verification_method: unit-test
+  verification_method: token-claims-hosted
   evidence_freshness_policy: source-bound
 - id: SEC-AUTHN-002
   title: OIDC PKCE and JWKS
@@ -42,7 +42,7 @@ controls:
   - development
   - standard
   - production
-  implementation_state: implemented
+  implementation_state: hosted_tested
   required_evidence:
   - oidc-hosted
   release_gate: false
@@ -58,7 +58,7 @@ controls:
   - development
   - standard
   - production
-  implementation_state: local_tested
+  implementation_state: hosted_tested
   required_evidence:
   - security-test
   release_gate: false
@@ -75,12 +75,12 @@ controls:
   - development
   - standard
   - production
-  implementation_state: local_tested
+  implementation_state: hosted_tested
   required_evidence:
-  - route-security
+  - route-authz-hosted
   release_gate: true
   severity_if_missing: critical
-  verification_method: route-security
+  verification_method: route-authz-hosted
   evidence_freshness_policy: source-bound
 - id: SEC-AUTHZ-002
   title: Canonical roles and bindings
@@ -92,12 +92,14 @@ controls:
   - development
   - standard
   - production
-  implementation_state: local_tested
+  implementation_state: hosted_tested
   required_evidence:
-  - unit-test
+  - iam-governance-hosted
+  - tenant-hosted
+  - privileged-test
   release_gate: false
   severity_if_missing: high
-  verification_method: unit-test
+  verification_method: iam-governance-hosted
   evidence_freshness_policy: source-bound
 - id: SEC-TENANCY-001
   title: Tenant data isolation
@@ -109,7 +111,7 @@ controls:
   - development
   - standard
   - production
-  implementation_state: local_tested
+  implementation_state: hosted_tested
   required_evidence:
   - tenant-hosted
   release_gate: true
@@ -126,7 +128,7 @@ controls:
   - development
   - standard
   - production
-  implementation_state: implemented
+  implementation_state: hosted_tested
   required_evidence:
   - tenant-hosted
   release_gate: true
@@ -145,7 +147,7 @@ controls:
   - development
   - standard
   - production
-  implementation_state: local_tested
+  implementation_state: hosted_tested
   required_evidence:
   - privileged-test
   release_gate: true
@@ -163,7 +165,7 @@ controls:
   - development
   - standard
   - production
-  implementation_state: local_tested
+  implementation_state: hosted_tested
   required_evidence:
   - privileged-test
   release_gate: true
@@ -180,7 +182,7 @@ controls:
   - development
   - standard
   - production
-  implementation_state: local_tested
+  implementation_state: hosted_tested
   required_evidence:
   - secret-scan
   release_gate: true
@@ -197,12 +199,14 @@ controls:
   - development
   - standard
   - production
-  implementation_state: local_tested
+  implementation_state: hosted_tested
   required_evidence:
-  - audit-safety
+  - audit-redaction-hosted
+  - support-bundle-hosted
+  - telemetry-leak-hosted
   release_gate: false
   severity_if_missing: high
-  verification_method: audit-safety
+  verification_method: telemetry-leak-hosted
   evidence_freshness_policy: source-bound
 - id: SEC-CRYPTO-001
   title: TLS for external boundaries
@@ -214,7 +218,7 @@ controls:
   - development
   - standard
   - production
-  implementation_state: implemented
+  implementation_state: hosted_tested
   required_evidence:
   - hosted-tls
   release_gate: true
@@ -232,7 +236,7 @@ controls:
   - development
   - standard
   - production
-  implementation_state: implemented
+  implementation_state: hosted_tested
   required_evidence:
   - configuration-review
   release_gate: false
@@ -249,7 +253,7 @@ controls:
   - development
   - standard
   - production
-  implementation_state: local_tested
+  implementation_state: hosted_tested
   required_evidence:
   - kubernetes-report
   release_gate: true
@@ -265,7 +269,7 @@ controls:
   - development
   - standard
   - production
-  implementation_state: local_tested
+  implementation_state: hosted_tested
   required_evidence:
   - kubernetes-report
   release_gate: true
@@ -300,12 +304,12 @@ controls:
   - development
   - standard
   - production
-  implementation_state: local_tested
+  implementation_state: hosted_tested
   required_evidence:
-  - audit-test
+  - audit-coverage-hosted
   release_gate: false
   severity_if_missing: high
-  verification_method: audit-test
+  verification_method: audit-coverage-hosted
   evidence_freshness_policy: current-release
 - id: SEC-AUDIT-002
   title: Audit event safety
@@ -317,12 +321,12 @@ controls:
   - development
   - standard
   - production
-  implementation_state: local_tested
+  implementation_state: hosted_tested
   required_evidence:
-  - audit-safety
+  - audit-redaction-hosted
   release_gate: true
   severity_if_missing: critical
-  verification_method: audit-safety
+  verification_method: audit-redaction-hosted
   evidence_freshness_policy: source-bound
 - id: SEC-SUPPLY-001
   title: Software bill of materials
@@ -333,7 +337,7 @@ controls:
   - development
   - standard
   - production
-  implementation_state: implemented
+  implementation_state: hosted_tested
   required_evidence:
   - sbom
   release_gate: true
@@ -349,7 +353,7 @@ controls:
   - development
   - standard
   - production
-  implementation_state: implemented
+  implementation_state: hosted_tested
   required_evidence:
   - provenance
   release_gate: true
@@ -365,7 +369,7 @@ controls:
   - development
   - standard
   - production
-  implementation_state: implemented
+  implementation_state: hosted_tested
   required_evidence:
   - signature-verification
   release_gate: true
@@ -382,7 +386,7 @@ controls:
   - development
   - standard
   - production
-  implementation_state: implemented
+  implementation_state: hosted_tested
   required_evidence:
   - vulnerability-scan
   release_gate: true
@@ -399,7 +403,7 @@ controls:
   - development
   - standard
   - production
-  implementation_state: implemented
+  implementation_state: hosted_tested
   required_evidence:
   - dependency-report
   release_gate: false
@@ -416,7 +420,7 @@ controls:
   - development
   - standard
   - production
-  implementation_state: local_tested
+  implementation_state: hosted_tested
   required_evidence:
   - backup-hosted
   release_gate: true
@@ -434,7 +438,7 @@ controls:
   - development
   - standard
   - production
-  implementation_state: implemented
+  implementation_state: hosted_tested
   required_evidence:
   - dr-hosted
   release_gate: true
@@ -451,7 +455,7 @@ controls:
   - development
   - standard
   - production
-  implementation_state: implemented
+  implementation_state: hosted_tested
   required_evidence:
   - release-gate
   release_gate: true
@@ -468,7 +472,7 @@ controls:
   - development
   - standard
   - production
-  implementation_state: local_tested
+  implementation_state: hosted_tested
   required_evidence:
   - contract-test
   release_gate: false
@@ -485,12 +489,12 @@ controls:
   - development
   - standard
   - production
-  implementation_state: local_tested
+  implementation_state: hosted_tested
   required_evidence:
-  - support-bundle
+  - support-bundle-hosted
   release_gate: false
   severity_if_missing: high
-  verification_method: support-bundle
+  verification_method: support-bundle-hosted
   evidence_freshness_policy: current-release
 - id: SEC-OPERATIONS-002
   title: Workflow least privilege
@@ -520,7 +524,7 @@ controls:
   - development
   - standard
   - production
-  implementation_state: implemented
+  implementation_state: hosted_tested
   required_evidence:
   - evidence-verification
   release_gate: true

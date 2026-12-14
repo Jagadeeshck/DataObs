@@ -6,6 +6,16 @@
   "accessTokenLifespan": 900,
   "browserFlow": "dataobs-browser",
   "attributes": {"acr.loa.map": "{\"urn:dataobs:loa:1\":\"1\",\"urn:dataobs:loa:2\":\"2\"}"},
+  "components": {
+    "org.keycloak.keys.KeyProvider": [
+      {
+        "name": "dataobs-shared-signing",
+        "providerId": "rsa",
+        "subComponents": {},
+        "config": {"priority": ["200"], "enabled": ["true"], "active": ["true"], "algorithm": ["RS256"], "privateKey": ["@@SIGNING_KEY@@"], "certificate": ["@@SIGNING_CERT@@"]}
+      }
+    ]
+  },
   "authenticationFlows": [
     {
       "alias": "dataobs-browser", "description": "Cookie or step-up forms", "providerId": "basic-flow", "topLevel": true, "builtIn": false,
@@ -45,7 +55,8 @@
     {"name": "dataobs-tenant-admins"},
     {"name": "dataobs-operators"},
     {"name": "dataobs-viewers"},
-    {"name": "dataobs-privileged-approvers"}
+    {"name": "dataobs-privileged-approvers"},
+    {"name": "dataobs-workflow-approvers"}
   ],
   "clientScopes": [
     {
@@ -101,6 +112,55 @@
       "description": "Scope the DataObs API requires (oidc.required_scopes); emitted in the access token scope claim",
       "protocol": "openid-connect",
       "attributes": {"include.in.token.scope": "true", "display.on.consent.screen": "false"}
+    },
+    {
+      "name": "dataobs-wrong-audience",
+      "description": "Certification only (token-claims phase): valid claims except an audience that is not the API",
+      "protocol": "openid-connect",
+      "attributes": {"include.in.token.scope": "false", "display.on.consent.screen": "false"},
+      "protocolMappers": [
+        {
+          "name": "wrong-audience",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": {"included.custom.audience": "not-dataobs-api", "id.token.claim": "false", "access.token.claim": "true"}
+        },
+        {
+          "name": "groups",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-group-membership-mapper",
+          "config": {"claim.name": "groups", "full.path": "false", "id.token.claim": "false", "access.token.claim": "true"}
+        },
+        {
+          "name": "dataobs_access",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-attribute-mapper",
+          "config": {
+            "user.attribute": "dataobs_access",
+            "claim.name": "dataobs_access",
+            "jsonType.label": "JSON",
+            "multivalued": "true",
+            "aggregate.attrs": "true",
+            "id.token.claim": "false",
+            "access.token.claim": "true",
+            "userinfo.token.claim": "false"
+          }
+        }
+      ]
+    },
+    {
+      "name": "dataobs-cert-id-audience",
+      "description": "Certification only (token-claims phase): gives the ID token the API audience so only its token type is wrong",
+      "protocol": "openid-connect",
+      "attributes": {"include.in.token.scope": "false", "display.on.consent.screen": "false"},
+      "protocolMappers": [
+        {
+          "name": "id-token-api-audience",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": {"included.custom.audience": "dataobs-api", "id.token.claim": "true", "access.token.claim": "false"}
+        }
+      ]
     },
     {
       "name": "basic",
@@ -182,6 +242,54 @@
       "attributes": {"pkce.code.challenge.method": "S256", "post.logout.redirect.uris": "@@CONSOLE_ORIGIN@@/*"},
       "defaultClientScopes": ["web-origins", "profile", "basic", "acr", "dataobs", "dataobs-api-access"],
       "optionalClientScopes": []
+    },
+    {
+      "clientId": "dataobs-cert-short",
+      "name": "Certification short-lived tokens",
+      "enabled": true,
+      "publicClient": true,
+      "standardFlowEnabled": true,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "protocol": "openid-connect",
+      "redirectUris": ["@@CONSOLE_ORIGIN@@/*"],
+      "webOrigins": ["@@CONSOLE_ORIGIN@@"],
+      "attributes": {"pkce.code.challenge.method": "S256", "access.token.lifespan": "5"},
+      "defaultClientScopes": ["web-origins", "profile", "basic", "acr", "dataobs", "dataobs-api-access"],
+      "optionalClientScopes": []
+    },
+    {
+      "clientId": "dataobs-cert-wrongaud",
+      "name": "Certification wrong audience",
+      "enabled": true,
+      "publicClient": true,
+      "standardFlowEnabled": true,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "protocol": "openid-connect",
+      "redirectUris": ["@@CONSOLE_ORIGIN@@/*"],
+      "webOrigins": ["@@CONSOLE_ORIGIN@@"],
+      "attributes": {"pkce.code.challenge.method": "S256"},
+      "defaultClientScopes": ["web-origins", "profile", "basic", "acr", "dataobs", "dataobs-wrong-audience"],
+      "optionalClientScopes": []
+    },
+    {
+      "clientId": "dataobs-cert-idtoken",
+      "name": "Certification ID token with API audience",
+      "enabled": true,
+      "publicClient": true,
+      "standardFlowEnabled": true,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "protocol": "openid-connect",
+      "redirectUris": ["@@CONSOLE_ORIGIN@@/*"],
+      "webOrigins": ["@@CONSOLE_ORIGIN@@"],
+      "attributes": {"pkce.code.challenge.method": "S256"},
+      "defaultClientScopes": ["web-origins", "profile", "basic", "acr", "dataobs", "dataobs-api-access", "dataobs-cert-id-audience"],
+      "optionalClientScopes": []
     }
   ],
   "users": [
@@ -228,6 +336,28 @@
       "credentials": [{"type": "password", "value": "@@PASSWORD_TENANT_C@@", "temporary": false}],
       "groups": ["dataobs-viewers"],
       "attributes": {"dataobs_access": ["{\"tenant_id\":\"tenant-c\",\"environments\":[\"production\"]}"]}
+    },
+    {
+      "username": "no-role-user",
+      "enabled": true,
+      "emailVerified": true,
+      "email": "no-role-user@dataobs.invalid",
+      "firstName": "No",
+      "lastName": "Role",
+      "credentials": [{"type": "password", "value": "@@PASSWORD_NO_ROLE@@", "temporary": false}],
+      "groups": [],
+      "attributes": {"dataobs_access": ["{\"tenant_id\":\"tenant-c\",\"environments\":[\"production\"]}"]}
+    },
+    {
+      "username": "tenant-a-workflow-approver",
+      "enabled": true,
+      "emailVerified": true,
+      "email": "tenant-a-workflow-approver@dataobs.invalid",
+      "firstName": "Tenant",
+      "lastName": "A Workflow Approver",
+      "credentials": [{"type": "password", "value": "@@PASSWORD_WORKFLOW_APPROVER@@", "temporary": false}],
+      "groups": ["dataobs-workflow-approvers"],
+      "attributes": {"dataobs_access": ["{\"tenant_id\":\"tenant-a\",\"environments\":[\"production\"]}"]}
     },
     {
       "username": "tenant-a-requester",

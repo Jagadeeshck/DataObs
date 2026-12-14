@@ -12,8 +12,9 @@ ZERO_SHA = "0" * 40
 
 
 def commit(repo: Path, name: str) -> str:
-    (repo / name).write_text(name)
-    subprocess.run(["git", "add", name], cwd=repo, check=True)
+    # A ".txt" suffix keeps a file called "head" from shadowing the HEAD revision on case-insensitive filesystems.
+    (repo / f"{name}.txt").write_text(name)
+    subprocess.run(["git", "add", f"{name}.txt"], cwd=repo, check=True)
     subprocess.run(["git", "commit", "-m", name], cwd=repo, check=True, capture_output=True)
     return subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=repo, text=True).strip()
 

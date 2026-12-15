@@ -1,4 +1,6 @@
 FROM python:3.11-slim
+LABEL org.opencontainers.image.licenses="LicenseRef-Proprietary" \
+      org.opencontainers.image.vendor="KJC InfoTech Limited"
 WORKDIR /app
 
 # Upgrade base-image bundled setuptools/wheel/jaraco.context in place to remediate

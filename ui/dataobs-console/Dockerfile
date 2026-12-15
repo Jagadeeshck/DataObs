@@ -6,6 +6,8 @@ RUN pnpm install --frozen-lockfile
 COPY . .
 RUN pnpm build
 FROM nginxinc/nginx-unprivileged:1.29.4-alpine
+LABEL org.opencontainers.image.licenses="LicenseRef-Proprietary" \
+      org.opencontainers.image.vendor="KJC InfoTech Limited"
 # Apply fixed OS security updates (e.g. brotli, OpenSSL) published after the base tag, then drop
 # back to the image's unprivileged user. Release image scans enforce no fixable criticals.
 USER root

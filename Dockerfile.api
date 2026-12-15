@@ -19,6 +19,8 @@ COPY helm/dataobs/Chart.yaml /tmp/Chart.yaml
 RUN python -c "import json,os,re; m=re.search(r'^appVersion:\s*\"?([^\"\s]+)', open('/tmp/Chart.yaml').read(), re.M); sha=os.environ['DATAOBS_RELEASE_SHA']; json.dump({'dataobs_version': m.group(1) if m else 'unknown', 'release_sha': sha if re.fullmatch(r'[0-9a-f]{40}', sha) else 'unknown'}, open('/release-identity.json','w'))"
 # — Stage 2: runtime —————————————————————————————————————————
 FROM python:3.11-slim AS runtime
+LABEL org.opencontainers.image.licenses="LicenseRef-Proprietary" \
+      org.opencontainers.image.vendor="KJC InfoTech Limited"
 
 LABEL org.opencontainers.image.title="DataObs API"
 LABEL org.opencontainers.image.description="DataObs lightweight REST API for rule and lineage management"

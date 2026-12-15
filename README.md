@@ -87,3 +87,11 @@ The Console includes dedicated, read-only Connector and Schema investigation at 
 ## Beta Kubernetes deployment package
 
 The functional-but-unvalidated Beta chart is under [`helm/dataobs`](helm/dataobs/README.md). It packages runnable components against external Elasticsearch only; review the release manifest and Kubernetes production guides before evaluation.
+
+## License
+
+DataObs is proprietary software owned by KJC InfoTech Limited. It is **not open source**.
+The source is publicly visible, but no license to use, copy, modify or distribute it is
+granted without prior written permission. See [`LICENSE`](LICENSE). Third-party components
+keep their own licenses; see [`NOTICE`](NOTICE) and [`THIRD_PARTY_LICENSES.md`](THIRD_PARTY_LICENSES.md).
+Security reports: [`SECURITY.md`](SECURITY.md).

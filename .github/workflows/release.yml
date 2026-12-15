@@ -48,14 +48,14 @@ jobs:
       - name: Select unique non-dry-run authorization bound to this tag
         id: locate
         run: |
-          python scripts/release/verify_release_authorization.py select authorization --repository "$GITHUB_REPOSITORY" --sha "$GITHUB_SHA" --tag "$GITHUB_REF_NAME" > run-id.txt
+          python3 scripts/release/verify_release_authorization.py select authorization --repository "$GITHUB_REPOSITORY" --sha "$GITHUB_SHA" --tag "$GITHUB_REF_NAME" > run-id.txt
           echo "result=$(cat run-id.txt)" >> "$GITHUB_OUTPUT"
       - name: Validate immutable authorization before build or registry access
         run: |
-          python scripts/release/verify_release_authorization.py "authorization/${{ steps.locate.outputs.result }}/dataobs-release-authorization.json" \
+          python3 scripts/release/verify_release_authorization.py "authorization/${{ steps.locate.outputs.result }}/dataobs-release-authorization.json" \
             --repository "$GITHUB_REPOSITORY" --sha "$GITHUB_SHA" --tag "$GITHUB_REF_NAME" \
             --workflow-run-id '${{ steps.locate.outputs.result }}'
-          python scripts/release/current_terminal_migration.py --json > terminal-migration.json
+          python3 scripts/release/current_terminal_migration.py --json > terminal-migration.json
 
 
   promote:
@@ -100,15 +100,23 @@ jobs:
         with:
           pattern: release-image-*
           path: release-images
+      - name: Download the validated release authorization
+        env:
+          GH_TOKEN: ${{ github.token }}
+          AUTHORIZATION_RUN_ID: ${{ needs.certification-gate.outputs.run_id }}
+        run: |
+          set -Eeuo pipefail
+          gh run download "$AUTHORIZATION_RUN_ID" --repo "$GITHUB_REPOSITORY" -n dataobs-release-authorization -D release-authorization
+          test -f release-authorization/dataobs-release-authorization.json
       - name: Generate machine-readable release manifest
         env:
           AUTHORIZATION_RUN_ID: ${{ needs.certification-gate.outputs.run_id }}
         run: |
-          python - <<'PY'
+          python3 - <<'PY'
           import datetime, glob, json, os
           from scripts.platform_certification.supply_chain import REQUIRED_COMPONENTS
           from scripts.release.release_metadata import ELASTICSEARCH_VERSION
-          migration=json.loads(os.popen('python scripts/release/current_terminal_migration.py --json').read())
+          migration=json.loads(os.popen('python3 scripts/release/current_terminal_migration.py --json').read())
           images = [json.load(open(path)) for path in sorted(glob.glob("release-images/**/image.json", recursive=True))]
           charts = [json.load(open(path)) for path in sorted(glob.glob("release-images/**/chart.json", recursive=True))]
           if len(charts) != 1 or charts[0].get("component") != "chart" or not charts[0].get("digest", "").startswith("sha256:"):
@@ -119,6 +127,15 @@ jobs:
               raise SystemExit(f"release image inventory must contain every component exactly once: {components}")
           if any(not image.get("digest", "").startswith("sha256:") for image in images):
               raise SystemExit("release image inventory contains a missing or invalid digest")
+          authorization = json.load(open("release-authorization/dataobs-release-authorization.json"))
+          if authorization.get("dry_run") is not False or authorization.get("producer_sha") != os.environ["GITHUB_SHA"]:
+              raise SystemExit("release authorization is not the non-dry authorization for this commit")
+          if authorization.get("security_gate") != "PASS":
+              raise SystemExit("release authorization does not record a passing security gate")
+          limitations_doc = "docs/release/known-limitations.md"
+          limitations = [line[3:].strip() for line in open(limitations_doc) if line.startswith("## ")]
+          if not limitations:
+              raise SystemExit("known limitations document has no sections")
           manifest = {
               "product": "DataObs",
               "product_version": os.environ["GITHUB_REF_NAME"].removeprefix("v"),
@@ -134,16 +151,17 @@ jobs:
               "licence": "Proprietary - All Rights Reserved, KJC InfoTech Limited",
               "certification_workflow_runs": [os.environ["AUTHORIZATION_RUN_ID"]],
               "authorization_artifact": "dataobs-release-authorization",
-              "security_release_status": "PASS",
-              "certification_artifacts": ["incident-migration-occ-artifacts", "e2e-signal-path", "data-product-foundation", "data-product-reconciliation-evidence"],
-              "known_limitations": [],
+              "security_release_status": authorization["security_gate"],
+              "certification_artifacts": ["dataobs-release-authorization"],
+              "known_limitations": limitations,
+              "known_limitations_document": limitations_doc,
           }
           open("dataobs-release-manifest.json", "w").write(json.dumps(manifest, indent=2) + "\n")
           PY
       - name: Decide release kind and body from the tag
         id: kind
         run: |
-          python scripts/release/release_body.py --tag "$GITHUB_REF_NAME" --body-file release-body.md | tee kind.txt
+          python3 scripts/release/release_body.py --tag "$GITHUB_REF_NAME" --body-file release-body.md | tee kind.txt
           cat kind.txt >> "$GITHUB_OUTPUT"
       - name: Create GitHub release
         uses: softprops/action-gh-release@v3.0.0

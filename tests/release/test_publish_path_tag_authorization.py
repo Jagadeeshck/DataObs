@@ -220,7 +220,7 @@ def test_release_manifest_step_accepts_promotion_results_and_rejects_an_incomple
         for s in workflow["jobs"]["release-manifest"]["steps"]
         if s.get("name") == "Generate machine-readable release manifest"
     )
-    code = re.search(r"python - <<'PY'\n(.*?)\n\s*PY\s*$", step["run"], re.S).group(1)
+    code = re.search(r"python3 - <<'PY'\n(.*?)\n\s*PY\s*$", step["run"], re.S).group(1)
     code = "\n".join(line[10:] if line.startswith(" " * 10) else line for line in code.splitlines())
     images = tmp_path / "release-images/release-image-promoted"
     chart: dict = {}
@@ -229,20 +229,44 @@ def test_release_manifest_step_accepts_promotion_results_and_rejects_an_incomple
         (images / item["component"] / "image.json").write_text(json.dumps(item))
     (images / "chart.json").write_text(json.dumps(chart))
     out = tmp_path / "manifest.json"
+    auth_file = tmp_path / "release-authorization/dataobs-release-authorization.json"
+    auth_file.parent.mkdir(parents=True)
+    authorization = {**non_dry_fixture(), "producer_sha": SHA}
+    auth_file.write_text(json.dumps(authorization))
     code = (
         code.replace('"release-images/**/image.json"', repr(str(tmp_path / "release-images/**/image.json")))
         .replace('"release-images/**/chart.json"', repr(str(tmp_path / "release-images/**/chart.json")))
+        .replace('"release-authorization/dataobs-release-authorization.json"', repr(str(auth_file)))
         .replace('open("dataobs-release-manifest.json", "w")', f"open({str(out)!r}, 'w')")
     )
     env = {**os.environ, "GITHUB_REF_NAME": TAG, "GITHUB_SHA": SHA, "AUTHORIZATION_RUN_ID": AUTH_RUN}
-    done = subprocess.run(
-        [sys.executable, "-c", code], cwd=ROOT, env=env, capture_output=True, text=True, check=False
-    )  # noqa: S603
+
+    def run_step():
+        return subprocess.run(
+            [sys.executable, "-c", code], cwd=ROOT, env=env, capture_output=True, text=True, check=False
+        )  # noqa: S603
+
+    done = run_step()
     assert done.returncode == 0, done.stderr
     manifest = json.loads(out.read_text())
     assert manifest["git_commit_sha"] == SHA and manifest["product_version"] == "1.0.0-rc.1"
     assert manifest["certification_workflow_runs"] == [AUTH_RUN] and len(manifest["component_images"]) == 5
     assert manifest["helm_chart"]["digest"] == non_dry_fixture()["staged_chart"]["digest"]
+    # Truthful fields: derived from the validated authorization and the limitations document, never constants.
+    assert manifest["security_release_status"] == "PASS"
+    assert manifest["certification_artifacts"] == ["dataobs-release-authorization"]
+    assert manifest["known_limitations_document"] == "docs/release/known-limitations.md"
+    documented = [
+        line[3:].strip()
+        for line in (ROOT / "docs/release/known-limitations.md").read_text().splitlines()
+        if line.startswith("## ")
+    ]
+    assert manifest["known_limitations"] == documented and documented
+    for bad in ({"dry_run": True}, {"security_gate": "INCOMPLETE"}, {"producer_sha": "0" * 40}):
+        auth_file.write_text(json.dumps({**authorization, **bad}))
+        done = run_step()
+        assert done.returncode != 0, bad
+    auth_file.write_text(json.dumps(authorization))
     registry_digest = Registry().staged["api"]
     # Missing component: the step fails closed.
     (images / "api" / "image.json").unlink()

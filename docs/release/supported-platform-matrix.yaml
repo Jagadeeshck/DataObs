@@ -1,25 +1,38 @@
 schema_version: "1.0"
+# `supported` stays empty in the repository until a docs change cites hosted evidence for the
+# release commit itself. Evidence is SHA-bound, and this file's own commit is not yet certified.
+# After the release decision is recorded in the GitHub release, a follow-up docs change may add
+# the ephemeral-ci profile below to `supported` with that run's exact SHA and run id.
 supported: []
 unvalidated:
-  - dataobs_version: "0.2.0-rc.1"
-    kubernetes_version: "1.30.x"
-    helm_version: "pending hosted capture"
+  - profile: ephemeral-ci
+    dataobs_version: "1.0.0"
+    kubernetes_version: "1.30 (single-node Kind with Calico)"
+    helm_version: "4.3.x (azure/setup-helm@v4, not version-pinned; v4.3.3 observed)"
     elasticsearch_version: "9.5.7"
     python_version: "3.13"
     node_version: "22"
-    browser_console_test_environment: "pending Playwright hosted capture"
-    oidc_profile: "Authorization Code + PKCE S256; pending hosted conformance"
-    installation_topology: "Kind; external secured Elasticsearch and disposable test IdP"
-    ha_profile: development
+    keycloak_version: "26.0.7"
+    browser_console_test_environment: "Playwright (Chromium) in the platform workflow"
+    oidc_profile: "Authorization Code + PKCE S256; Keycloak test realm only"
+    installation_topology: "Kind; external TLS/authenticated Elasticsearch and Keycloak"
+    infrastructure_class: ephemeral-ci
+    ha_profile: non-ha
     capacity_profile: small
-    tenant_isolation_profile: "adversarial multi-tenant; pending"
+    tenant_isolation_profile: "adversarial multi-tenant phase in the platform workflow"
+    supported_images: [api, console, quality-worker, pathway-worker, kafka-observer]
+    opt_in_images_not_supported: [monitor-runtime, scanner-worker]
     upgrade_source: null
     rollback_policy: rollback_not_applicable_first_release
-    backup_restore_profile: "manifest-scoped snapshot/restore; pending"
-    dr_evidence_level: unsupported
+    backup_restore_profile: "bounded restore-to-clean-environment drill; no RPO/RTO claim"
+    dr_evidence_level: bounded_restore_drill
     certification_workflow: team-0-first-supported-platform-release-v1.yml
     evidence_artifact: team-0-first-supported-platform-release-v1-evidence
     evidence_sha: null
     certification_timestamp: null
-    certification_status: unvalidated
-    blockers: evidence/team-0-release-blockers.json
+    certification_status: pending_release_commit_hosted_run
+    prior_diagnostic_evidence_not_release_evidence:
+      sha: e6f87afa555a41f165c8692657a087064813aa9c
+      workflow_run_id: 49477288130
+      note: "Passed on the frozen S4 commit before this documentation change. It does not certify the release commit."
+    limits: docs/release/known-limitations.md

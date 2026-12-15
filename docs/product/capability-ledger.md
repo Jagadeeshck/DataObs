@@ -92,16 +92,16 @@ Evidence-led status for postgresql discovery, schema, freshness, and profiling.
 Evidence-led status for quality and drift evidence.
 
 - **State:** `functional_unvalidated`
-- **Release readiness:** `blocked`
-- **Next gate:** Run the focused workflow for the final PR head and independently verify its retained exact-commit artifact.
+- **Release readiness:** `internal_alpha`
+- **Next gate:** Retain hosted evidence for the remaining dimensions and the exact release commit before any readiness above internal_alpha.
 
 ### `monitoring.data_quality_console_v1` — Data Quality Console v1
 
 Evidence-aware quality investigation with bounded authoring and safe mutations.
 
 - **State:** `functional_unvalidated`
-- **Release readiness:** `blocked`
-- **Next gate:** Retain and independently verify exact-commit hosted evidence.
+- **Release readiness:** `internal_alpha`
+- **Next gate:** Retain hosted evidence for the remaining dimensions and the exact release commit before any readiness above internal_alpha.
 
 ### `monitoring.data_slo` — Data Quality SLOs, Error Budgets and Burn Rate
 
@@ -132,24 +132,24 @@ Explainable asset-level aggregation of canonical reliability and observability e
 Evidence-led status for lineage and pathway explorer.
 
 - **State:** `functional_unvalidated`
-- **Release readiness:** `blocked`
-- **Next gate:** Run the focused workflow for the final PR head and independently verify its retained exact-commit artifact.
+- **Release readiness:** `internal_alpha`
+- **Next gate:** Retain hosted evidence for the remaining dimensions and the exact release commit before any readiness above internal_alpha.
 
 ### `pipeline.jobs` — Job and run domain and Explorer
 
 Evidence-led status for job and run domain and explorer.
 
 - **State:** `functional_unvalidated`
-- **Release readiness:** `blocked`
-- **Next gate:** Run the focused workflow for the final PR head and independently verify its retained exact-commit artifact.
+- **Release readiness:** `internal_alpha`
+- **Next gate:** Retain hosted evidence for the remaining dimensions and the exact release commit before any readiness above internal_alpha.
 
 ### `streams.detail` — Stream 360 detail pages
 
 Evidence-led status for stream 360 detail pages.
 
 - **State:** `foundation`
-- **Release readiness:** `blocked`
-- **Next gate:** Execute and retain the evidence required for promotion.
+- **Release readiness:** `internal_alpha`
+- **Next gate:** Retain hosted evidence for the remaining dimensions and the exact release commit before any readiness above internal_alpha.
 
 ### `pipeline.adapters` — Airflow, dbt, and Spark adapters
 
@@ -164,8 +164,8 @@ Evidence-led status for airflow, dbt, and spark adapters.
 Evidence-led status for openlineage ingest.
 
 - **State:** `functional_unvalidated`
-- **Release readiness:** `blocked`
-- **Next gate:** Run the focused workflow for the final PR head and independently verify its retained exact-commit artifact.
+- **Release readiness:** `internal_alpha`
+- **Next gate:** Retain hosted evidence for the remaining dimensions and the exact release commit before any readiness above internal_alpha.
 
 ### `pathways.pathway_before_after_compare_v1` — Pathway before/after comparison v1
 
@@ -244,8 +244,8 @@ Evidence-led status for kafka connect and schema registry.
 Durable safe projections and read-only operational investigation.
 
 - **State:** `functional_unvalidated`
-- **Release readiness:** `blocked`
-- **Next gate:** Execute and independently verify the hosted workflow.
+- **Release readiness:** `internal_alpha`
+- **Next gate:** Retain hosted evidence for the remaining dimensions and the exact release commit before any readiness above internal_alpha.
 
 ### `streams.consumer_capacity_v1` — Consumer capacity v1
 
@@ -260,8 +260,8 @@ Evidence-first provider-neutral stream capacity semantics.
 Evidence-led status for kafka observer and inventory.
 
 - **State:** `functional_unvalidated`
-- **Release readiness:** `blocked`
-- **Next gate:** Execute and retain the evidence required for promotion.
+- **Release readiness:** `internal_alpha`
+- **Next gate:** Retain hosted evidence for the remaining dimensions and the exact release commit before any readiness above internal_alpha.
 
 ### `streams.live_actions` — Durable stream SSE and safe actions
 
@@ -412,8 +412,8 @@ Evidence-led status for backup and restore.
 Digest-pinned Kubernetes packaging for runnable Beta components against external Elasticsearch.
 
 - **State:** `functional_unvalidated`
-- **Release readiness:** `blocked`
-- **Next gate:** Retain and independently verify exact-commit hosted packaging evidence.
+- **Release readiness:** `internal_alpha`
+- **Next gate:** Retain hosted evidence for the remaining dimensions and the exact release commit before any readiness above internal_alpha.
 
 ### `platform.collection` — Collection manager
 

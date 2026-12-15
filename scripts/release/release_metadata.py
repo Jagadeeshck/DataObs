@@ -1,6 +1,10 @@
 """Authoritative release metadata derived from executable repository state."""
 
-from packages.elastic_store.manifest import migrations
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from packages.elastic_store.manifest import migrations  # noqa: E402
 
 ELASTICSEARCH_VERSION = "9.5.7"
 REPOSITORY = "Jagadeeshck/DataObs"

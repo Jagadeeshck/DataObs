@@ -5,8 +5,10 @@ from __future__ import annotations
 
 import argparse
 import shutil
+import sys
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from packages.elastic_store.manifest import data_product_evidence_inventory, data_product_evidence_owners
 
 

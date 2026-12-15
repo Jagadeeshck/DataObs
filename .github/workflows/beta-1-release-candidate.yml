@@ -113,7 +113,9 @@ jobs:
         shell: bash
         run: |
           mkdir -p "$EVIDENCE_DIR"
-          echo "TERMINAL_MIGRATION=$(python scripts/release/release_metadata.py)" >> "$GITHUB_ENV"
+          terminal="$(python scripts/release/release_metadata.py)"
+          test -n "$terminal"
+          echo "TERMINAL_MIGRATION=$terminal" >> "$GITHUB_ENV"
           python scripts/release/validate_certification_manifest.py
           python scripts/release/check_release_metadata.py
           python scripts/check_generated_artifacts.py

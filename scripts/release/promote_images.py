@@ -13,9 +13,11 @@ import argparse
 import json
 import re
 import subprocess
+import sys
 from pathlib import Path
 from typing import Callable, Sequence
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from scripts.release.verify_release_authorization import COMPONENTS, DIGEST, staged_images_binding
 
 OIDC_ISSUER = "https://token.actions.githubusercontent.com"

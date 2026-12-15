@@ -25,6 +25,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from scripts.release.local_evidence import MARKER_FILE, local_evidence_reasons
 from scripts.release.verify_beta_candidate import _get_json, github_request
 from scripts.security.evaluate_security_posture import evaluate as evaluate_posture

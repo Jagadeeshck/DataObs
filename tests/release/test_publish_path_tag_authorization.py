@@ -32,7 +32,9 @@ def non_dry_fixture() -> dict:
     """TEST-ONLY: the real S5 dry-run authorization with dry_run flipped to false."""
     document = json.loads((FIXTURE / "dataobs-release-authorization.dry-run.json").read_text())
     assert document["dry_run"] is True  # the committed artifact is the real dry run
-    return {**document, "dry_run": False}
+    platform = json.loads((FIXTURE / "supported-platform.json").read_text())
+    # The real S5 authorization predates the chart binding; add the digest the S5 platform run staged.
+    return {**document, "dry_run": False, "staged_chart": {"digest": platform["chart_digest"]}}
 
 
 def accept(document: dict, *, sha: str = SHA, tag: str = TAG, run_id: str = AUTH_RUN) -> None:
@@ -134,6 +136,7 @@ class Registry:
         self.signed_as, self.drift, self.unsigned = signed_as or {}, drift or set(), unsigned or set()
         self.commands: list[list[str]] = []
         self.staged = {i["component"]: i["digest"] for i in non_dry_fixture()["staged_images"]}
+        self.chart = non_dry_fixture()["staged_chart"]["digest"]
 
     def writes(self) -> list[list[str]]:
         return [c for c in self.commands if c[:2] == ["cosign", "copy"] or c[3:4] == ["create"]]
@@ -155,7 +158,11 @@ class Registry:
             return ""
         if cmd[3:4] == ["inspect"]:
             component = cmd[4].split(":")[0].split("/")[-1].removeprefix("dataobs-")
-            return json.dumps("sha256:" + "f" * 64 if component in self.drift else self.staged[component])
+            return json.dumps(
+                "sha256:" + "f" * 64
+                if component in self.drift
+                else self.chart if component == "dataobs" else self.staged[component]
+            )
         raise AssertionError(cmd)
 
 
@@ -216,12 +223,16 @@ def test_release_manifest_step_accepts_promotion_results_and_rejects_an_incomple
     code = re.search(r"python - <<'PY'\n(.*?)\n\s*PY\s*$", step["run"], re.S).group(1)
     code = "\n".join(line[10:] if line.startswith(" " * 10) else line for line in code.splitlines())
     images = tmp_path / "release-images/release-image-promoted"
-    for item in do_promote(Registry()):
+    chart: dict = {}
+    for item in do_promote(Registry(), chart_result=chart):
         (images / item["component"]).mkdir(parents=True)
         (images / item["component"] / "image.json").write_text(json.dumps(item))
+    (images / "chart.json").write_text(json.dumps(chart))
     out = tmp_path / "manifest.json"
-    code = code.replace('"release-images/**/image.json"', repr(str(tmp_path / "release-images/**/image.json"))).replace(
-        'open("dataobs-release-manifest.json", "w")', f"open({str(out)!r}, 'w')"
+    code = (
+        code.replace('"release-images/**/image.json"', repr(str(tmp_path / "release-images/**/image.json")))
+        .replace('"release-images/**/chart.json"', repr(str(tmp_path / "release-images/**/chart.json")))
+        .replace('open("dataobs-release-manifest.json", "w")', f"open({str(out)!r}, 'w')")
     )
     env = {**os.environ, "GITHUB_REF_NAME": TAG, "GITHUB_SHA": SHA, "AUTHORIZATION_RUN_ID": AUTH_RUN}
     done = subprocess.run(
@@ -231,9 +242,18 @@ def test_release_manifest_step_accepts_promotion_results_and_rejects_an_incomple
     manifest = json.loads(out.read_text())
     assert manifest["git_commit_sha"] == SHA and manifest["product_version"] == "1.0.0-rc.1"
     assert manifest["certification_workflow_runs"] == [AUTH_RUN] and len(manifest["component_images"]) == 5
+    assert manifest["helm_chart"]["digest"] == non_dry_fixture()["staged_chart"]["digest"]
+    registry_digest = Registry().staged["api"]
     # Missing component: the step fails closed.
     (images / "api" / "image.json").unlink()
     done = subprocess.run(
         [sys.executable, "-c", code], cwd=ROOT, env=env, capture_output=True, text=True, check=False
     )  # noqa: S603
     assert done.returncode != 0 and "every component exactly once" in done.stderr
+    (images / "api").mkdir(exist_ok=True)
+    (images / "api" / "image.json").write_text(json.dumps({"component": "api", "digest": registry_digest}))
+    (images / "chart.json").unlink()
+    done = subprocess.run(
+        [sys.executable, "-c", code], cwd=ROOT, env=env, capture_output=True, text=True, check=False
+    )  # noqa: S603
+    assert done.returncode != 0 and "exactly one promoted chart" in done.stderr

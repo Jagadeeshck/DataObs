@@ -87,7 +87,7 @@ jobs:
         with:
           name: release-image-promoted
           path: image-result
-          retention-days: 90
+          retention-days: 90  # includes chart.json: the promoted signed Helm chart digest
 
   release-manifest:
     name: Publish release manifest
@@ -110,6 +110,9 @@ jobs:
           from scripts.release.release_metadata import ELASTICSEARCH_VERSION
           migration=json.loads(os.popen('python scripts/release/current_terminal_migration.py --json').read())
           images = [json.load(open(path)) for path in sorted(glob.glob("release-images/**/image.json", recursive=True))]
+          charts = [json.load(open(path)) for path in sorted(glob.glob("release-images/**/chart.json", recursive=True))]
+          if len(charts) != 1 or charts[0].get("component") != "chart" or not charts[0].get("digest", "").startswith("sha256:"):
+              raise SystemExit("release inventory must contain exactly one promoted chart with a valid digest")
           expected = set(REQUIRED_COMPONENTS)
           components = [image.get("component") for image in images]
           if set(components) != expected or len(components) != len(expected):
@@ -126,7 +129,8 @@ jobs:
               "openapi_version": json.load(open("openapi.json"))["info"]["version"],
               "console_version": json.load(open("ui/dataobs-console/package.json"))["version"],
               "component_images": images,
-              "image_provenance": "promoted staged digests; signature verified and digest re-checked after copy; no release-time build",
+              "helm_chart": charts[0],
+              "image_provenance": "promoted staged image and chart digests; signature verified and digest re-checked after copy; no release-time build",
               "licence": "Proprietary - All Rights Reserved, KJC InfoTech Limited",
               "certification_workflow_runs": [os.environ["AUTHORIZATION_RUN_ID"]],
               "authorization_artifact": "dataobs-release-authorization",
@@ -136,17 +140,18 @@ jobs:
           }
           open("dataobs-release-manifest.json", "w").write(json.dumps(manifest, indent=2) + "\n")
           PY
+      - name: Decide release kind and body from the tag
+        id: kind
+        run: |
+          python scripts/release/release_body.py --tag "$GITHUB_REF_NAME" --body-file release-body.md | tee kind.txt
+          cat kind.txt >> "$GITHUB_OUTPUT"
       - name: Create GitHub release
         uses: softprops/action-gh-release@v3.0.0
         with:
           name: DataObs ${{ github.ref_name }}
           tag_name: ${{ github.ref_name }}
-          generate_release_notes: true
-          prerelease: true
+          generate_release_notes: ${{ steps.kind.outputs.prerelease == 'true' }}
+          prerelease: ${{ steps.kind.outputs.prerelease == 'true' }}
+          body_path: release-body.md
           files: |
             dataobs-release-manifest.json
-          body: |
-            ## Proprietary release candidate
-            ${{ env.PRODUCT_DESCRIPTION }} — Copyright KJC InfoTech Limited. All Rights Reserved.
-
-            Pin every component to `${{ github.ref_name }}`, the immutable `sha-${{ github.sha }}` tag, or the digest recorded in `dataobs-release-manifest.json`. The Helm chart is a foundation and is not production-ready. Demo/sample applications are not production images.

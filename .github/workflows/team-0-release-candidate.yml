@@ -50,6 +50,13 @@ jobs:
           python scripts/release/validate_certification_manifest.py
           python scripts/release/validate_team0_naming.py
           ! git grep -nE '^(<<<<<<<|>>>>>>>)'
+      - name: Refuse non-dry when the SHA already has qualifying producer runs
+        if: ${{ !inputs.dry_run }}
+        env: {GH_TOKEN: '${{ github.token }}'}
+        run: |
+          # Not part of the v1.0.0 publication path: a second set of workflow_dispatch producer runs on the release SHA
+          # would make the exact-SHA evidence ambiguous. Fail before any approval or registry access.
+          python scripts/release/dispatch_beta_certification.py --manifest docs/release/beta-1-certification-manifest.yaml --repository "$GITHUB_REPOSITORY" --target-sha '${{ inputs.target_sha }}' --ref "$GITHUB_REF_NAME" --output /dev/null --check-existing-only
       - name: Plan manifest producers (dry run only; nothing is dispatched)
         if: ${{ inputs.dry_run }}
         run: |

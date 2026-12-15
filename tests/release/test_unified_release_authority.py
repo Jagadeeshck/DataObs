@@ -11,6 +11,9 @@ SHA = "a" * 40
 STAGED = [{"component": name, "digest": "sha256:" + f"{i:064x}"} for i, name in enumerate(REQUIRED_COMPONENTS, 1)]
 
 
+CHART_DIGEST = "sha256:" + "c" * 64
+
+
 def authorization(**updates):
     value = {
         "repository": "Jagadeeshck/DataObs",
@@ -21,6 +24,7 @@ def authorization(**updates):
         "beta_certification": "PASS",
         "supported_platform": "kubernetes-1.34",
         "staged_images": STAGED,
+        "staged_chart": {"digest": CHART_DIGEST},
         "release_authorized": True,
         "capability_gate": {"release_decision": "assemble", "target_sha": SHA, "capabilities": 18},
         "candidate_version": "0.2.0-rc.1",

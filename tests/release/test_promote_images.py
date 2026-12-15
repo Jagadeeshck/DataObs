@@ -16,7 +16,7 @@ from scripts.release.promote_images import (
     signer_identity_regexp,
 )
 from scripts.release.verify_release_authorization import COMPONENTS, staged_images_binding
-from tests.release.test_unified_release_authority import SHA, STAGED, authorization
+from tests.release.test_unified_release_authority import CHART_DIGEST, SHA, STAGED, authorization
 
 ROOT = Path(__file__).parents[2]
 REPO = "Jagadeeshck/DataObs"
@@ -65,7 +65,11 @@ class FakeRegistry:
         if cmd[:4] == ["docker", "buildx", "imagetools", "inspect"]:
             ref = cmd[4]
             component = ref.split(":")[0].split("/")[-1].removeprefix("dataobs-")
-            digest = next(i["digest"] for i in STAGED if i["component"] == component)
+            digest = (
+                CHART_DIGEST
+                if component == "dataobs"
+                else next(i["digest"] for i in STAGED if i["component"] == component)
+            )
             return json.dumps("sha256:" + "f" * 64 if component in self.drift else digest)
         raise AssertionError(cmd)
 
@@ -80,7 +84,9 @@ def test_authorized_digests_are_verified_then_copied_and_reverified():
     result, fake = _run()
     assert [r["digest"] for r in result] == [i["digest"] for i in STAGED]
     first_write = next(i for i, c in enumerate(fake.commands) if c[1] in WRITES)
-    assert all(c[:2] == ["cosign", "verify"] for c in fake.commands[:first_write]) and first_write == len(COMPONENTS)
+    assert (
+        all(c[:2] == ["cosign", "verify"] for c in fake.commands[:first_write]) and first_write == len(COMPONENTS) + 1
+    )  # images and the chart are all verified first
     assert not any("build" == c[1] or c[:3] == ["docker", "buildx", "build"] for c in fake.commands)
     assert result[0]["tags"] == ["1.0.0", "1.0", "1", f"sha-{SHA}"]
 
@@ -140,6 +146,72 @@ def test_malformed_staged_images_never_bind(images):
         staged_images_binding(images)
 
 
+def _chart_cmds(fake, name):
+    return [c for c in fake.commands if c[:2] == name and "charts/dataobs" in " ".join(c)]
+
+
+def test_staged_chart_is_verified_then_copied_by_digest_and_reverified():
+    chart = {}
+    _, fake = _run(chart_result=chart)
+    staged = f"ghcr.io/jagadeeshck/dataobs-staging/charts/dataobs@{CHART_DIGEST}"
+    assert fake.copied["ghcr.io/jagadeeshck/charts/dataobs:1.0.0"] == CHART_DIGEST
+    assert any(c[:3] == ["cosign", "verify", staged] for c in fake.commands)
+    assert any(
+        c[:3] == ["cosign", "verify", f"ghcr.io/jagadeeshck/charts/dataobs@{CHART_DIGEST}"] for c in fake.commands
+    )
+    assert chart == {
+        "component": "chart",
+        "image": "ghcr.io/jagadeeshck/charts/dataobs",
+        "digest": CHART_DIGEST,
+        "tags": ["1.0.0", "1.0", "1", f"sha-{SHA}"],
+    }
+    assert not any("helm" in c[0] for c in fake.commands)  # no repackage or push
+
+
+@pytest.mark.parametrize(
+    "fake",
+    [
+        FakeRegistry(unsigned=["dataobs"]),
+        FakeRegistry(signed_as={"dataobs": "sha256:" + "e" * 64}),
+        FakeRegistry(wrong_signer=["dataobs"]),
+    ],
+    ids=["chart-unsigned", "chart-digest-mismatch", "chart-wrong-signer"],
+)
+def test_chart_unsigned_mismatched_or_wrong_signer_writes_nothing(fake):
+    with pytest.raises(PromotionError):
+        _run(fake=fake)
+    assert fake.writes() == []
+
+
+def test_chart_drift_after_copy_is_detected():
+    with pytest.raises(PromotionError, match="after copy"):
+        _run(fake=FakeRegistry(drift_after_copy=["dataobs"]))
+
+
+@pytest.mark.parametrize(
+    "chart", [None, "", {}, {"digest": "latest"}, {"digest": "sha256:short"}, {"digest": CHART_DIGEST, "x": 1}, 7]
+)
+def test_authorization_with_missing_or_malformed_chart_is_rejected_before_any_registry_call(chart):
+    from scripts.release.verify_release_authorization import validate
+
+    doc = authorization(staged_chart=chart)
+    fake = FakeRegistry()
+    with pytest.raises(ValueError):
+        _run(auth=doc, fake=fake)
+    assert fake.commands == []
+    with pytest.raises(ValueError, match="staged chart"):
+        validate(doc, repository=REPO, sha=SHA, tag="v0.2.0", run_id="42")
+
+
+def test_authorization_without_chart_key_is_rejected():
+    from scripts.release.verify_release_authorization import validate
+
+    doc = authorization()
+    del doc["staged_chart"]
+    with pytest.raises(ValueError, match="staged chart"):
+        validate(doc, repository=REPO, sha=SHA, tag="v0.2.0", run_id="42")
+
+
 def test_authorization_without_staged_images_is_rejected():
     from scripts.release.verify_release_authorization import validate
 
@@ -176,6 +248,7 @@ def test_release_workflow_promotes_and_never_builds():
 def test_candidate_records_staged_images_from_platform_evidence():
     text = (ROOT / ".github/workflows/beta-1-release-candidate.yml").read_text()
     assert "staged_images_binding(platform.get('images'))" in text and "'staged_images':staged" in text
+    assert "staged_chart_binding(platform.get('chart_digest'))" in text and "'staged_chart':staged_chart" in text
     assert text.index("staged_images_binding(platform") < text.index("release_authorized':True")
 
 

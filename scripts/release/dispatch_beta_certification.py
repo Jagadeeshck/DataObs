@@ -59,6 +59,21 @@ def dispatch_args(repository: str, workflow: str, branch: str, workflow_file: Pa
     return args
 
 
+def existing_producer_runs(repository: str, workflows: list[str], target_sha: str) -> list[str]:
+    """Return ``<workflow>#<run id>`` for every successful workflow_dispatch producer run already at ``target_sha``.
+    A second dispatch would create duplicate producer runs and make the exact-SHA evidence ambiguous
+    (select_producer_evidence requires exactly one), so the non-dry path refuses when any exist.
+    """
+    found = []
+    for workflow in workflows:
+        runs = gh(
+            f"repos/{repository}/actions/workflows/{workflow}/runs?event=workflow_dispatch&head_sha={target_sha}"
+            "&status=success&per_page=100"
+        ).get("workflow_runs", [])
+        found += [f"{workflow}#{r['id']}" for r in runs if r.get("head_sha") == target_sha]
+    return found
+
+
 def main() -> int:
     p = argparse.ArgumentParser()
     p.add_argument("--manifest", type=Path, required=True)
@@ -69,6 +84,11 @@ def main() -> int:
     p.add_argument("--timeout-minutes", type=int, default=90)
     p.add_argument("--poll-seconds", type=int, default=15)
     p.add_argument("--dry-run", action="store_true")
+    p.add_argument(
+        "--check-existing-only",
+        action="store_true",
+        help="exit 1 if qualifying producer runs already exist for the SHA; dispatch nothing, write nothing",
+    )
     a = p.parse_args()
     if not SHA.fullmatch(a.target_sha):
         p.error("--target-sha must be an exact lowercase 40-character SHA")
@@ -79,6 +99,15 @@ def main() -> int:
     if manifest["repository"] != a.repository:
         p.error("repository does not match manifest")
     workflows = sorted({e["workflow"] for e in manifest["capabilities"] if e["mandatory_for_beta"]})
+    if a.check_existing_only or not a.dry_run:
+        existing = existing_producer_runs(a.repository, workflows, a.target_sha)
+        if existing:
+            raise SystemExit(
+                "refusing to dispatch: qualifying producer runs already exist for this SHA (a second dispatch would "
+                f"make the evidence ambiguous): {', '.join(existing)}"
+            )
+        if a.check_existing_only:
+            return 0
     started = dt.datetime.now(dt.timezone.utc).isoformat()
     report = {
         "schema_version": "1.1",

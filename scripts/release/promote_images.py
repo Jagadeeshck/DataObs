@@ -18,7 +18,7 @@ from pathlib import Path
 from typing import Callable, Sequence
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-from scripts.release.verify_release_authorization import COMPONENTS, DIGEST, staged_images_binding
+from scripts.release.verify_release_authorization import COMPONENTS, DIGEST, staged_chart_binding, staged_images_binding
 
 OIDC_ISSUER = "https://token.actions.githubusercontent.com"
 PLATFORM_WORKFLOW = ".github/workflows/team-0-first-supported-platform-release-v1.yml"
@@ -86,8 +86,12 @@ def promote(
     run: Runner,
     requested: dict[str, str] | None = None,
     registry: str = "ghcr.io",
+    chart_result: dict | None = None,
 ) -> list[dict]:
-    """Verify every authorized digest, then copy; returns image results. Nothing is written if any check fails."""
+    """Verify every authorized digest (images and the Helm chart), then copy; returns image results.
+    Nothing is written if any check fails. When ``chart_result`` is a dict it receives the promoted chart record.
+    """
+    chart_digest = staged_chart_binding(authorization.get("staged_chart"))["digest"]
     authorized = {
         item["component"]: item["digest"] for item in staged_images_binding(authorization.get("staged_images"))
     }
@@ -105,6 +109,8 @@ def promote(
         staged = f"{registry}/{owner}/dataobs-staging/{component}@{authorized[component]}"
         _verify_signed(run, staged, authorized[component], repository)
 
+    staged_chart = f"{registry}/{owner}/dataobs-staging/charts/dataobs@{chart_digest}"
+    _verify_signed(run, staged_chart, chart_digest, repository)
     # Phase 2: copy (signatures and attestations travel with `cosign copy`), then additional tags by digest.
     results = []
     for component in COMPONENTS:
@@ -123,6 +129,20 @@ def promote(
                 raise PromotionError(f"{image}:{tag}: digest after copy differs from the authorized digest")
         _verify_signed(run, f"{image}@{digest}", digest, repository)
         results.append({"component": component, "image": image, "digest": digest, "tags": tags})
+    # The chart is copied by digest exactly like the images (no rebuild) and re-verified after the copy.
+    chart = f"{registry}/{owner}/charts/dataobs"
+    run(["cosign", "copy", staged_chart, f"{chart}:{tags[0]}"])
+    for tag in tags[1:]:
+        run(["docker", "buildx", "imagetools", "create", "--tag", f"{chart}:{tag}", staged_chart])
+    for tag in tags:
+        got = run(
+            ["docker", "buildx", "imagetools", "inspect", f"{chart}:{tag}", "--format", "{{json .Manifest.Digest}}"]
+        )
+        if got.strip().strip('"') != chart_digest:
+            raise PromotionError(f"{chart}:{tag}: digest after copy differs from the authorized digest")
+    _verify_signed(run, f"{chart}@{chart_digest}", chart_digest, repository)
+    if chart_result is not None:
+        chart_result.update({"component": "chart", "image": chart, "digest": chart_digest, "tags": tags})
     return results
 
 
@@ -138,13 +158,17 @@ def main() -> int:
     parser.add_argument("--tag", required=True)
     parser.add_argument("--output-dir", type=Path, required=True)
     args = parser.parse_args()
+    chart: dict = {}
     results = promote(
         json.loads(args.authorization.read_text()),
         repository=args.repository,
         sha=args.sha,
         ref_name=args.tag,
         run=_shell,
+        chart_result=chart,
     )
+    args.output_dir.mkdir(parents=True, exist_ok=True)
+    (args.output_dir / "chart.json").write_text(json.dumps(chart, indent=2) + "\n")
     for item in results:
         target = args.output_dir / item["component"]
         target.mkdir(parents=True, exist_ok=False)

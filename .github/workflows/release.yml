@@ -100,6 +100,14 @@ jobs:
         with:
           pattern: release-image-*
           path: release-images
+      - name: Download the validated release authorization
+        env:
+          GH_TOKEN: ${{ github.token }}
+          AUTHORIZATION_RUN_ID: ${{ needs.certification-gate.outputs.run_id }}
+        run: |
+          set -Eeuo pipefail
+          gh run download "$AUTHORIZATION_RUN_ID" --repo "$GITHUB_REPOSITORY" -n dataobs-release-authorization -D release-authorization
+          test -f release-authorization/dataobs-release-authorization.json
       - name: Generate machine-readable release manifest
         env:
           AUTHORIZATION_RUN_ID: ${{ needs.certification-gate.outputs.run_id }}
@@ -119,6 +127,15 @@ jobs:
               raise SystemExit(f"release image inventory must contain every component exactly once: {components}")
           if any(not image.get("digest", "").startswith("sha256:") for image in images):
               raise SystemExit("release image inventory contains a missing or invalid digest")
+          authorization = json.load(open("release-authorization/dataobs-release-authorization.json"))
+          if authorization.get("dry_run") is not False or authorization.get("producer_sha") != os.environ["GITHUB_SHA"]:
+              raise SystemExit("release authorization is not the non-dry authorization for this commit")
+          if authorization.get("security_gate") != "PASS":
+              raise SystemExit("release authorization does not record a passing security gate")
+          limitations_doc = "docs/release/known-limitations.md"
+          limitations = [line[3:].strip() for line in open(limitations_doc) if line.startswith("## ")]
+          if not limitations:
+              raise SystemExit("known limitations document has no sections")
           manifest = {
               "product": "DataObs",
               "product_version": os.environ["GITHUB_REF_NAME"].removeprefix("v"),
@@ -134,9 +151,10 @@ jobs:
               "licence": "Proprietary - All Rights Reserved, KJC InfoTech Limited",
               "certification_workflow_runs": [os.environ["AUTHORIZATION_RUN_ID"]],
               "authorization_artifact": "dataobs-release-authorization",
-              "security_release_status": "PASS",
-              "certification_artifacts": ["incident-migration-occ-artifacts", "e2e-signal-path", "data-product-foundation", "data-product-reconciliation-evidence"],
-              "known_limitations": [],
+              "security_release_status": authorization["security_gate"],
+              "certification_artifacts": ["dataobs-release-authorization"],
+              "known_limitations": limitations,
+              "known_limitations_document": limitations_doc,
           }
           open("dataobs-release-manifest.json", "w").write(json.dumps(manifest, indent=2) + "\n")
           PY

@@ -26,6 +26,7 @@ RELEASE_PATH_SCRIPTS = [
     "scripts/release/select_producer_evidence.py",
     "scripts/release/verify_release_authorization.py",
     "scripts/release/promote_images.py",
+    "scripts/release/platform_harness_evidence.py",
     "scripts/certification/assemble_data_product_evidence.py",
 ]
 

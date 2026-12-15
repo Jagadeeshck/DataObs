@@ -48,6 +48,19 @@ def staged_images_binding(images: object) -> list[dict[str, str]]:
     return [{"component": name, "digest": bound[name]} for name in sorted(bound)]
 
 
+def staged_chart_binding(chart: object) -> dict[str, str]:
+    """Validate the staged Helm chart digest ({digest}) from supported-platform.json ``chart_digest``.
+    Accepts the bare digest string (producer evidence) or the recorded ``{"digest": ...}`` object. Fails closed on a
+    missing or malformed digest. The result is the only chart digest release.yml may promote.
+    """
+    digest = chart.get("digest") if isinstance(chart, dict) else chart
+    if not isinstance(digest, str) or not DIGEST.fullmatch(digest):
+        raise ValueError("staged chart digest is missing or malformed")
+    if isinstance(chart, dict) and set(chart) != {"digest"}:
+        raise ValueError("staged chart entry is malformed")
+    return {"digest": digest}
+
+
 def candidate_matches_tag(candidate: object, tag: str) -> bool:
     """Tag-to-candidate binding: GA vX.Y.Z needs X.Y.Z-rc.N; pre-release tags need the identical candidate."""
     match = TAG.fullmatch(tag)
@@ -114,6 +127,9 @@ def validate(document: dict, *, repository: str, sha: str, tag: str, run_id: str
     if not isinstance(platform, str) or not platform.strip():
         raise ValueError("a certified supported platform is required")
     staged_images_binding(document.get("staged_images"))
+    if not isinstance(document.get("staged_chart"), dict):
+        raise ValueError("staged chart is missing or malformed")
+    staged_chart_binding(document.get("staged_chart"))
 
 
 def select(documents: dict[str, dict], *, repository: str, sha: str, tag: str) -> str:

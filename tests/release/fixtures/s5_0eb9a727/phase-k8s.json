@@ -1,0 +1,85 @@
+{
+  "checks": [
+    {
+      "detail": "v1.30.13",
+      "name": "kubernetes server is 1.30",
+      "state": "pass"
+    },
+    {
+      "detail": "1 pods",
+      "name": "calico-node running",
+      "state": "pass"
+    },
+    {
+      "detail": "7 pods",
+      "name": "workload pods observed",
+      "state": "pass"
+    },
+    {
+      "detail": "",
+      "name": "all pods running or completed",
+      "state": "pass"
+    },
+    {
+      "detail": "",
+      "name": "all running containers ready",
+      "state": "pass"
+    },
+    {
+      "detail": "",
+      "name": "no privileged or host-network pods",
+      "state": "pass"
+    },
+    {
+      "detail": "",
+      "name": "running containers non-root with read-only root filesystem",
+      "state": "pass"
+    },
+    {
+      "detail": "",
+      "name": "every expected component has a running pod",
+      "state": "pass"
+    },
+    {
+      "detail": "",
+      "name": "running image digests equal staged digests",
+      "state": "pass"
+    },
+    {
+      "detail": "",
+      "name": "deployments available",
+      "state": "pass"
+    },
+    {
+      "detail": "0041_privileged_access_grants",
+      "name": "migration job succeeded",
+      "state": "pass"
+    },
+    {
+      "detail": "1 policies",
+      "name": "network policies present",
+      "state": "pass"
+    },
+    {
+      "detail": "revision 2",
+      "name": "helm release deployed",
+      "state": "pass"
+    }
+  ],
+  "checksum": "e688e9f3c815fc59c807d88245580ada097a19d10a8672992c4512f02e6fdfdd",
+  "details": {
+    "report": "kubernetes-report.json"
+  },
+  "executed_tests": 13,
+  "failed_tests": 0,
+  "finished_at": "2026-12-15T11:47:42Z",
+  "passed_tests": 13,
+  "phase": "k8s",
+  "run_attempt": "1",
+  "run_id": "49529074923",
+  "schema_version": "1.0",
+  "skipped": 0,
+  "started_at": "2026-12-15T11:47:40Z",
+  "status": "pass",
+  "target_sha": "0eb9a72744db43363db02e01e3878fd676cd326e"
+}

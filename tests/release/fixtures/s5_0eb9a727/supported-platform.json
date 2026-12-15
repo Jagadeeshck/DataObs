@@ -1,0 +1,170 @@
+{
+  "candidate_version": "1.0.0-rc.1",
+  "chart_digest": "sha256:daa32e9c68a2f49eaa6ec9869e35b3d3fcb4f8dcc9a31611c952996e926b011a",
+  "checksums": {
+    "kubernetes-report.json": "b22246ad4975d6a3c7b04f4c18509e99c1d716fb077e37198cb831938dc46aa2",
+    "migration.json": "641bebcba20175050f9717fdf86ccd0af483f66ab84b0596a181eca7912058bf",
+    "phase-audit-coverage.json": "802c1bacf3fb5eda76210d39cc3e2631394a5144874ae28e63fcf9ab4803a5ea",
+    "phase-audit-redaction.json": "214d05c3928da4a8b9f9033f6e2e3f159da03a4c93b2042ed1a4da19b054dd8d",
+    "phase-backup-restore.json": "39100d8b6ea20410e5c92427d0029391422bc3b0b1f79d682623356b194f1d1f",
+    "phase-browser.json": "aca06ccbb732d6312729f1eb20950fef5ca078087474130da395835feef3ce0a",
+    "phase-hosted-tls.json": "69396a320d75d8007d3d680f0f82dfc31bcb852773fcaaf75ad67a5081882357",
+    "phase-iam-governance.json": "58bfbe6ab10bc21c1bc77be3df0c0d521e8eda24877210670f224af5432532c5",
+    "phase-install.json": "088fe0f9c563601517a14566528d7c48c5450e4840d364f2c898a9c8a88b8a07",
+    "phase-k8s.json": "01bd0f8c43873cd897340d75bc027a643582bbd85f2f28eb79184ebfcf12d404",
+    "phase-network-policy.json": "d16079b3f9fcaeba1702ad29d679f13f3271ab3d60d1fff01bfab63bccfe6649",
+    "phase-oidc.json": "b8d7bffbd38c23ea8cc369af67e1a41b62ba74c8932a150560feddba73563a2b",
+    "phase-privileged-access.json": "3c37a9530916db3dfc2e912af7d7697ad52dd40aaac28f03e1047298579cdf8c",
+    "phase-restore-drill.json": "3c470c148d85c9374f795e619f1e623168461dc17e6dc0cd9cb3484a4a905d27",
+    "phase-route-authz.json": "93b88607135f2d402c5c62d4a7004b428b479cbead5d50f095153bf7ded2ff92",
+    "phase-support-bundle.json": "3a10a68691ef1cddf67022471bcdab74341d0d0154381661ccbb4a7a8c36c309",
+    "phase-telemetry-leak.json": "d6270b6938c9b50f63fafd9f757ceac0f3c75bd483e94c488f836384367c14d9",
+    "phase-tenant.json": "f708a077fdaaeb103c068d4170c57d58ac33c703305fecb5c1685344a3a3f42e",
+    "phase-token-claims.json": "cd9bccce942a8686db270a0898af80e29d03c74b3679c671451da31f25a49148",
+    "phase-upgrade.json": "69bfe849a596e5f0be8890375581ceabf388e184a16ed51fe483290b549d63b4",
+    "supply-chain.json": "0b307f3cab1d978af21226f1d722d4070cf2ca54f2cfb14f4133e9d0cd3e5882",
+    "verification.json": "90546e44b2b76169e07bf50395e18122d955e2e085749959718a0a8f08422eb2"
+  },
+  "elasticsearch_version": "9.5.7",
+  "evidence_class": "hosted",
+  "exact_sha": "0eb9a72744db43363db02e01e3878fd676cd326e",
+  "failure_reasons": [],
+  "image_digests": {
+    "api": "sha256:82c2a6e545b26553ee59504c926452024c9376f10b9bc0117175ae1668b00e5f",
+    "console": "sha256:84d0c15243b2556edd480476b266b4c930effeb9ad3354ede83883dd1ca269f0",
+    "kafka-observer": "sha256:56585a12ceca04aa7f720ceb9c2e005885117101d39ba3611b6b4f5936d9d17d",
+    "pathway-worker": "sha256:b90134515c06cbe2485d81dac15d03adec659e8a60c24a65e77f51c1ca4b8e15",
+    "quality-worker": "sha256:b22675a680e61088b8328ce50f9ca48c3b4cc9de263658c412e2e8eea256d482"
+  },
+  "images": [
+    {
+      "component": "api",
+      "digest": "sha256:82c2a6e545b26553ee59504c926452024c9376f10b9bc0117175ae1668b00e5f"
+    },
+    {
+      "component": "console",
+      "digest": "sha256:84d0c15243b2556edd480476b266b4c930effeb9ad3354ede83883dd1ca269f0"
+    },
+    {
+      "component": "kafka-observer",
+      "digest": "sha256:56585a12ceca04aa7f720ceb9c2e005885117101d39ba3611b6b4f5936d9d17d"
+    },
+    {
+      "component": "pathway-worker",
+      "digest": "sha256:b90134515c06cbe2485d81dac15d03adec659e8a60c24a65e77f51c1ca4b8e15"
+    },
+    {
+      "component": "quality-worker",
+      "digest": "sha256:b22675a680e61088b8328ce50f9ca48c3b4cc9de263658c412e2e8eea256d482"
+    }
+  ],
+  "independently_verified": true,
+  "infrastructure_class": "ephemeral-ci",
+  "known_limits": [
+    "single-node",
+    "small-capacity",
+    "non-ha",
+    "same-version-upgrade-only",
+    "bounded-dr-restore-drill"
+  ],
+  "kubernetes_version": "v1.30.13",
+  "phases": {
+    "audit-coverage": {
+      "executed_tests": 22,
+      "skipped": 0,
+      "status": "pass"
+    },
+    "audit-redaction": {
+      "executed_tests": 8,
+      "skipped": 0,
+      "status": "pass"
+    },
+    "backup-restore": {
+      "executed_tests": 9,
+      "skipped": 0,
+      "status": "pass"
+    },
+    "browser": {
+      "executed_tests": 6,
+      "skipped": 0,
+      "status": "pass"
+    },
+    "hosted-tls": {
+      "executed_tests": 10,
+      "skipped": 0,
+      "status": "pass"
+    },
+    "iam-governance": {
+      "executed_tests": 10,
+      "skipped": 0,
+      "status": "pass"
+    },
+    "install": {
+      "executed_tests": 9,
+      "skipped": 0,
+      "status": "pass"
+    },
+    "k8s": {
+      "executed_tests": 13,
+      "skipped": 0,
+      "status": "pass"
+    },
+    "network-policy": {
+      "executed_tests": 6,
+      "skipped": 0,
+      "status": "pass"
+    },
+    "oidc": {
+      "executed_tests": 21,
+      "skipped": 0,
+      "status": "pass"
+    },
+    "privileged-access": {
+      "executed_tests": 35,
+      "skipped": 0,
+      "status": "pass"
+    },
+    "restore-drill": {
+      "executed_tests": 10,
+      "skipped": 0,
+      "status": "pass"
+    },
+    "route-authz": {
+      "executed_tests": 9,
+      "skipped": 0,
+      "status": "pass"
+    },
+    "support-bundle": {
+      "executed_tests": 7,
+      "skipped": 0,
+      "status": "pass"
+    },
+    "telemetry-leak": {
+      "executed_tests": 7,
+      "skipped": 0,
+      "status": "pass"
+    },
+    "tenant": {
+      "executed_tests": 36,
+      "skipped": 0,
+      "status": "pass"
+    },
+    "token-claims": {
+      "executed_tests": 10,
+      "skipped": 0,
+      "status": "pass"
+    },
+    "upgrade": {
+      "executed_tests": 10,
+      "skipped": 0,
+      "status": "pass"
+    }
+  },
+  "platform": "kind-1.30.13 + external-es-9.5.7 + keycloak, ephemeral GitHub-hosted",
+  "schema_version": "1.0",
+  "status": "pass",
+  "terminal_migration": "0041_privileged_access_grants",
+  "verification_scope": "separate-job",
+  "workflow_run_attempt": "1",
+  "workflow_run_id": "49529074923"
+}

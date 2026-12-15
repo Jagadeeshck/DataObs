@@ -385,7 +385,10 @@ jobs:
           retention-days: 30
   cleanup:
     needs: [identity, build-scan, build-stage-sign, install-and-certify, verify, emit]
-    if: always()
+    # A successful run's staged digests are the exact, signed digests release.yml later verifies and promotes
+    # (`cosign verify`/`cosign copy` of staging@digest); deleting them here made promotion impossible. Only runs that did
+    # not emit evidence (so release authorization can never select them) clean up their own staging versions.
+    if: ${{ always() && needs.emit.result != 'success' }}
     # Playwright has no Chromium build for Ubuntu 26.04 (ubuntu-latest); pin to 24.04.
     runs-on: ubuntu-24.04
     permissions: {contents: read, packages: write}

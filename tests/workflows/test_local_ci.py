@@ -163,7 +163,8 @@ def test_hosted_only_classification_is_explicit_and_blocks_nothing_else():
     partial = report["partially_hosted_only"]
     assert set(partial["beta-1-release-candidate.yml"]) == {"build-scan", "assemble-candidate", "publish"}
     assert set(partial["team-0-release-candidate.yml"]) == {"publish-sign-verify"}
-    assert report["runnable_with_missing_secrets"] == ["beta-1-release-candidate.yml"]
+    # certify no longer reads repository secrets (it consumes hosted platform evidence with github.token).
+    assert report["runnable_with_missing_secrets"] == []
 
 
 def test_main_refuses_hosted_only_workflow_without_docker(monkeypatch, capsys):

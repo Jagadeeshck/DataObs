@@ -24,6 +24,9 @@ GOOD_SIGNER = f"https://github.com/{REPO}/{PLATFORM_WORKFLOW}@refs/heads/main"
 WRITES = ("copy", "create")
 
 
+WRAPPED = "sha256:" + "e" * 64
+
+
 class FakeRegistry:
     """Records commands; behaves like cosign/imagetools against an in-memory registry."""
 
@@ -60,7 +63,8 @@ class FakeRegistry:
             self.copied[cmd[3]] = cmd[2].split("@")[1]
             return ""
         if cmd[:4] == ["docker", "buildx", "imagetools", "create"]:
-            self.copied[cmd[5]] = None
+            # Real buildx wraps a single source in a new manifest list unless --prefer-index=false is given.
+            self.copied[cmd[5]] = None if "--prefer-index=false" in cmd else WRAPPED
             return ""
         if cmd[:4] == ["docker", "buildx", "imagetools", "inspect"]:
             ref = cmd[4]
@@ -70,6 +74,8 @@ class FakeRegistry:
                 if component == "dataobs"
                 else next(i["digest"] for i in STAGED if i["component"] == component)
             )
+            if self.copied.get(ref) == WRAPPED:
+                return json.dumps(WRAPPED)
             return json.dumps("sha256:" + "f" * 64 if component in self.drift else digest)
         raise AssertionError(cmd)
 
@@ -291,3 +297,11 @@ def test_signer_regexp_is_anchored_and_main_only():
     regexp = signer_identity_regexp(REPO)
     assert regexp.startswith("^") and regexp.endswith("refs/heads/main$")
     assert "tags" not in regexp and "(heads" not in regexp
+
+
+def test_additional_tags_preserve_the_authorized_digest():
+    """Regression for release run 49659266386: buildx must carbon-copy, never wrap, the signed manifest."""
+    _, fake = _run()
+    creates = [c for c in fake.commands if c[:4] == ["docker", "buildx", "imagetools", "create"]]
+    assert creates
+    assert all("--prefer-index=false" in c for c in creates)

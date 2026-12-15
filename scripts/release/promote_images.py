@@ -112,6 +112,8 @@ def promote(
     staged_chart = f"{registry}/{owner}/dataobs-staging/charts/dataobs@{chart_digest}"
     _verify_signed(run, staged_chart, chart_digest, repository)
     # Phase 2: copy (signatures and attestations travel with `cosign copy`), then additional tags by digest.
+    # `--prefer-index=false` makes buildx carbon-copy a single-platform manifest; without it buildx wraps the
+    # source in a new manifest list whose digest differs from the signed, authorized digest.
     results = []
     for component in COMPONENTS:
         digest = authorized[component]
@@ -119,7 +121,7 @@ def promote(
         image = f"{registry}/{owner}/dataobs-{component}"
         run(["cosign", "copy", staged, f"{image}:{tags[0]}"])
         for tag in tags[1:]:
-            run(["docker", "buildx", "imagetools", "create", "--tag", f"{image}:{tag}", staged])
+            run(["docker", "buildx", "imagetools", "create", "--tag", f"{image}:{tag}", "--prefer-index=false", staged])
         # Phase 3: re-verify the digest behind every tag and the copied signature.
         for tag in tags:
             got = run(
@@ -133,7 +135,18 @@ def promote(
     chart = f"{registry}/{owner}/charts/dataobs"
     run(["cosign", "copy", staged_chart, f"{chart}:{tags[0]}"])
     for tag in tags[1:]:
-        run(["docker", "buildx", "imagetools", "create", "--tag", f"{chart}:{tag}", staged_chart])
+        run(
+            [
+                "docker",
+                "buildx",
+                "imagetools",
+                "create",
+                "--tag",
+                f"{chart}:{tag}",
+                "--prefer-index=false",
+                staged_chart,
+            ]
+        )
     for tag in tags:
         got = run(
             ["docker", "buildx", "imagetools", "inspect", f"{chart}:{tag}", "--format", "{{json .Manifest.Digest}}"]

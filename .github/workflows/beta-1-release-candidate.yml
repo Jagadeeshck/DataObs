@@ -364,10 +364,5 @@ jobs:
         run: |
           set -Eeuo pipefail
           test "$(git rev-parse HEAD)" = '${{ inputs.target_sha }}'
-          count=0
-          for checksum in image-evidence/*/*.tar.sha256; do
-            (cd "$(dirname "$checksum")" && sha256sum -c "$(basename "$checksum")")
-            count=$((count + 1))
-          done
-          test "$count" -ge 1
-          echo "approved ${count} scanned image archives; publish with the v* tag (release.yml promotes the staged signed digests)"
+          bash scripts/release/verify_image_archives.sh image-evidence api console quality-worker scanner-worker monitor-runtime pathway-worker kafka-observer
+          echo "approved 7 scanned image archives; publish with the v* tag (release.yml promotes the staged signed digests)"

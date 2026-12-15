@@ -220,7 +220,7 @@ def test_release_manifest_step_accepts_promotion_results_and_rejects_an_incomple
         for s in workflow["jobs"]["release-manifest"]["steps"]
         if s.get("name") == "Generate machine-readable release manifest"
     )
-    code = re.search(r"python - <<'PY'\n(.*?)\n\s*PY\s*$", step["run"], re.S).group(1)
+    code = re.search(r"python3 - <<'PY'\n(.*?)\n\s*PY\s*$", step["run"], re.S).group(1)
     code = "\n".join(line[10:] if line.startswith(" " * 10) else line for line in code.splitlines())
     images = tmp_path / "release-images/release-image-promoted"
     chart: dict = {}

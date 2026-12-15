@@ -48,14 +48,14 @@ jobs:
       - name: Select unique non-dry-run authorization bound to this tag
         id: locate
         run: |
-          python scripts/release/verify_release_authorization.py select authorization --repository "$GITHUB_REPOSITORY" --sha "$GITHUB_SHA" --tag "$GITHUB_REF_NAME" > run-id.txt
+          python3 scripts/release/verify_release_authorization.py select authorization --repository "$GITHUB_REPOSITORY" --sha "$GITHUB_SHA" --tag "$GITHUB_REF_NAME" > run-id.txt
           echo "result=$(cat run-id.txt)" >> "$GITHUB_OUTPUT"
       - name: Validate immutable authorization before build or registry access
         run: |
-          python scripts/release/verify_release_authorization.py "authorization/${{ steps.locate.outputs.result }}/dataobs-release-authorization.json" \
+          python3 scripts/release/verify_release_authorization.py "authorization/${{ steps.locate.outputs.result }}/dataobs-release-authorization.json" \
             --repository "$GITHUB_REPOSITORY" --sha "$GITHUB_SHA" --tag "$GITHUB_REF_NAME" \
             --workflow-run-id '${{ steps.locate.outputs.result }}'
-          python scripts/release/current_terminal_migration.py --json > terminal-migration.json
+          python3 scripts/release/current_terminal_migration.py --json > terminal-migration.json
 
 
   promote:
@@ -104,11 +104,11 @@ jobs:
         env:
           AUTHORIZATION_RUN_ID: ${{ needs.certification-gate.outputs.run_id }}
         run: |
-          python - <<'PY'
+          python3 - <<'PY'
           import datetime, glob, json, os
           from scripts.platform_certification.supply_chain import REQUIRED_COMPONENTS
           from scripts.release.release_metadata import ELASTICSEARCH_VERSION
-          migration=json.loads(os.popen('python scripts/release/current_terminal_migration.py --json').read())
+          migration=json.loads(os.popen('python3 scripts/release/current_terminal_migration.py --json').read())
           images = [json.load(open(path)) for path in sorted(glob.glob("release-images/**/image.json", recursive=True))]
           charts = [json.load(open(path)) for path in sorted(glob.glob("release-images/**/chart.json", recursive=True))]
           if len(charts) != 1 or charts[0].get("component") != "chart" or not charts[0].get("digest", "").startswith("sha256:"):
@@ -143,7 +143,7 @@ jobs:
       - name: Decide release kind and body from the tag
         id: kind
         run: |
-          python scripts/release/release_body.py --tag "$GITHUB_REF_NAME" --body-file release-body.md | tee kind.txt
+          python3 scripts/release/release_body.py --tag "$GITHUB_REF_NAME" --body-file release-body.md | tee kind.txt
           cat kind.txt >> "$GITHUB_OUTPUT"
       - name: Create GitHub release
         uses: softprops/action-gh-release@v3.0.0

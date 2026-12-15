@@ -1,20 +1,29 @@
 schema_version: '1.0'
-dataobs_version: 0.2.0
-release_state: unvalidated
+dataobs_version: 1.0.0
+# The schema has no state meaning "certified by the hosted run of the release commit".
+# `candidate` is used until the GitHub release records the hosted decision for the release commit.
+release_state: candidate
 evidence: docs/release/supported-platform-matrix.yaml
+# Versions below are the ones exercised by the ephemeral-ci platform workflow
+# (.github/workflows/team-0-first-supported-platform-release-v1.yml). Dimension states stay
+# compatible_but_unvalidated: no dimension is marked `supported` by this file.
 dimensions:
   elasticsearch:
-    - {exact: 9.5.7, state: compatible_but_unvalidated, patch_policy: exact_only, evidence: pending_hosted_capture}
+    - {exact: 9.5.7, state: compatible_but_unvalidated, patch_policy: exact_only, evidence: ephemeral_ci_platform_workflow}
     - {minimum: 8.0.0, maximum: 8.99.99, state: incompatible, reason: unsupported_major}
   kubernetes:
-    - {minimum: 1.30.0, maximum: 1.30.99, state: compatible_but_unvalidated, evidence: pending_hosted_capture}
+    - {minimum: 1.30.0, maximum: 1.30.99, state: compatible_but_unvalidated, evidence: ephemeral_ci_platform_workflow}
     - {minimum: 1.0.0, maximum: 1.29.99, state: incompatible, reason: too_old}
   helm:
-    - {minimum: 3.17.0, maximum: 3.17.99, state: compatible_but_unvalidated, chart_api: v2}
+    # The platform workflow uses azure/setup-helm@v4 without a version pin; the S4 run installed v4.3.3.
+    - {minimum: 4.3.0, maximum: 4.3.99, state: compatible_but_unvalidated, chart_api: v2, evidence: ephemeral_ci_platform_workflow, pinned: false}
   python:
     - {minimum: 3.13.0, maximum: 3.13.99, state: compatible_but_unvalidated, role: application_runtime_and_release_build}
   node:
     - {minimum: 22.0.0, maximum: 22.99.99, state: compatible_but_unvalidated, role: console_build_runtime}
+  keycloak:
+    # Digest-pinned in scripts/platform_certification/start_keycloak.sh. Test identity provider only.
+    - {exact: 26.0.7, state: compatible_but_unvalidated, role: ephemeral_ci_test_identity_provider, evidence: ephemeral_ci_platform_workflow}
   oidc:
     - {profile: dataobs-oidc-v1, state: compatible_but_unvalidated, flow: authorization_code, pkce: S256, issuer_validation: required, audience_validation: required, signing_key_validation: required}
   helm_values_schema:

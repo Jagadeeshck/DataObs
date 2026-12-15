@@ -81,3 +81,39 @@ def test_streams_list_denies_without_permission(monkeypatch):
     resp = client.get("/api/v1/streams", params={"environment": "staging", "page_size": 2})
     assert resp.status_code == 403
     assert resp.json()["detail"]["code"] == "insufficient_scope"
+
+
+# Routes whose in-route guard previously received the bare string "streams:read".
+_GUARDED_PATHS = [
+    "/api/v1/streams/providers",
+    "/api/v1/stream-clusters/c1/brokers",
+    "/api/v1/stream-clusters/c1/topics",
+    "/api/v1/stream-clusters/c1/health",
+    "/api/v1/stream-clusters/c1/changes",
+    "/api/v1/stream-clusters/c1/incidents",
+    "/api/v1/streams/s1/inspection-policy",
+    "/api/v1/stream-events",
+]
+
+
+def _guarded_client(principal: Principal, monkeypatch: pytest.MonkeyPatch) -> TestClient:
+    monkeypatch.setattr(stream_routes.StreamRepository, "get", lambda *a, **k: None)
+    monkeypatch.setattr(stream_routes.MessagingRepository, "search_runtime_states", lambda *a, **k: [])
+    client = _client(principal, monkeypatch)
+    client.raise_server_exceptions = False
+    return client
+
+
+@pytest.mark.parametrize("path", _GUARDED_PATHS)
+def test_guarded_routes_deny_without_permission_with_403_never_500(path, monkeypatch):
+    client = _guarded_client(_principal(permissions=frozenset({Permission.JOBS_READ})), monkeypatch)
+    resp = client.get(path, params={"environment": "staging"})
+    assert resp.status_code == 403
+    assert resp.json()["detail"]["code"] == "insufficient_scope"
+
+
+@pytest.mark.parametrize("path", _GUARDED_PATHS)
+def test_guarded_routes_pass_the_guard_for_viewer_and_never_500(path, monkeypatch):
+    client = _guarded_client(_principal(permissions=frozenset({Permission.STREAMS_READ})), monkeypatch)
+    with client.stream("GET", path, params={"environment": "staging"}) as resp:
+        assert resp.status_code not in (401, 403, 500)

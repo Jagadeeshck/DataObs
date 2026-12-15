@@ -110,7 +110,7 @@ def create_stream_router(get_es: Callable[..., Any], require_auth: Callable[...,
     @router.get("/streams/providers", name="list_stream_providers")
     async def providers(request: Request, es: Any = Depends(get_es)) -> dict[str, Any]:
         """Disclose semantic and collection capability independently per system."""
-        scope(request, "streams:read")
+        scope(request, Permission.STREAMS_READ)
         persisted = {
             (state["provider"], state["messaging_system"]): state
             for state in MessagingRepository(es.es).search_runtime_states(
@@ -375,7 +375,7 @@ def create_stream_router(get_es: Callable[..., Any], require_auth: Callable[...,
             _related_resource: str = related_resource,
             _default_sort: str = default_sort,
         ) -> dict[str, Any]:
-            scope(request, "streams:read")
+            scope(request, Permission.STREAMS_READ)
             tenant, effective_sort = request.state.tenant_id, sort or _default_sort
             cluster = repository.get("clusters", resource_id, tenant, environment)
             if cluster is None:
@@ -454,7 +454,7 @@ def create_stream_router(get_es: Callable[..., Any], require_auth: Callable[...,
     async def cluster_health(
         resource_id: str, request: Request, environment: str = Query(...), repository: StreamRepository = Depends(repo)
     ) -> dict[str, Any]:
-        scope(request, "streams:read")
+        scope(request, Permission.STREAMS_READ)
         cluster = repository.get("clusters", resource_id, request.state.tenant_id, environment)
         if cluster is None:
             raise HTTPException(
@@ -476,7 +476,7 @@ def create_stream_router(get_es: Callable[..., Any], require_auth: Callable[...,
     async def cluster_changes(
         resource_id: str, request: Request, environment: str = Query(...), repository: StreamRepository = Depends(repo)
     ) -> dict[str, Any]:
-        scope(request, "streams:read")
+        scope(request, Permission.STREAMS_READ)
         if repository.get("clusters", resource_id, request.state.tenant_id, environment) is None:
             raise HTTPException(
                 404,
@@ -491,7 +491,7 @@ def create_stream_router(get_es: Callable[..., Any], require_auth: Callable[...,
     async def cluster_incidents(
         resource_id: str, request: Request, environment: str = Query(...), repository: StreamRepository = Depends(repo)
     ) -> dict[str, Any]:
-        scope(request, "streams:read")
+        scope(request, Permission.STREAMS_READ)
         if repository.get("clusters", resource_id, request.state.tenant_id, environment) is None:
             raise HTTPException(
                 404,
@@ -504,7 +504,7 @@ def create_stream_router(get_es: Callable[..., Any], require_auth: Callable[...,
 
     @router.get("/streams/{resource_id}/inspection-policy")
     async def inspection_policy(resource_id: str, request: Request) -> dict[str, Any]:
-        scope(request, "streams:read")
+        scope(request, Permission.STREAMS_READ)
         return {
             "stream_id": resource_id,
             "enabled": False,
@@ -576,7 +576,7 @@ def create_stream_router(get_es: Callable[..., Any], require_auth: Callable[...,
     async def stream_events(
         request: Request, environment: str = Query(...), last_event_id: int = Header(0, alias="Last-Event-ID")
     ) -> StreamingResponse:
-        scope(request, "streams:read")
+        scope(request, Permission.STREAMS_READ)
         tenant = request.state.tenant_id
 
         async def generate():

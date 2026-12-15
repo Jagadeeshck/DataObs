@@ -281,12 +281,12 @@ def test_rm_shim_only_tolerates_empty_registered_mount_points(tmp_path):
     keep = tmp_path / "keep"
     keep.mkdir()
     (keep / "f").write_text("x")
-    keep.chmod(0o500)  # rm cannot empty it: the failure must be preserved
-    try:
-        env = {**os.environ, "DATAOBS_LOCAL_OUTPUT_MOUNTS": str(tmp_path / "elsewhere")}
-        assert subprocess.run([str(shim), "-rf", str(keep)], env=env, capture_output=True).returncode != 0
-    finally:
-        keep.chmod(0o700)
+    env = {**os.environ, "DATAOBS_LOCAL_OUTPUT_MOUNTS": str(tmp_path / "elsewhere")}
+    # An invalid option makes the real rm fail for any uid (root cannot bypass it); the operand is not a registered
+    # mount point, so the shim must preserve rm's non-zero exit.
+    failed = subprocess.run([str(shim), "--dataobs-no-such-option", str(keep)], env=env, capture_output=True)
+    assert failed.returncode != 0
+    assert (keep / "f").exists()
     gone = tmp_path / "gone"
     gone.mkdir()
     assert subprocess.run([str(shim), "-rf", str(gone)], env=env, capture_output=True).returncode == 0

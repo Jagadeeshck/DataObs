@@ -1,0 +1,73 @@
+{
+  "checks": [
+    {
+      "detail": "",
+      "name": "helm upgrade to the same chart version rolls out",
+      "state": "pass"
+    },
+    {
+      "detail": "",
+      "name": "helm revision advanced by one",
+      "state": "pass"
+    },
+    {
+      "detail": "",
+      "name": "migration job for the new revision succeeded",
+      "state": "pass"
+    },
+    {
+      "detail": "",
+      "name": "old api pod replaced",
+      "state": "pass"
+    },
+    {
+      "detail": "",
+      "name": "deployment api available after upgrade",
+      "state": "pass"
+    },
+    {
+      "detail": "",
+      "name": "deployment console available after upgrade",
+      "state": "pass"
+    },
+    {
+      "detail": "",
+      "name": "deployment quality-worker available after upgrade",
+      "state": "pass"
+    },
+    {
+      "detail": "",
+      "name": "deployment pathway-worker available after upgrade",
+      "state": "pass"
+    },
+    {
+      "detail": "",
+      "name": "deployment kafka-observer available after upgrade",
+      "state": "pass"
+    },
+    {
+      "detail": "",
+      "name": "running image digests unchanged",
+      "state": "pass"
+    }
+  ],
+  "checksum": "9ad892c8ccb68c250acfeead4dd09e464174d18d2a71ecd66aa8cac667c88e40",
+  "details": {
+    "revision_after": 2,
+    "revision_before": 1,
+    "scope": "same-version upgrade only",
+    "upgrade_source": null
+  },
+  "executed_tests": 10,
+  "failed_tests": 0,
+  "finished_at": "2026-12-15T11:41:37Z",
+  "passed_tests": 10,
+  "phase": "upgrade",
+  "run_attempt": "1",
+  "run_id": "49529074923",
+  "schema_version": "1.0",
+  "skipped": 0,
+  "started_at": "2026-12-15T11:41:21Z",
+  "status": "pass",
+  "target_sha": "0eb9a72744db43363db02e01e3878fd676cd326e"
+}

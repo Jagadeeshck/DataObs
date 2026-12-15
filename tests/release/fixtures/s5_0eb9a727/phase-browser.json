@@ -1,0 +1,52 @@
+{
+  "checks": [
+    {
+      "detail": "",
+      "name": "console reachable through port-forward",
+      "state": "pass"
+    },
+    {
+      "detail": "",
+      "name": "API reachable through port-forward",
+      "state": "pass"
+    },
+    {
+      "detail": "",
+      "name": "live-oidc-journey.live.ts credentials are provided by the hosted run",
+      "state": "pass"
+    },
+    {
+      "detail": "",
+      "name": "live-oidc-journey.live.ts sign in through Keycloak with PKCE reaches an authenticated console",
+      "state": "pass"
+    },
+    {
+      "detail": "",
+      "name": "live-oidc-journey.live.ts authenticated console has no serious or critical accessibility violations",
+      "state": "pass"
+    },
+    {
+      "detail": "",
+      "name": "live-oidc-journey.live.ts the browser session cannot read another tenant through the API",
+      "state": "pass"
+    }
+  ],
+  "checksum": "612ab84e5ef7f1f02d8a1df50c485ac777f39d1fc89e7651ebd3dc8b45d0621b",
+  "details": {
+    "infrastructure_class": "ephemeral-ci",
+    "scope": "Playwright Chromium journey behind Keycloak login with axe (serious/critical)",
+    "target_sha": "0eb9a72744db43363db02e01e3878fd676cd326e"
+  },
+  "executed_tests": 6,
+  "failed_tests": 0,
+  "finished_at": "2026-12-15T11:46:35Z",
+  "passed_tests": 6,
+  "phase": "browser",
+  "run_attempt": "1",
+  "run_id": "49529074923",
+  "schema_version": "1.0",
+  "skipped": 0,
+  "started_at": "2026-12-15T11:46:23Z",
+  "status": "pass",
+  "target_sha": "0eb9a72744db43363db02e01e3878fd676cd326e"
+}

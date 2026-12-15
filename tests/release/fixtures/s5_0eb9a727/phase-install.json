@@ -1,0 +1,76 @@
+{
+  "checks": [
+    {
+      "detail": "",
+      "name": "overlay renders from staged digests",
+      "state": "pass"
+    },
+    {
+      "detail": "",
+      "name": "helm install with migration hook reaches ready",
+      "state": "pass"
+    },
+    {
+      "detail": "",
+      "name": "migration job succeeded",
+      "state": "pass"
+    },
+    {
+      "detail": "",
+      "name": "deployment api available",
+      "state": "pass"
+    },
+    {
+      "detail": "",
+      "name": "deployment console available",
+      "state": "pass"
+    },
+    {
+      "detail": "",
+      "name": "deployment quality-worker available",
+      "state": "pass"
+    },
+    {
+      "detail": "",
+      "name": "deployment pathway-worker available",
+      "state": "pass"
+    },
+    {
+      "detail": "",
+      "name": "deployment kafka-observer available",
+      "state": "pass"
+    },
+    {
+      "detail": "",
+      "name": "api readyz via service proxy",
+      "state": "pass"
+    }
+  ],
+  "checksum": "0e74d1035b512cfcfcd93633af3246022447184932da2cf1ab37e5d468a12a39",
+  "details": {
+    "elasticsearch": "9.5.7 TLS+auth external",
+    "helm": {
+      "app_version": "1.0.0",
+      "chart": "dataobs-1.0.0",
+      "name": "dataobs",
+      "namespace": "dataobs",
+      "revision": "1",
+      "status": "deployed",
+      "updated": "2026-12-15 11:39:31.778311751 +0000 UTC"
+    },
+    "identity_provider": "keycloak realm dataobs",
+    "terminal_migration": "0041_privileged_access_grants"
+  },
+  "executed_tests": 9,
+  "failed_tests": 0,
+  "finished_at": "2026-12-15T11:41:21Z",
+  "passed_tests": 9,
+  "phase": "install",
+  "run_attempt": "1",
+  "run_id": "49529074923",
+  "schema_version": "1.0",
+  "skipped": 0,
+  "started_at": "2026-12-15T11:39:31Z",
+  "status": "pass",
+  "target_sha": "0eb9a72744db43363db02e01e3878fd676cd326e"
+}

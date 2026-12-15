@@ -4,7 +4,7 @@ This document states what the v1.0.0 release evidence covers and what it does no
 The supported-platform evidence describes one profile, `ephemeral-ci`, and nothing larger.
 * Infrastructure: a single-node Kind 1.30 cluster with Calico on a GitHub-hosted runner, an external Elasticsearch 9.5.7 with TLS and authentication, and a Keycloak identity provider. It is not a production or customer environment.
 * Single node, small capacity, non-HA. No multi-node, multi-zone, HA or cloud-provider behavior is claimed.
-* Upgrade evidence is same-version only (`upgrade_source: null`). There is no N-1 upgrade, and rollback is classified `rollback_not_applicable_first_release`.
+* Upgrade evidence is same-version only (`upgrade_source: null`). There is no N-1 upgrade, and rollback is classified `rollback_not_applicable_first_release`. The supported-platform upgrade phase additionally records a rolling restart and a `helm rollback` to the pre-upgrade revision of the same chart version (Kubernetes resources only; Elasticsearch migrations are not reversed).
 * Disaster recovery is a bounded restore-to-clean-environment drill. There is no measured RPO or RTO and no RPO/RTO claim.
 * `independently_verified: true` in `supported-platform.json` means a separate workflow job and script (`scripts/release/verify_supported_platform.py`, `verification_scope: separate-job`) re-verified the artifacts. It does not mean verification by a separate organization or person.
 * Supported and signed images: `api`, `console`, `quality-worker`, `pathway-worker` and `kafka-observer`. `monitor-runtime` and `scanner-worker` are opt-in, disabled by default and outside the supported set (see below).

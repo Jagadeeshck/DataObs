@@ -147,25 +147,22 @@ jobs:
           helm template dataobs helm/dataobs --kube-version 1.30.0 -f helm/dataobs/values-production.yaml -f /tmp/structural-digests.yaml > "$EVIDENCE_DIR/helm-rendered-production.yaml"
           bash scripts/deployment/chart_assertions.sh
           python -c "import json; json.dump({'status':'pass','render':'helm-rendered-production.yaml','redaction_status':'pass'},open('$EVIDENCE_DIR/helm-render-report.json','w'),indent=2)"
-      - name: Bounded restart, smoke, upgrade and rollback harnesses
+      - name: Restart, smoke, upgrade and rollback evidence
         env:
-          DATAOBS_SMOKE_VALUES: ${{ secrets.DATAOBS_SMOKE_VALUES }}
-          DATAOBS_UPGRADE_VALUES: ${{ secrets.DATAOBS_UPGRADE_VALUES }}
+          GH_TOKEN: ${{ github.token }}
+          DRY_RUN: ${{ inputs.dry_run }}
         shell: bash
         run: |
-          if [[ -z "$DATAOBS_SMOKE_VALUES" || -z "$DATAOBS_UPGRADE_VALUES" ]]; then
-            printf '{"status":"pending","reason_code":"hosted_values_unavailable","redaction_status":"passed"}\n' > "$EVIDENCE_DIR/deployment-smoke-report.json"
+          # The harness needs Kind, TLS Elasticsearch, Keycloak and the staged signed digests. This job provisions none of
+          # them, so the non-dry path consumes the hosted team-0-first-supported-platform-release-v1 evidence for this very
+          # SHA instead (install, k8s, browser, upgrade incl. rolling restart and helm rollback, restore-drill) and fails
+          # closed when it is missing, ambiguous, local, unverified or has any missing/failed/skipped required check.
+          # No repository secret is read: kind_smoke_test.sh / helm_upgrade_test.sh need values FILES, never secret text.
+          if [[ "$DRY_RUN" == 'true' ]]; then
+            printf '{"status":"pending","reason_code":"hosted_platform_evidence_not_required_in_dry_run","redaction_status":"passed"}\n' > "$EVIDENCE_DIR/deployment-smoke-report.json"
             cp "$EVIDENCE_DIR/deployment-smoke-report.json" "$EVIDENCE_DIR/upgrade-rollback-report.json"
-            if [[ '${{ inputs.dry_run }}' != 'true' ]]; then exit 1; fi
           else
-            bash scripts/deployment/kind_smoke_test.sh | tee /tmp/smoke.log
-            bash scripts/deployment/helm_upgrade_test.sh | tee /tmp/upgrade.log
-            python - <<'PY'
-          import json, os
-          out=os.environ['EVIDENCE_DIR']
-          json.dump({'status':'pass','bounded_harness':'kind_smoke_test.sh','redaction_status':'passed'},open(out+'/deployment-smoke-report.json','w'))
-          json.dump({'status':'pass','bounded_harness':'helm_upgrade_test.sh','redaction_status':'passed'},open(out+'/upgrade-rollback-report.json','w'))
-          PY
+            python scripts/release/platform_harness_evidence.py --repository "$GITHUB_REPOSITORY" --target-sha "$TARGET_SHA" --output-dir "$EVIDENCE_DIR"
           fi
       - name: Apply migrations and certify snapshot restore
         env:
@@ -346,36 +343,30 @@ jobs:
           retention-days: ${{ fromJSON(inputs.evidence_retention_days) }}
 
   publish:
+    # Human approval gate only. Registry publication is performed by release.yml, which verifies and promotes the exact
+    # staged, tested, cosign-signed digests named by the authorization. This job used to docker-push the unsigned,
+    # separately built beta-candidate archives (7 components, 2 of which are never staged/signed) under the release
+    # version tag, which release.yml would then overwrite: no registry login, no package write and no OIDC here.
+    # release.yml only accepts runs that concluded successfully, so approving beta-release is what authorises the tag.
     if: ${{ !inputs.dry_run }}
     needs: [certify, build-scan, assemble-candidate]
     runs-on: ubuntu-latest
     environment: beta-release
     permissions:
-      contents: write
-      packages: write
-      id-token: write
+      contents: read
     steps:
       - uses: actions/checkout@v4
         with: {ref: '${{ inputs.target_sha }}', fetch-depth: 0}
       - uses: actions/download-artifact@v4
         with: {pattern: 'team-0-image-*', path: image-evidence}
-      - uses: docker/login-action@v3
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-      - name: Publish only previously scanned image archives and resolve digests
-        env: {VERSION: '${{ inputs.candidate_version }}'}
+      - name: Re-verify the scanned image archives that were approved (no registry access)
         run: |
-          mkdir -p publish-results
-          for archive in image-evidence/**/*.tar; do
-            (cd "$(dirname "$archive")" && sha256sum -c "$(basename "$archive").sha256")
-            component="$(basename "$archive" .tar)"
-            docker load -i "$archive"
-            target="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/dataobs-${component}:${VERSION}"
-            docker tag "dataobs-beta-candidate:${component}" "$target"
-            docker push "$target"
-            digest="$(docker buildx imagetools inspect "$target" --format '{{json .Manifest.Digest}}' | tr -d '"')"
-            test "${digest#sha256:}" != "$digest"
-            printf '%s %s@%s\n' "$component" "${target%:*}" "$digest" >> publish-results/image-digests.txt
+          set -Eeuo pipefail
+          test "$(git rev-parse HEAD)" = '${{ inputs.target_sha }}'
+          count=0
+          for checksum in image-evidence/*/*.tar.sha256; do
+            (cd "$(dirname "$checksum")" && sha256sum -c "$(basename "$checksum")")
+            count=$((count + 1))
           done
+          test "$count" -ge 1
+          echo "approved ${count} scanned image archives; publish with the v* tag (release.yml promotes the staged signed digests)"

@@ -155,9 +155,10 @@ def test_signature_verification_pins_workflow_identity_and_issuer():
     assert text.count('--certificate-identity "$identity"') >= 4
 
 
-def test_cleanup_always_runs_with_run_scoped_selection():
+def test_cleanup_runs_for_unsuccessful_runs_only_with_run_scoped_selection():
     cleanup = _wf()["jobs"]["cleanup"]
-    assert cleanup["if"] == "always()"
+    # A successful run's staged digests must survive for release.yml promotion; failed runs clean up after themselves.
+    assert cleanup["if"] == "${{ always() && needs.emit.result != 'success' }}"
     assert "cleanup_staging_versions" in json.dumps(cleanup) and "RUN_TAG" in json.dumps(cleanup)
     assert "--run-start" in json.dumps(cleanup)
 

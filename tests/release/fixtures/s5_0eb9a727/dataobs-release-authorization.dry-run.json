@@ -1,0 +1,41 @@
+{
+  "beta_certification": "PASS",
+  "candidate_version": "1.0.0-rc.1",
+  "capability_gate": {
+    "capabilities": 18,
+    "release_decision": "assemble",
+    "target_sha": "0eb9a72744db43363db02e01e3878fd676cd326e"
+  },
+  "dry_run": true,
+  "producer_sha": "0eb9a72744db43363db02e01e3878fd676cd326e",
+  "release_authorized": true,
+  "repository": "Jagadeeshck/DataObs",
+  "run_attempt": "1",
+  "schema_version": "1.0",
+  "security_gate": "PASS",
+  "staged_images": [
+    {
+      "component": "api",
+      "digest": "sha256:82c2a6e545b26553ee59504c926452024c9376f10b9bc0117175ae1668b00e5f"
+    },
+    {
+      "component": "console",
+      "digest": "sha256:84d0c15243b2556edd480476b266b4c930effeb9ad3354ede83883dd1ca269f0"
+    },
+    {
+      "component": "kafka-observer",
+      "digest": "sha256:56585a12ceca04aa7f720ceb9c2e005885117101d39ba3611b6b4f5936d9d17d"
+    },
+    {
+      "component": "pathway-worker",
+      "digest": "sha256:b90134515c06cbe2485d81dac15d03adec659e8a60c24a65e77f51c1ca4b8e15"
+    },
+    {
+      "component": "quality-worker",
+      "digest": "sha256:b22675a680e61088b8328ce50f9ca48c3b4cc9de263658c412e2e8eea256d482"
+    }
+  ],
+  "supported_platform": "kind-1.30.13 + external-es-9.5.7 + keycloak, ephemeral GitHub-hosted",
+  "terminal_migration": "0041_privileged_access_grants",
+  "workflow_run_id": "49541644599"
+}

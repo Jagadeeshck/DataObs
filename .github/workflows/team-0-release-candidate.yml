@@ -50,30 +50,58 @@ jobs:
           python scripts/release/validate_certification_manifest.py
           python scripts/release/validate_team0_naming.py
           ! git grep -nE '^(<<<<<<<|>>>>>>>)'
+      - name: Plan manifest producers (dry run only; nothing is dispatched)
+        if: ${{ inputs.dry_run }}
+        run: |
+          python scripts/release/dispatch_beta_certification.py --manifest docs/release/beta-1-certification-manifest.yaml --repository "$GITHUB_REPOSITORY" --target-sha '${{ inputs.target_sha }}' --ref "$GITHUB_REF_NAME" --output orchestration-report.json --timeout-minutes '${{ inputs.orchestration_timeout_minutes }}' --dry-run
+      - uses: actions/upload-artifact@v4
+        if: ${{ inputs.dry_run }}
+        with: {name: team-0-release-orchestration-v1, path: orchestration-report.json, retention-days: '${{ fromJSON(inputs.evidence_retention_days) }}'}
+  # Non-dry only. dispatch_beta_certification.py POSTs workflow_dispatch for every manifest producer, which needs
+  # actions: write; the read-only certify job above never holds it.
+  dispatch-producers:
+    if: ${{ !inputs.dry_run }}
+    needs: certify
+    runs-on: ubuntu-latest
+    timeout-minutes: 250
+    permissions: {contents: read, actions: write}
+    steps:
+      - uses: actions/checkout@v4
+        with: {ref: '${{ inputs.target_sha }}', fetch-depth: 0}
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.13'}
+      - run: pip install pyyaml
       - name: Dispatch and boundedly correlate manifest producers
         env: {GH_TOKEN: '${{ github.token }}'}
         run: |
-          args=(--manifest docs/release/beta-1-certification-manifest.yaml --repository "$GITHUB_REPOSITORY" --target-sha '${{ inputs.target_sha }}' --ref "$GITHUB_REF_NAME" --output orchestration-report.json --timeout-minutes '${{ inputs.orchestration_timeout_minutes }}')
-          if [[ '${{ inputs.dry_run }}' == true ]]; then args+=(--dry-run); fi
-          python scripts/release/dispatch_beta_certification.py "${args[@]}"
+          python scripts/release/dispatch_beta_certification.py --manifest docs/release/beta-1-certification-manifest.yaml --repository "$GITHUB_REPOSITORY" --target-sha '${{ inputs.target_sha }}' --ref "$GITHUB_REF_NAME" --output orchestration-report.json --timeout-minutes '${{ inputs.orchestration_timeout_minutes }}'
       - uses: actions/upload-artifact@v4
+        if: always()
         with: {name: team-0-release-orchestration-v1, path: orchestration-report.json, retention-days: '${{ fromJSON(inputs.evidence_retention_days) }}'}
-
   # This job is the only registry-authenticated/OIDC-enabled boundary. Environment
   # protection supplies the human approval after all exact-SHA evidence succeeds.
   publish-sign-verify:
     if: ${{ !inputs.dry_run }}
-    needs: certify
+    needs: [certify, dispatch-producers]
     runs-on: ubuntu-latest
     environment: production-release
     permissions: {contents: write, packages: write, id-token: write, actions: read}
     steps:
       - uses: actions/checkout@v4
         with: {ref: '${{ inputs.target_sha }}', fetch-depth: 0}
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.13'}
+      - run: pip install pyyaml
       - uses: sigstore/cosign-installer@v3
       - uses: azure/setup-helm@v4
       - name: Revalidate chart before authentication
-        run: helm lint helm/dataobs --kube-version 1.30.0 && helm template dataobs helm/dataobs -f helm/dataobs/values-production.yaml >/tmp/rendered.yaml && bash scripts/deployment/chart_assertions.sh
+        run: |
+          # Same render contract as the other chart gates: certified Kubernetes target and structural digests
+          # (the chart is published values-agnostic; real digests are bound at install time).
+          helm lint helm/dataobs --kube-version 1.30.0
+          python scripts/deployment/write_structural_digest_values.py --output /tmp/structural-digests.yaml
+          helm template dataobs helm/dataobs --kube-version 1.30.0 -f helm/dataobs/values-production.yaml -f /tmp/structural-digests.yaml >/tmp/rendered.yaml
+          bash scripts/deployment/chart_assertions.sh
       - uses: docker/login-action@v3
         with: {registry: ghcr.io, username: '${{ github.actor }}', password: '${{ secrets.GITHUB_TOKEN }}'}
       - name: Publish immutable Helm OCI package, sign, and verify

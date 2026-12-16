@@ -4,15 +4,18 @@
 The pinned file is copied from the GitHub release asset ``dataobs-release-manifest.json``. The file records the asset's
 sha256 so a mutated release asset is detected by ``check-release-asset``.
 """
+
 from __future__ import annotations
 
 import argparse
 import hashlib
 import json
 import re
+import subprocess
 import sys
+import time
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable, Sequence
 
 ROOT = Path(__file__).resolve().parents[2]
 DIGEST_RE = re.compile(r"^sha256:[0-9a-f]{64}$")
@@ -22,7 +25,15 @@ VERSION_RE = re.compile(r"^\d+\.\d+\.\d+$")
 REPO_PREFIX = "ghcr.io/jagadeeshck/"
 COMPONENTS = ("api", "console", "kafka-observer", "pathway-worker", "quality-worker")
 CHART_REPOSITORY = "ghcr.io/jagadeeshck/charts/dataobs"
-TOP_KEYS = {"schema_version", "version", "release_tag", "source_commit", "release_manifest_asset_sha256", "images", "chart"}
+TOP_KEYS = {
+    "schema_version",
+    "version",
+    "release_tag",
+    "source_commit",
+    "release_manifest_asset_sha256",
+    "images",
+    "chart",
+}
 
 
 class SourceError(ValueError):
@@ -54,7 +65,9 @@ def validate(source: Any) -> dict[str, Any]:
     ):
         raise SourceError("release_manifest_asset_sha256 must be 64-hex")
     images = source["images"]
-    if not isinstance(images, list) or sorted(i.get("component") for i in images if isinstance(i, dict)) != sorted(COMPONENTS):
+    if not isinstance(images, list) or sorted(str(i.get("component")) for i in images if isinstance(i, dict)) != sorted(
+        COMPONENTS
+    ):
         raise SourceError("images must contain exactly the five supported components")
     for item in images:
         if set(item) != {"component", "image", "digest", "tag"}:
@@ -113,6 +126,51 @@ def check_release_asset(source: dict[str, Any], manifest_path: Path) -> list[str
     return errors
 
 
+Runner = Callable[[Sequence[str]], str]
+
+
+def _shell(cmd: Sequence[str]) -> str:
+    return subprocess.run(list(cmd), check=True, capture_output=True, text=True).stdout  # noqa: S603
+
+
+def verify_registry(
+    source: dict[str, Any],
+    repository: str,
+    *,
+    signatures: bool,
+    run: Runner = _shell,
+    sleep: Callable[[float], None] = time.sleep,
+    only: str | None = None,
+) -> list[str]:
+    """Check against the live registry that every released tag still resolves to its pinned digest and, when asked,
+    that the signature verifies with the same signer identity ``promote_images.py`` enforces. Returns mismatches."""
+    from scripts.release import promote_images as promo
+
+    targets = [(i["component"], i["image"], i["digest"], source["version"]) for i in source["images"]]
+    chart = source["chart"]
+    targets.append(("chart", chart["repository"], chart["digest"], chart["version"]))
+    if only is not None:
+        targets = [t for t in targets if t[0] == only]
+        if not targets:
+            return [f"unknown component {only}"]
+    errors: list[str] = []
+    for name, image, digest, tag in targets:
+        try:
+            resolved = promo._resolve(run, f"{image}:{tag}", sleep)
+        except promo.PromotionError as exc:
+            errors.append(f"{name}: {exc}")
+            continue
+        if resolved != digest:
+            errors.append(f"{name}: tag {tag} resolves to {resolved}, pinned {digest}")
+            continue
+        if signatures:
+            try:
+                promo._verify_signed(run, f"{image}@{digest}", digest, repository)
+            except promo.PromotionError as exc:
+                errors.append(f"{name}: {exc}")
+    return errors
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
@@ -121,9 +179,19 @@ def main(argv: list[str] | None = None) -> int:
         p.add_argument("--source", type=Path, default=ROOT / "docs/release/upgrade-sources/v1.0.0.json")
         if name == "check-release-asset":
             p.add_argument("--manifest", type=Path, required=True)
+    reg = sub.add_parser("verify-registry")
+    reg.add_argument("--source", type=Path, default=ROOT / "docs/release/upgrade-sources/v1.0.0.json")
+    reg.add_argument("--repository", required=True, help="owner/name of the signing repository")
+    reg.add_argument("--signatures", action="store_true")
+    reg.add_argument("--only", help="one component name or 'chart'")
     args = parser.parse_args(argv)
     try:
         source = load(args.source)
+        if args.command == "verify-registry":
+            errors = verify_registry(source, args.repository, signatures=args.signatures, only=args.only)
+            if errors:
+                print("\n".join(f"ERROR: {e}" for e in errors), file=sys.stderr)
+                return 1
         if args.command == "check-release-asset":
             errors = check_release_asset(source, args.manifest)
             if errors:

@@ -22,7 +22,9 @@ def _manifest(source: dict) -> dict:
     return {
         "product_version": source["version"],
         "git_commit_sha": source["source_commit"],
-        "component_images": [{"component": i["component"], "image": i["image"], "digest": i["digest"]} for i in source["images"]],
+        "component_images": [
+            {"component": i["component"], "image": i["image"], "digest": i["digest"]} for i in source["images"]
+        ],
         "helm_chart": {"image": source["chart"]["repository"], "digest": source["chart"]["digest"]},
     }
 
@@ -86,3 +88,38 @@ def test_cli_rejects_mismatch(tmp_path):
     asset.write_text("{}")
     assert us.main(["check-release-asset", "--manifest", str(asset)]) == 1
     assert us.main(["load"]) == 0
+
+
+def test_verify_registry_detects_moved_tag_and_bad_signature():
+    source = _pinned()
+    pinned = {f"{i['image']}:1.0.0": i["digest"] for i in source["images"]}
+    pinned[f"{source['chart']['repository']}:1.0.0"] = source["chart"]["digest"]
+    calls: list[list[str]] = []
+
+    def runner(moved: str | None = None, unsigned: bool = False):
+        def run(cmd):
+            calls.append(list(cmd))
+            if cmd[0] == "docker":
+                ref = cmd[4]
+                return json.dumps("sha256:" + "1" * 64 if ref == moved else pinned[ref]) + "\n"
+            ref_digest = cmd[2].split("@", 1)[1]
+            if unsigned:
+                import subprocess
+
+                raise subprocess.CalledProcessError(1, cmd)
+            return json.dumps([{"critical": {"image": {"docker-manifest-digest": ref_digest}}}])
+
+        return run
+
+    assert us.verify_registry(source, "Jagadeeshck/DataObs", signatures=True, run=runner()) == []
+    cosign = [c for c in calls if c[0] == "cosign"]
+    assert len(cosign) == 6 and all("platform" in " ".join(c) and "refs/heads/main" in " ".join(c) for c in cosign)
+    moved = f"{source['images'][0]['image']}:1.0.0"
+    assert any(
+        "resolves to" in e
+        for e in us.verify_registry(source, "Jagadeeshck/DataObs", signatures=False, run=runner(moved=moved))
+    )
+    assert any(
+        "signature" in e
+        for e in us.verify_registry(source, "Jagadeeshck/DataObs", signatures=True, run=runner(unsigned=True))
+    )

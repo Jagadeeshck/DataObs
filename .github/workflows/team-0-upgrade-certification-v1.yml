@@ -1,0 +1,216 @@
+name: Team 0 upgrade certification v1
+# Manual producer (workflow_dispatch only). Certifies the in-place upgrade of the RELEASED predecessor (pinned in
+# docs/release/upgrade-sources/) to the staged, signed candidate produced by the supported-platform run for the same SHA.
+# It reads the private release packages with the repository GITHUB_TOKEN (packages: read); it publishes nothing, signs
+# nothing and holds no secret other than GITHUB_TOKEN. Dispatch once per SHA from a main whose HEAD is the target SHA:
+#   gh workflow run team-0-upgrade-certification-v1.yml --ref main -f target_sha=<SHA> -f candidate_version=1.0.1-rc.1 -f platform_run_id=<platform run id>
+# Repeat with `gh run rerun <id>`, never a second dispatch. It emits facts only (status pass|fail), never GO or supported.
+on:
+  workflow_dispatch:
+    inputs:
+      target_sha: {description: Exact audited 40-character SHA, required: true, type: string}
+      candidate_version: {description: 'Candidate SemVer (X.Y.Z-rc.N)', required: true, default: 1.0.1-rc.1, type: string}
+      platform_run_id: {description: 'Run id of the successful team-0-first-supported-platform-release-v1.yml dispatch for this SHA', required: true, type: string}
+concurrency:
+  group: team-0-upgrade-${{ inputs.candidate_version }}
+  cancel-in-progress: false
+permissions:
+  contents: read
+env:
+  PLATFORM_WORKFLOW_FILE: team-0-first-supported-platform-release-v1.yml
+jobs:
+  identity:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions: {contents: read, actions: read}
+    steps:
+      - uses: actions/checkout@v4
+        with: {ref: '${{ inputs.target_sha }}', fetch-depth: 0}
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.13'}
+      - run: pip install pyyaml
+      - name: Audit exact identity, pinned source and the platform run
+        env:
+          TARGET_SHA: ${{ inputs.target_sha }}
+          CANDIDATE_VERSION: ${{ inputs.candidate_version }}
+          PLATFORM_RUN_ID: ${{ inputs.platform_run_id }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -Eeuo pipefail
+          [[ "$TARGET_SHA" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$CANDIDATE_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+-rc\.[0-9]+$ ]]
+          [[ "$PLATFORM_RUN_ID" =~ ^[0-9]+$ ]]
+          test "$(git rev-parse HEAD)" = "$TARGET_SHA"
+          test "$GITHUB_SHA" = "$TARGET_SHA"
+          mkdir -p identity-out
+          python scripts/release/current_terminal_migration.py --json > identity-out/migration.json
+          python scripts/check_migration_immutability.py --base-ref "${TARGET_SHA}^"
+          python scripts/release/check_release_metadata.py
+          python scripts/release/upgrade_source.py load
+          python scripts/release/build_upgrade_certification.py identity --target-sha "$TARGET_SHA" \
+            --migration identity-out/migration.json --output identity-out/upgrade-identity.json
+          gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${PLATFORM_RUN_ID}" > identity-out/platform-run.json
+          python - <<'PY'
+          import json, os, sys
+          sys.path.insert(0, ".")
+          from scripts.release.select_producer_evidence import PLATFORM_WORKFLOW, select_run
+          run = json.load(open("identity-out/platform-run.json"))
+          chosen = select_run([run], repository=os.environ["GITHUB_REPOSITORY"], workflow_file=PLATFORM_WORKFLOW, target_sha=os.environ["TARGET_SHA"])
+          assert str(chosen["id"]) == os.environ["PLATFORM_RUN_ID"], "platform run id mismatch"
+          PY
+      - uses: actions/upload-artifact@v4
+        with:
+          name: team-0-upgrade-certification-identity
+          path: identity-out/upgrade-identity.json
+          retention-days: 30
+  upgrade:
+    needs: identity
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    permissions: {contents: read, actions: read, packages: read}
+    env:
+      TARGET_SHA: ${{ inputs.target_sha }}
+      SUPPLY_CHAIN: ${{ github.workspace }}/supply-chain-in/supply-chain.json
+    steps:
+      - uses: actions/checkout@v4
+        with: {ref: '${{ inputs.target_sha }}'}
+      - name: Set platform work dir
+        run: echo "PLATFORM_WORK_DIR=$RUNNER_TEMP/dataobs-platform" >> "$GITHUB_ENV"
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.13'}
+      - uses: azure/setup-helm@v4
+      - uses: sigstore/cosign-installer@v3
+      - run: python -m pip install pyyaml 'elasticsearch==9.5.0'
+      - name: Candidate supply chain from the platform run
+        uses: actions/download-artifact@v4
+        with:
+          name: team-0-first-supported-platform-supply-chain
+          path: supply-chain-in
+          run-id: ${{ inputs.platform_run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+      - name: Kind 1.30 with Calico
+        run: bash scripts/platform_certification/bootstrap_kind.sh
+      - name: External Elasticsearch 9.5.7 with TLS and authentication
+        run: bash scripts/platform_certification/start_elasticsearch.sh
+      - name: Keycloak realm
+        run: bash scripts/platform_certification/start_keycloak.sh
+      - name: Phase upgrade-from-release
+        env:
+          REGISTRY_USERNAME: ${{ github.actor }}
+          REGISTRY_PASSWORD: ${{ secrets.GITHUB_TOKEN }}
+          SIGNING_REPOSITORY: ${{ github.repository }}
+        run: bash scripts/platform_certification/upgrade_from_release_phase.sh
+      - name: Phase oidc
+        if: always()
+        run: bash scripts/platform_certification/live_phase.sh oidc
+      - name: Phase token-claims
+        if: always()
+        run: bash scripts/platform_certification/live_phase.sh token-claims
+      - name: Phase tenant
+        if: always()
+        run: bash scripts/platform_certification/live_phase.sh tenant
+      - name: Collect external service logs
+        if: always()
+        run: |
+          mkdir -p "$PLATFORM_WORK_DIR/diagnostics"
+          docker logs --tail 500 dataobs-platform-es >"$PLATFORM_WORK_DIR/diagnostics/elasticsearch.log" 2>&1 || true
+          docker logs --tail 500 dataobs-platform-keycloak >"$PLATFORM_WORK_DIR/diagnostics/keycloak.log" 2>&1 || true
+      - name: Enforce phase results (a missing, failed or skipped phase fails the job)
+        if: always()
+        run: |
+          set -Eeuo pipefail
+          for phase in upgrade-from-release oidc token-claims tenant; do
+            python scripts/platform_certification/phases.py validate "$PLATFORM_WORK_DIR/phases/phase-${phase}.json" --phase "$phase" --target-sha "$TARGET_SHA"
+            python -c 'import json,sys; d=json.load(open(sys.argv[1])); assert d["status"]=="pass" and d["skipped"]==0 and d["run_id"]==sys.argv[2], d["status"]' "$PLATFORM_WORK_DIR/phases/phase-${phase}.json" "$GITHUB_RUN_ID"
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: team-0-upgrade-certification-install-evidence
+          path: |
+            ${{ runner.temp }}/dataobs-platform/phases
+            ${{ runner.temp }}/dataobs-platform/diagnostics
+          retention-days: 30
+  verify:
+    # Separate job and separate script: re-reads every artifact and re-verifies bindings, checksums and the platform run.
+    needs: [identity, upgrade]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions: {contents: read, actions: read}
+    steps:
+      - uses: actions/checkout@v4
+        with: {ref: '${{ inputs.target_sha }}'}
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.13'}
+      - run: python -m pip install pyyaml
+      - uses: actions/download-artifact@v4
+        with:
+          name: team-0-first-supported-platform-supply-chain
+          path: verify-in/supply
+          run-id: ${{ inputs.platform_run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+      - uses: actions/download-artifact@v4
+        with: {name: team-0-upgrade-certification-identity, path: verify-in/identity}
+      - uses: actions/download-artifact@v4
+        with: {name: team-0-upgrade-certification-install-evidence, path: verify-in/install}
+      - name: Verify bindings, checksums, platform run, pinned source and migrations
+        env:
+          TARGET_SHA: ${{ inputs.target_sha }}
+          PLATFORM_RUN_ID: ${{ inputs.platform_run_id }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -Eeuo pipefail
+          mkdir -p verification-out
+          gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${PLATFORM_RUN_ID}" > verification-out/platform-run.json
+          python scripts/release/verify_upgrade_certification.py --input-dir verify-in --target-sha "$TARGET_SHA" \
+            --platform-run-id "$PLATFORM_RUN_ID" --platform-run verification-out/platform-run.json --repository "$GITHUB_REPOSITORY" \
+            --workflow-name "$GITHUB_WORKFLOW" --run-id "$GITHUB_RUN_ID" --run-attempt "$GITHUB_RUN_ATTEMPT" \
+            --workflow-sha "$GITHUB_SHA" --event "$GITHUB_EVENT_NAME" --output verification-out/upgrade-verification.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: team-0-upgrade-certification-verification
+          path: verification-out
+          retention-days: 30
+  emit:
+    # Runs only after verify passed. The job fails when the document is not a pass.
+    needs: [verify]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions: {contents: read, actions: read}
+    steps:
+      - uses: actions/checkout@v4
+        with: {ref: '${{ inputs.target_sha }}'}
+      - uses: actions/setup-python@v5
+        with: {python-version: '3.13'}
+      - run: python -m pip install pyyaml
+      - uses: actions/download-artifact@v4
+        with:
+          name: team-0-first-supported-platform-supply-chain
+          path: emit-in/supply
+          run-id: ${{ inputs.platform_run_id }}
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+      - uses: actions/download-artifact@v4
+        with: {name: team-0-upgrade-certification-identity, path: emit-in/identity}
+      - uses: actions/download-artifact@v4
+        with: {name: team-0-upgrade-certification-install-evidence, path: emit-in/install}
+      - uses: actions/download-artifact@v4
+        with: {name: team-0-upgrade-certification-verification, path: emit-in/verification}
+      - name: Emit upgrade-certification.json
+        env:
+          TARGET_SHA: ${{ inputs.target_sha }}
+          PLATFORM_RUN_ID: ${{ inputs.platform_run_id }}
+        run: |
+          set -Eeuo pipefail
+          mkdir -p evidence-out
+          python scripts/release/build_upgrade_certification.py certify --input-dir emit-in --verification emit-in/verification/upgrade-verification.json \
+            --target-sha "$TARGET_SHA" --platform-run-id "$PLATFORM_RUN_ID" --workflow-name "$GITHUB_WORKFLOW" \
+            --run-id "$GITHUB_RUN_ID" --run-attempt "$GITHUB_RUN_ATTEMPT" --workflow-sha "$GITHUB_SHA" --event "$GITHUB_EVENT_NAME" \
+            --output-dir evidence-out
+          cp emit-in/verification/upgrade-verification.json evidence-out/upgrade-verification.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: team-0-upgrade-certification-v1-evidence
+          path: evidence-out
+          retention-days: 90

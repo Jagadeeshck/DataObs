@@ -27,6 +27,7 @@ None.
 | Step | Workflow / job | Permissions | Tools installed in-job |
 | --- | --- | --- | --- |
 | 1. Staged, signed digests plus hosted install/upgrade/restart/rollback evidence | `team-0-first-supported-platform-release-v1.yml` | `packages: write`, `id-token: write` (build-stage-sign only) | cosign, helm, kind, docker |
+| 1b. Upgrade certification (patch releases; manual producer outside the authorization contract) | `team-0-upgrade-certification-v1.yml` | `contents: read`, `actions: read`, `packages: read` (upgrade job only); no `packages: write`, no `id-token`, no environment | cosign, helm, kind, docker |
 | 2. Security evidence | `team-0-security-compliance-evidence-v1.yml` | `contents: read` | python |
 | 3. Non-dry candidate and authorization | `beta-1-release-candidate.yml` `certify`, `assemble-candidate` | `contents: read`, `actions: read` | python, helm, pnpm |
 | 4. Approval | `beta-1-release-candidate.yml` `publish` (`beta-release`) | `contents: read` | none |
@@ -44,5 +45,8 @@ versions. Pruning staging versions after a release is a manual, owner-approved a
   settings, "Manage Actions access", role Write), or must not exist yet (the first push then creates them linked to the
   repository). Otherwise the first `cosign copy` in `release.yml` fails with 403 for a package that already exists
   without that link. No code change.
+* Owner action (O2, before the first upgrade certification run): the same six private packages must also grant this
+  repository Actions at least Read, because `team-0-upgrade-certification-v1.yml` pulls the released chart and images with
+  `GITHUB_TOKEN` (`packages: read`). The run fails closed with a registry error when it cannot read them. No new secret.
 * The repository must keep Actions allowed to create and approve nothing beyond the default read-only token; each job
   above declares the permissions it needs.

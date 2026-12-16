@@ -154,7 +154,7 @@ CTX_FULL = {**CTX, "inputs": {"run-playwright": True, "off": False, "d": "x"}}
 def test_hosted_only_classification_is_explicit_and_blocks_nothing_else():
     report = coverage.classify()
     assert report["blocked"] == {}
-    assert set(report["hosted_only"]) == {"release.yml"}
+    assert set(report["hosted_only"]) == {"release.yml", "team-0-upgrade-certification-v1.yml"}
     # The supported-platform workflow is modelled only by --local-platform; classified explicitly, never blocked.
     assert set(report["local_platform_only"]) == {"team-0-first-supported-platform-release-v1.yml"}
     assert all(report["local_platform_only"].values())

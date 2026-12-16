@@ -141,6 +141,7 @@ def test_migration_checks_use_canonical_base_resolution_or_candidate_input():
         "beta-1-release-candidate.yml",
         "team-0-first-supported-platform-release-v1.yml",
         "team-0-release-candidate.yml",
+        "team-0-upgrade-certification-v1.yml",
     }
     for path, text in workflow_texts():
         if "check_migration_immutability.py" not in text or path.name in allowed_candidate_workflows:

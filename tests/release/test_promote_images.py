@@ -28,14 +28,26 @@ WRAPPED = "sha256:" + "e" * 64
 
 
 class FakeRegistry:
-    """Records commands; behaves like cosign/imagetools against an in-memory registry."""
+    """Stateful in-memory registry behaving like cosign/imagetools: tags resolve only after they are written."""
 
-    def __init__(self, *, unsigned=(), signed_as=None, wrong_signer=(), drift_after_copy=(), signer=None, issuer=None):
+    def __init__(
+        self,
+        *,
+        unsigned=(),
+        signed_as=None,
+        wrong_signer=(),
+        drift_after_copy=(),
+        signer=None,
+        issuer=None,
+        existing=None,
+        fail_writes=None,
+    ):
         self.signer, self.issuer = signer or GOOD_SIGNER, issuer or OIDC_ISSUER
         self.commands = []
         self.unsigned, self.signed_as = set(unsigned), signed_as or {}
         self.wrong_signer, self.drift = set(wrong_signer), set(drift_after_copy)
-        self.copied = {}
+        self.copied = dict(existing or {})  # destination ref -> digest
+        self.fail_writes = dict(fail_writes or {})  # substring of command -> remaining failures
 
     def writes(self):
         return [
@@ -43,6 +55,13 @@ class FakeRegistry:
             for c in self.commands
             if c[0] == "cosign" and c[1] == "copy" or c[:3] == ["docker", "buildx", "imagetools"] and c[3] == "create"
         ]
+
+    def _maybe_fail(self, cmd):
+        joined = " ".join(cmd)
+        for needle, remaining in self.fail_writes.items():
+            if needle in joined and remaining > 0:
+                self.fail_writes[needle] = remaining - 1
+                raise subprocess.CalledProcessError(1, cmd, stderr="denied: transient registry error")
 
     def __call__(self, cmd):
         cmd = list(cmd)
@@ -60,28 +79,30 @@ class FakeRegistry:
             digest = self.signed_as.get(component, digest)
             return json.dumps([{"critical": {"image": {"docker-manifest-digest": digest}}}])
         if cmd[:2] == ["cosign", "copy"]:
-            self.copied[cmd[3]] = cmd[2].split("@")[1]
+            self._maybe_fail(cmd)
+            assert "--only=sig,att" in cmd and "-f" not in cmd and "--force" not in cmd
+            source, destination = cmd[-2], cmd[-1]
+            assert ":" not in destination.split("/")[-1]  # repository only: cosign never writes a release tag
+            self.copied[f"{destination}:sha256-{source.split('@sha256:')[1]}"] = source.split("@")[1]
             return ""
         if cmd[:4] == ["docker", "buildx", "imagetools", "create"]:
+            self._maybe_fail(cmd)
+            target = cmd[cmd.index("--tag") + 1]
             # Real buildx wraps a single source in a new manifest list unless --prefer-index=false is given.
-            self.copied[cmd[5]] = None if "--prefer-index=false" in cmd else WRAPPED
+            self.copied[target] = cmd[-1].split("@")[1] if "--prefer-index=false" in cmd else WRAPPED
             return ""
         if cmd[:4] == ["docker", "buildx", "imagetools", "inspect"]:
             ref = cmd[4]
+            if ref not in self.copied:
+                raise subprocess.CalledProcessError(1, cmd, stderr=f"ERROR: {ref}: not found")
             component = ref.split(":")[0].split("/")[-1].removeprefix("dataobs-")
-            digest = (
-                CHART_DIGEST
-                if component == "dataobs"
-                else next(i["digest"] for i in STAGED if i["component"] == component)
-            )
-            if self.copied.get(ref) == WRAPPED:
-                return json.dumps(WRAPPED)
-            return json.dumps("sha256:" + "f" * 64 if component in self.drift else digest)
+            return json.dumps("sha256:" + "f" * 64 if component in self.drift else self.copied[ref])
         raise AssertionError(cmd)
 
 
 def _run(auth=None, fake=None, **kw):
     fake = fake or FakeRegistry()
+    kw.setdefault("sleep", lambda _seconds: None)
     result = promote(auth or authorization(), repository=REPO, sha=SHA, ref_name="v1.0.0", run=fake, **kw)
     return result, fake
 
@@ -89,10 +110,11 @@ def _run(auth=None, fake=None, **kw):
 def test_authorized_digests_are_verified_then_copied_and_reverified():
     result, fake = _run()
     assert [r["digest"] for r in result] == [i["digest"] for i in STAGED]
-    first_write = next(i for i, c in enumerate(fake.commands) if c[1] in WRITES)
-    assert (
-        all(c[:2] == ["cosign", "verify"] for c in fake.commands[:first_write]) and first_write == len(COMPONENTS) + 1
-    )  # images and the chart are all verified first
+    first_write = next(i for i, c in enumerate(fake.commands) if c[1] in WRITES or c[3:4] == ["create"])
+    before = fake.commands[:first_write]
+    verifies = [c for c in before if c[:2] == ["cosign", "verify"]]
+    assert len(verifies) == len(COMPONENTS) + 1  # images and the chart are all verified first
+    assert all(c[:2] == ["cosign", "verify"] or c[3:4] == ["inspect"] for c in before)  # then read-only tag checks
     assert not any("build" == c[1] or c[:3] == ["docker", "buildx", "build"] for c in fake.commands)
     assert result[0]["tags"] == ["1.0.0", "1.0", "1", f"sha-{SHA}"]
 
@@ -305,3 +327,73 @@ def test_additional_tags_preserve_the_authorized_digest():
     creates = [c for c in fake.commands if c[:4] == ["docker", "buildx", "imagetools", "create"]]
     assert creates
     assert all("--prefer-index=false" in c for c in creates)
+
+
+TAGS = ["1.0.0", "1.0", "1", f"sha-{SHA}"]
+
+
+def _dest(component):
+    return "ghcr.io/jagadeeshck/charts/dataobs" if component == "chart" else f"ghcr.io/jagadeeshck/dataobs-{component}"
+
+
+def test_first_write_into_each_repository_is_one_carbon_copy_manifest_push():
+    """Regression for release run 49801157270: the package is created by one push, never by parallel cosign pushes."""
+    _, fake = _run()
+    for component in [*COMPONENTS, "chart"]:
+        dest = _dest(component)
+        writes = [c for c in fake.writes() if any(a == dest or a.startswith(dest + ":") for a in c)]
+        assert writes[0][:4] == ["docker", "buildx", "imagetools", "create"]
+        assert writes[0][writes[0].index("--tag") + 1] == f"{dest}:1.0.0"
+        assert writes[1][:3] == ["cosign", "copy", "--only=sig,att"] and writes[1][-1] == dest
+        assert all(fake.copied[f"{dest}:{tag}"] for tag in TAGS)
+
+
+def test_promotion_is_idempotent_on_rerun():
+    first, fake = _run()
+    creates = len([c for c in fake.writes() if c[3:4] == ["create"]])
+    second, _ = _run(fake=fake)
+    assert first == second
+    assert len([c for c in fake.writes() if c[3:4] == ["create"]]) == creates  # nothing re-tagged
+
+
+def test_partial_previous_attempt_is_completed_without_overwrite():
+    api = next(i["digest"] for i in STAGED if i["component"] == "api")
+    fake = FakeRegistry(existing={f"{_dest('api')}:1.0.0": api})
+    _run(fake=fake)
+    assert not any(c[3:4] == ["create"] and c[c.index("--tag") + 1] == f"{_dest('api')}:1.0.0" for c in fake.writes())
+    assert all(fake.copied[f"{_dest('api')}:{tag}"] == api for tag in TAGS)
+
+
+@pytest.mark.parametrize("component", ["api", "chart"])
+def test_tag_published_with_another_digest_stops_before_any_write(component):
+    fake = FakeRegistry(existing={f"{_dest(component)}:1.0": "sha256:" + "d" * 64})
+    with pytest.raises(PromotionError, match="refusing to overwrite"):
+        _run(fake=fake)
+    assert fake.writes() == []
+
+
+def test_transient_write_failures_are_retried():
+    fake = FakeRegistry(fail_writes={"cosign copy --only=sig,att": 2, "dataobs-console:1.0.0": 1})
+    sleeps = []
+    _run(fake=fake, sleep=sleeps.append)
+    assert len(sleeps) == 3
+
+
+def test_persistent_write_failure_reports_stderr():
+    fake = FakeRegistry(fail_writes={"dataobs-quality-worker:1.0.0": 5})
+    with pytest.raises(PromotionError, match="after 3 attempts.*denied: transient registry error"):
+        _run(fake=fake)
+
+
+def test_unexpected_inspect_error_is_not_treated_as_missing():
+    class Broken(FakeRegistry):
+        def __call__(self, cmd):
+            if list(cmd)[3:4] == ["inspect"]:
+                self.commands.append(list(cmd))
+                raise subprocess.CalledProcessError(1, cmd, stderr="connection reset by peer")
+            return super().__call__(cmd)
+
+    fake = Broken()
+    with pytest.raises(PromotionError, match="cannot resolve"):
+        _run(fake=fake)
+    assert fake.writes() == []

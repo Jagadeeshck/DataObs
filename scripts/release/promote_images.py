@@ -5,6 +5,14 @@ No image is built here. Every component is verified first (cosign signature by t
 GitHub OIDC issuer, signed digest equals the authorized digest, the digest is present in staging). Only when all
 components pass does the first registry write happen. After copying, every destination tag is re-resolved and must
 equal the authorized digest.
+
+Promotion is safe to re-run and safe on a first-ever publish:
+- Before any write, every destination tag is resolved. A tag that already holds the authorized digest is kept, a tag
+  that holds any other digest stops promotion (a published tag is never overwritten), a missing tag is created.
+- The first write into a destination repository is a single carbon-copy manifest push (`imagetools create
+  --prefer-index=false`), so the registry creates the package from one request. Signatures and attestations are copied
+  afterwards with `cosign copy --only=sig,att`, which skips items that already exist.
+- Registry writes are retried on transient failure and the tool's stderr is surfaced.
 """
 
 from __future__ import annotations
@@ -14,6 +22,7 @@ import json
 import re
 import subprocess
 import sys
+import time
 from pathlib import Path
 from typing import Callable, Sequence
 
@@ -25,6 +34,10 @@ PLATFORM_WORKFLOW = ".github/workflows/team-0-first-supported-platform-release-v
 SEMVER = re.compile(r"^v?(\d+)\.(\d+)\.(\d+)(?:-([0-9A-Za-z.-]+))?$")
 
 Runner = Callable[[Sequence[str]], str]
+Sleeper = Callable[[float], None]
+WRITE_ATTEMPTS = 3
+RETRY_DELAYS = (10.0, 30.0)
+_ABSENT = ("not found", "manifest unknown", "name unknown", "404")
 
 
 class PromotionError(ValueError):
@@ -87,6 +100,7 @@ def promote(
     requested: dict[str, str] | None = None,
     registry: str = "ghcr.io",
     chart_result: dict | None = None,
+    sleep: Sleeper = time.sleep,
 ) -> list[dict]:
     """Verify every authorized digest (images and the Helm chart), then copy; returns image results.
     Nothing is written if any check fails. When ``chart_result`` is a dict it receives the promoted chart record.
@@ -111,52 +125,98 @@ def promote(
 
     staged_chart = f"{registry}/{owner}/dataobs-staging/charts/dataobs@{chart_digest}"
     _verify_signed(run, staged_chart, chart_digest, repository)
-    # Phase 2: copy (signatures and attestations travel with `cosign copy`), then additional tags by digest.
-    # `--prefer-index=false` makes buildx carbon-copy a single-platform manifest; without it buildx wraps the
-    # source in a new manifest list whose digest differs from the signed, authorized digest.
-    results = []
-    for component in COMPONENTS:
-        digest = authorized[component]
-        staged = f"{registry}/{owner}/dataobs-staging/{component}@{digest}"
-        image = f"{registry}/{owner}/dataobs-{component}"
-        run(["cosign", "copy", staged, f"{image}:{tags[0]}"])
-        for tag in tags[1:]:
-            run(["docker", "buildx", "imagetools", "create", "--tag", f"{image}:{tag}", "--prefer-index=false", staged])
-        # Phase 3: re-verify the digest behind every tag and the copied signature.
-        for tag in tags:
-            got = run(
-                ["docker", "buildx", "imagetools", "inspect", f"{image}:{tag}", "--format", "{{json .Manifest.Digest}}"]
-            )
-            if got.strip().strip('"') != digest:
-                raise PromotionError(f"{image}:{tag}: digest after copy differs from the authorized digest")
-        _verify_signed(run, f"{image}@{digest}", digest, repository)
-        results.append({"component": component, "image": image, "digest": digest, "tags": tags})
-    # The chart is copied by digest exactly like the images (no rebuild) and re-verified after the copy.
+    # Phase 2: resolve every destination tag before any write; a tag holding another digest stops promotion.
     chart = f"{registry}/{owner}/charts/dataobs"
-    run(["cosign", "copy", staged_chart, f"{chart}:{tags[0]}"])
-    for tag in tags[1:]:
-        run(
-            [
-                "docker",
-                "buildx",
-                "imagetools",
-                "create",
-                "--tag",
-                f"{chart}:{tag}",
-                "--prefer-index=false",
-                staged_chart,
-            ]
+    plan = [
+        (
+            component,
+            f"{registry}/{owner}/dataobs-staging/{component}@{authorized[component]}",
+            f"{registry}/{owner}/dataobs-{component}",
+            authorized[component],
         )
-    for tag in tags:
-        got = run(
-            ["docker", "buildx", "imagetools", "inspect", f"{chart}:{tag}", "--format", "{{json .Manifest.Digest}}"]
-        )
-        if got.strip().strip('"') != chart_digest:
-            raise PromotionError(f"{chart}:{tag}: digest after copy differs from the authorized digest")
-    _verify_signed(run, f"{chart}@{chart_digest}", chart_digest, repository)
+        for component in COMPONENTS
+    ]
+    plan.append(("chart", staged_chart, chart, chart_digest))
+    missing: dict[str, list[str]] = {}
+    for _, _, destination, digest in plan:
+        missing[destination] = []
+        for tag in tags:
+            current = _resolve(run, f"{destination}:{tag}", sleep)
+            if current is None:
+                missing[destination].append(tag)
+            elif current != digest:
+                raise PromotionError(
+                    f"{destination}:{tag}: already published with {current}, not the authorized {digest}; "
+                    "refusing to overwrite a published tag"
+                )
+
+    # Phase 3: write. The first push into a repository is one carbon-copy manifest (creates the package), then the
+    # signatures/attestations for that digest, then any remaining tags. `--prefer-index=false` keeps the digest:
+    # without it buildx wraps a single-platform manifest in a new manifest list with a different digest.
+    results = []
+    chart_record: dict = {}
+    for component, staged, destination, digest in plan:
+        for tag in missing[destination][:1]:
+            _write(run, _tag_cmd(destination, tag, staged), sleep)
+        _write(run, ["cosign", "copy", "--only=sig,att", staged, destination], sleep)
+        for tag in missing[destination][1:]:
+            _write(run, _tag_cmd(destination, tag, staged), sleep)
+        # Phase 4: re-verify the digest behind every tag and the copied signature.
+        for tag in tags:
+            if _resolve(run, f"{destination}:{tag}", sleep) != digest:
+                raise PromotionError(f"{destination}:{tag}: digest after copy differs from the authorized digest")
+        _verify_signed(run, f"{destination}@{digest}", digest, repository)
+        record = {"component": component, "image": destination, "digest": digest, "tags": tags}
+        if component == "chart":
+            chart_record = record
+        else:
+            results.append(record)
     if chart_result is not None:
-        chart_result.update({"component": "chart", "image": chart, "digest": chart_digest, "tags": tags})
+        chart_result.update(chart_record)
     return results
+
+
+def _tag_cmd(destination: str, tag: str, staged: str) -> list[str]:
+    return ["docker", "buildx", "imagetools", "create", "--tag", f"{destination}:{tag}", "--prefer-index=false", staged]
+
+
+def _stderr(error: subprocess.CalledProcessError) -> str:
+    return (error.stderr or "").strip() if isinstance(error.stderr, str) else ""
+
+
+def _write(run: Runner, cmd: list[str], sleep: Sleeper) -> None:
+    """Run a registry write, retrying transient failures; the final failure carries the tool's stderr."""
+    for attempt in range(1, WRITE_ATTEMPTS + 1):
+        try:
+            run(cmd)
+            return
+        except subprocess.CalledProcessError as error:
+            detail = _stderr(error)
+            print(
+                f"registry write failed (attempt {attempt}/{WRITE_ATTEMPTS}): {' '.join(cmd)}: {detail}",
+                file=sys.stderr,
+            )
+            if attempt == WRITE_ATTEMPTS:
+                raise PromotionError(
+                    f"registry write failed after {WRITE_ATTEMPTS} attempts: {' '.join(cmd)}: {detail}"
+                ) from error
+            sleep(RETRY_DELAYS[min(attempt - 1, len(RETRY_DELAYS) - 1)])
+
+
+def _resolve(run: Runner, ref: str, sleep: Sleeper) -> str | None:
+    """Digest behind ``ref``; None when the tag or repository does not exist. Other errors are retried, then raised."""
+    cmd = ["docker", "buildx", "imagetools", "inspect", ref, "--format", "{{json .Manifest.Digest}}"]
+    for attempt in range(1, WRITE_ATTEMPTS + 1):
+        try:
+            return run(cmd).strip().strip('"')
+        except subprocess.CalledProcessError as error:
+            detail = _stderr(error)
+            if any(marker in detail.lower() for marker in _ABSENT):
+                return None
+            if attempt == WRITE_ATTEMPTS:
+                raise PromotionError(f"cannot resolve {ref}: {detail}") from error
+            sleep(RETRY_DELAYS[min(attempt - 1, len(RETRY_DELAYS) - 1)])
+    return None
 
 
 def _shell(cmd: Sequence[str]) -> str:

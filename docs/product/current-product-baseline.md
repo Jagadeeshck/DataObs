@@ -120,9 +120,11 @@ Current blockers are:
 FinOps, Business Observability, AI and Agent Observability, unrestricted custom providers, organisation-wide cloud crawling, raw payload inspection, unsupported SQL, destructive autonomous remediation, and POC or demo assets are not supported production capabilities in this baseline.
 
 ## 14. Next milestone
-
-The next milestone is a clean integration repair followed by exact-commit Beta 1 certification against Elasticsearch 9.5.5. Development may continue after the repair branch is merged, but release status must remain blocked until the hosted evidence matrix is complete and independently verified.
-
+DataObs v1.0.0 was released from commit `d3e7ed4935b549e91957e793ca776e059bbc1f60` against Elasticsearch 9.5.7
+(GitHub release `v1.0.0`, `release.yml` run 49838825153; release authorization from `beta-1-release-candidate.yml`
+run 49835517198). The certified scope and its limits are in `docs/release/known-limitations.md`. The next milestone is
+the v1.0.1 patch release that rebuilds the images on updated base packages (see "Known vulnerabilities at release").
+Capability states stay governed by `docs/product/capability-ledger.yaml`.
 ## SQL engine integrations
 
 Trino v1 is `functional_unvalidated` with fixed, privacy-safe metadata and bounded runtime evidence. It is not production-ready or certified. Presto and generic JDBC remain not implemented.

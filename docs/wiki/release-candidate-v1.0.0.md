@@ -34,7 +34,7 @@ Two layers of evidence exist — see
 
 **Local certification — DONE (engineering signal, not release evidence):**
 
-- All 5 backend profiles pass on a real Elasticsearch 9.5.5 stack:
+- All 5 backend profiles passed on a real Elasticsearch 9.5.5 stack (historical local run; v1.0.0 targets 9.5.7):
   `migrations`, `postgres`, `kafka`, `product`, `security`.
 - Kubernetes deployment gate passes on a local Kind cluster: Helm install →
   migration Job Complete → readiness → rolling upgrade → rollback, evidence

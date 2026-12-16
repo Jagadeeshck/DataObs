@@ -19,6 +19,17 @@ Some security controls rest on evidence of class `hosted_static` (contract tests
 * Functional simulation cannot satisfy hosted HA, recovery, isolation or DR evidence.
 * The platform decision does not certify every Team 1 to Team 5 integration or capability. Capability states stay independently governed in `docs/product/capability-ledger.yaml`. Only the capabilities in `docs/release/beta-1-certification-manifest.yaml` were certified, and `team4.aws-collector` is optional and had no qualifying run.
 * Provider-specific and cloud/database connector support is not claimed (see `scanner-worker` below).
+## Known vulnerabilities at release (HIGH, no CRITICAL)
+The release image policy enforces CRITICAL findings (`beta-1-release-candidate.yml`, "Enforce critical vulnerability
+policy"). HIGH findings are recorded in each image's `trivy-report.json` evidence and do not fail the gate. A Trivy
+0.76.2 scan of the v1.0.0 images (vulnerability DB of 2026-12-16 13:30 UTC, HIGH/CRITICAL, fixed only) found:
+* `api`, `console`, `quality-worker`: no HIGH or CRITICAL findings.
+* `kafka-observer`, `pathway-worker`: 11 HIGH findings each in Debian OpenSSL packages (`libssl3t64`, `openssl`,
+  `openssl-provider-legacy`; CVE-2026-107494, CVE-2026-124709). Fixed package versions exist.
+* `scanner-worker` (not released, see below): HIGH CVE-2026-150246 in `login.defs`/`passwd` (shadow-utils).
+These were published after or near certification and are fixed upstream. A v1.0.1 patch release rebuilds the images on
+updated base packages. Until then, operators who require zero HIGH findings should not deploy `kafka-observer` or
+`pathway-worker` from v1.0.0.
 ## Credential and recovery actions have no API surface
 v1.0.0 exposes no API endpoint that performs credential or recovery actions, and the hosted audit-coverage evidence asserts their absence from the OpenAPI document. These actions are operator procedures (see `docs/operations/credential-rotation.md`, `docs/operations/backup-and-restore.md` and `docs/operations/disaster-recovery.md`). They are not claimed as API features and are not audited through API events.
 ## monitor-runtime is not part of the v1.0.0 supported platform

@@ -1,0 +1,154 @@
+<!-- Generated from the machine-readable capability ledger. Do not edit manually. -->
+
+
+Ledger audited commit: `786c18e69c49cc55bcf1349da803324c60cc7299`. Source: `docs/product/capability-ledger.yaml`.
+
+| Implementation state | Capabilities |
+|---|---|
+| `foundation` | 12 |
+| `functional_unvalidated` | 37 |
+| `not_started` | 6 |
+| `optional_integration` | 1 |
+| `scaffold` | 1 |
+
+| Release readiness | Capabilities |
+|---|---|
+| `blocked` | 48 |
+| `internal_alpha` | 9 |
+
+### ai_agent
+
+| Capability | State | Release readiness | Validation passed | Other validation status | Blockers |
+|---|---|---|---|---|---|
+| `future.advisor` DataObs Advisor | `not_started` | `blocked` | none | unit: not_applicable<br>integration: not_applicable<br>real_stack: not_applicable<br>hosted_ci: not_applicable<br>browser: not_applicable<br>accessibility: not_applicable<br>security: not_applicable<br>scale: not_applicable<br>upgrade: not_applicable<br>release: not_applicable | Meaningful implementation and executable evidence are absent. |
+| `future.ai_agent` AI and Agent Observability | `not_started` | `blocked` | none | unit: not_applicable<br>integration: not_applicable<br>real_stack: not_applicable<br>hosted_ci: not_applicable<br>browser: not_applicable<br>accessibility: not_applicable<br>security: not_applicable<br>scale: not_applicable<br>upgrade: not_applicable<br>release: not_applicable | Meaningful implementation and executable evidence are absent. |
+
+### business
+
+| Capability | State | Release readiness | Validation passed | Other validation status | Blockers |
+|---|---|---|---|---|---|
+| `future.business` Business Reliability Scorecards | `not_started` | `blocked` | none | unit: not_applicable<br>integration: not_applicable<br>real_stack: not_applicable<br>hosted_ci: not_applicable<br>browser: not_applicable<br>accessibility: not_applicable<br>security: not_applicable<br>scale: not_applicable<br>upgrade: not_applicable<br>release: not_applicable | Meaningful implementation and executable evidence are absent. |
+
+### console
+
+| Capability | State | Release readiness | Validation passed | Other validation status | Blockers |
+|---|---|---|---|---|---|
+| `data.asset360` Asset Catalog and Asset 360 | `foundation` | `blocked` | none | unit: defined_not_run<br>integration: defined_not_run<br>real_stack: not_applicable<br>hosted_ci: missing<br>browser: defined_not_run<br>accessibility: defined_not_run<br>security: not_applicable<br>scale: not_applicable<br>upgrade: not_applicable<br>release: missing | Retained hosted and applicable real-stack/browser/security/scale evidence is absent. |
+| `data.pathways` Lineage and Pathway Explorer | `functional_unvalidated` | `internal_alpha` | hosted_ci, browser, accessibility | unit: defined_not_run<br>integration: defined_not_run<br>real_stack: not_applicable<br>security: not_applicable<br>scale: not_applicable<br>upgrade: not_applicable<br>release: missing | Hosted certification passed at S4 (e6f87afa) in orchestrator run id 49477283668 for the manifest capabilities team2.lineage-console, team1.pathway-explorer. It covers only the dimensions marked passed. Scale, upgrade, release and any dimension not marked passed remain unproven, and the release commit's own hosted certification is determined separately. |
+| `pipeline.jobs` Job and run domain and Explorer | `functional_unvalidated` | `internal_alpha` | hosted_ci | unit: defined_not_run<br>integration: defined_not_run<br>real_stack: not_applicable<br>browser: defined_not_run<br>accessibility: defined_not_run<br>security: not_applicable<br>scale: not_applicable<br>upgrade: not_applicable<br>release: missing | Hosted certification passed at S4 (e6f87afa) in orchestrator run id 49477283668 for the manifest capabilities team2.job-run-backend. It covers only the dimensions marked passed. Scale, upgrade, release and any dimension not marked passed remain unproven, and the release commit's own hosted certification is determined separately. |
+| `streams.detail` Stream 360 detail pages | `foundation` | `internal_alpha` | hosted_ci, browser, accessibility | unit: defined_not_run<br>integration: defined_not_run<br>real_stack: not_applicable<br>security: not_applicable<br>scale: not_applicable<br>upgrade: not_applicable<br>release: missing | Hosted certification passed at S4 (e6f87afa) in orchestrator run id 49477283668 for the manifest capabilities team1.stream-360-console, team1.cluster-360-console. It covers only the dimensions marked passed. Scale, upgrade, release and any dimension not marked passed remain unproven, and the release commit's own hosted certification is determined separately. |
+| `console.command` Command Center | `foundation` | `blocked` | none | unit: defined_not_run<br>integration: defined_not_run<br>real_stack: not_applicable<br>hosted_ci: missing<br>browser: defined_not_run<br>accessibility: defined_not_run<br>security: not_applicable<br>scale: not_applicable<br>upgrade: not_applicable<br>release: missing | Routes are implemented; final-head browser and accessibility evidence is not retained. |
+| `console.validation` Console browser and accessibility validation | `scaffold` | `blocked` | none | unit: defined_not_run<br>integration: defined_not_run<br>real_stack: not_applicable<br>hosted_ci: missing<br>browser: defined_not_run<br>accessibility: defined_not_run<br>security: not_applicable<br>scale: not_applicable<br>upgrade: not_applicable<br>release: missing | Retained hosted and applicable real-stack/browser/security/scale evidence is absent. |
+
+### data
+
+| Capability | State | Release readiness | Validation passed | Other validation status | Blockers |
+|---|---|---|---|---|---|
+| `data.mariadb` MariaDB database collector v1 | `functional_unvalidated` | `blocked` | unit, security | integration: defined_not_run<br>real_stack: missing<br>hosted_ci: missing<br>browser: not_applicable<br>accessibility: not_applicable<br>scale: not_applicable<br>upgrade: not_applicable<br>release: missing | Hosted MariaDB 11.8 and 11.4 exact-commit and Connector/C hostname evidence are absent. |
+| `data.mysql` MySQL database collector v1 | `functional_unvalidated` | `blocked` | none | unit: defined_not_run<br>integration: defined_not_run<br>real_stack: missing<br>hosted_ci: missing<br>browser: not_applicable<br>accessibility: not_applicable<br>security: defined_not_run<br>scale: not_applicable<br>upgrade: not_applicable<br>release: missing | Retained independently verified exact-commit MySQL 8.4 and 9.7 hosted evidence is absent. |
+| `data.postgres` PostgreSQL discovery, schema, freshness, and profiling | `functional_unvalidated` | `blocked` | none | unit: defined_not_run<br>integration: defined_not_run<br>real_stack: not_applicable<br>hosted_ci: missing<br>browser: not_applicable<br>accessibility: not_applicable<br>security: not_applicable<br>scale: not_applicable<br>upgrade: not_applicable<br>release: missing | Retained hosted and applicable real-stack/browser/security/scale evidence is absent. |
+| `data.quality_drift` Quality and drift evidence | `functional_unvalidated` | `internal_alpha` | integration, hosted_ci | unit: defined_not_run<br>real_stack: defined_not_run<br>browser: not_applicable<br>accessibility: not_applicable<br>security: not_applicable<br>scale: not_applicable<br>upgrade: not_applicable<br>release: missing | Hosted certification passed at S4 (e6f87afa) in orchestrator run id 49477283668 for the manifest capabilities team2.data-quality-monitoring. It covers only the dimensions marked passed. Scale, upgrade, release and any dimension not marked passed remain unproven, and the release commit's own hosted certification is determined separately. |
+
+### finops_cost
+
+| Capability | State | Release readiness | Validation passed | Other validation status | Blockers |
+|---|---|---|---|---|---|
+| `future.finops` FinOps and Cost Observability | `not_started` | `blocked` | none | unit: not_applicable<br>integration: not_applicable<br>real_stack: not_applicable<br>hosted_ci: not_applicable<br>browser: not_applicable<br>accessibility: not_applicable<br>security: not_applicable<br>scale: not_applicable<br>upgrade: not_applicable<br>release: not_applicable | Meaningful implementation and executable evidence are absent. |
+
+### incident_response
+
+| Capability | State | Release readiness | Validation passed | Other validation status | Blockers |
+|---|---|---|---|---|---|
+| `incidents.core` Finding ingest, correlation, lifecycle, and timeline | `functional_unvalidated` | `blocked` | none | unit: defined_not_run<br>integration: defined_not_run<br>real_stack: defined_not_run<br>hosted_ci: missing<br>browser: not_applicable<br>accessibility: not_applicable<br>security: not_applicable<br>scale: not_applicable<br>upgrade: not_applicable<br>release: missing | The complete quality-to-incident contract exists, but no successful retained artifact for this PR head is available yet. |
+| `incidents.replay` Incident mapping, OCC, and bounded replay | `functional_unvalidated` | `blocked` | none | unit: defined_not_run<br>integration: defined_not_run<br>real_stack: not_applicable<br>hosted_ci: missing<br>browser: not_applicable<br>accessibility: not_applicable<br>security: not_applicable<br>scale: not_applicable<br>upgrade: defined_not_run<br>release: missing | Retained hosted and applicable real-stack/browser/security/scale evidence is absent. |
+| `incidents.workbench` Cases, workflows, approvals, actions, and verification | `foundation` | `blocked` | none | unit: defined_not_run<br>integration: defined_not_run<br>real_stack: not_applicable<br>hosted_ci: missing<br>browser: not_applicable<br>accessibility: not_applicable<br>security: not_applicable<br>scale: not_applicable<br>upgrade: not_applicable<br>release: missing | Retained hosted and applicable real-stack/browser/security/scale evidence is absent. |
+
+### incidents
+
+| Capability | State | Release readiness | Validation passed | Other validation status | Blockers |
+|---|---|---|---|---|---|
+| `incidents.recurrence_similarity_intelligence` Recurrence and Similar Incident Intelligence v1 | `functional_unvalidated` | `blocked` | unit, security | integration: defined_not_run<br>real_stack: missing<br>hosted_ci: missing<br>browser: missing<br>accessibility: missing<br>scale: defined_not_run<br>upgrade: not_applicable<br>release: missing | Durable Elasticsearch relationship and family resources; API and Console wiring; real-stack; browser; accessibility; and hosted exact-head evidence remain. |
+
+### integrations
+
+| Capability | State | Release readiness | Validation passed | Other validation status | Blockers |
+|---|---|---|---|---|---|
+| `pipeline.adapters` Airflow, dbt, and Spark adapters | `functional_unvalidated` | `blocked` | none | unit: defined_not_run<br>integration: defined_not_run<br>real_stack: not_applicable<br>hosted_ci: defined_not_run<br>browser: not_applicable<br>accessibility: not_applicable<br>security: not_applicable<br>scale: not_applicable<br>upgrade: not_applicable<br>release: missing | Focused certification and independent verification are defined, but have not executed successfully for this PR final head. |
+| `pipeline.openlineage` OpenLineage ingest | `functional_unvalidated` | `internal_alpha` | hosted_ci | unit: defined_not_run<br>integration: defined_not_run<br>real_stack: not_applicable<br>browser: not_applicable<br>accessibility: not_applicable<br>security: not_applicable<br>scale: not_applicable<br>upgrade: not_applicable<br>release: missing | Hosted certification passed at S4 (e6f87afa) in orchestrator run id 49477283668 for the manifest capabilities team2.job-run-backend. It covers only the dimensions marked passed. Scale, upgrade, release and any dimension not marked passed remain unproven, and the release commit's own hosted certification is determined separately. |
+| `integration.cloud` Cloud, warehouse, and messaging providers | `functional_unvalidated` | `blocked` | none | unit: defined_not_run<br>integration: defined_not_run<br>real_stack: defined_not_run<br>hosted_ci: not_applicable<br>browser: not_applicable<br>accessibility: not_applicable<br>security: defined_not_run<br>scale: defined_not_run<br>upgrade: defined_not_run<br>release: defined_not_run | Exact-commit hosted and independently verified AWS, Snowflake, RabbitMQ, and live Google Cloud Pub/Sub evidence is absent. |
+| `integration.elastic` Elasticsearch and Kibana authoritative plane | `foundation` | `blocked` | none | unit: defined_not_run<br>integration: defined_not_run<br>real_stack: not_applicable<br>hosted_ci: missing<br>browser: not_applicable<br>accessibility: not_applicable<br>security: not_applicable<br>scale: not_applicable<br>upgrade: not_applicable<br>release: missing | Retained hosted and applicable real-stack/browser/security/scale evidence is absent. |
+| `integration.optional` OpenSearch, Grafana, and Alloy interoperability | `optional_integration` | `blocked` | none | unit: not_applicable<br>integration: not_applicable<br>real_stack: not_applicable<br>hosted_ci: not_applicable<br>browser: not_applicable<br>accessibility: not_applicable<br>security: not_applicable<br>scale: not_applicable<br>upgrade: not_applicable<br>release: not_applicable | Retained hosted and applicable real-stack/browser/security/scale evidence is absent. |
+| `integration.otel` OpenTelemetry ingestion standard | `functional_unvalidated` | `blocked` | none | unit: defined_not_run<br>integration: defined_not_run<br>real_stack: defined_not_run<br>hosted_ci: missing<br>browser: not_applicable<br>accessibility: not_applicable<br>security: not_applicable<br>scale: not_applicable<br>upgrade: not_applicable<br>release: missing | The complete quality-to-incident contract exists, but no successful retained artifact for this PR head is available yet. |
+| `integration.presto` Presto SQL engine collector v1 | `functional_unvalidated` | `blocked` | none | unit: defined_not_run<br>integration: defined_not_run<br>real_stack: defined_not_run<br>hosted_ci: defined_not_run<br>browser: not_applicable<br>accessibility: not_applicable<br>security: defined_not_run<br>scale: defined_not_run<br>upgrade: defined_not_run<br>release: defined_not_run | Live Presto 0.298.1 and hosted exact-commit evidence are not retained. |
+
+### monitoring
+
+| Capability | State | Release readiness | Validation passed | Other validation status | Blockers |
+|---|---|---|---|---|---|
+| `monitoring.products` Data Products, SLOs, Product 360, and RCA | `functional_unvalidated` | `blocked` | none | unit: defined_not_run<br>integration: defined_not_run<br>real_stack: defined_not_run<br>hosted_ci: missing<br>browser: defined_not_run<br>accessibility: defined_not_run<br>security: defined_not_run<br>scale: not_applicable<br>upgrade: defined_not_run<br>release: missing | Final-head hosted Elasticsearch, independent evidence verification, browser/accessibility, and security artifacts are not yet retained. |
+| `monitoring.data_quality_console_v1` Data Quality Console v1 | `functional_unvalidated` | `internal_alpha` | hosted_ci, browser, accessibility | unit: defined_not_run<br>integration: defined_not_run<br>real_stack: defined_not_run<br>security: defined_not_run<br>scale: defined_not_run<br>upgrade: not_applicable<br>release: defined_not_run | Hosted certification passed at S4 (e6f87afa) in orchestrator run id 49477283668 for the manifest capabilities team2.data-quality-console. It covers only the dimensions marked passed. Scale, upgrade, release and any dimension not marked passed remain unproven, and the release commit's own hosted certification is determined separately. |
+| `monitoring.data_slo` Data Quality SLOs, Error Budgets and Burn Rate | `functional_unvalidated` | `blocked` | unit | integration: defined_not_run<br>real_stack: missing<br>hosted_ci: missing<br>browser: missing<br>accessibility: missing<br>security: defined_not_run<br>scale: defined_not_run<br>upgrade: not_applicable<br>release: missing | Production repository/runtime, API, Console, Elasticsearch 9.5.7, browser, accessibility, scale, and exact-head independent evidence remain outstanding. |
+| `monitoring.runtime` Monitor runtime, baselines, and recommendations | `functional_unvalidated` | `blocked` | none | unit: defined_not_run<br>integration: defined_not_run<br>real_stack: not_applicable<br>hosted_ci: missing<br>browser: not_applicable<br>accessibility: not_applicable<br>security: not_applicable<br>scale: not_applicable<br>upgrade: not_applicable<br>release: missing | Final-head hosted real-stack, scale, recovery, and security evidence is absent. |
+
+### pathways
+
+| Capability | State | Release readiness | Validation passed | Other validation status | Blockers |
+|---|---|---|---|---|---|
+| `pathways.pathway_before_after_compare_v1` Pathway before/after comparison v1 | `functional_unvalidated` | `blocked` | unit, scale | integration: defined_not_run<br>real_stack: defined_not_run<br>hosted_ci: defined_not_run<br>browser: defined_not_run<br>accessibility: defined_not_run<br>security: defined_not_run<br>upgrade: defined_not_run<br>release: missing | Exact-SHA hosted Elasticsearch; browser; accessibility and independent evidence are not retained. |
+| `pathways.pathway_blast_radius_v1` Pathway blast radius v1 | `functional_unvalidated` | `blocked` | unit, scale | integration: defined_not_run<br>real_stack: defined_not_run<br>hosted_ci: defined_not_run<br>browser: defined_not_run<br>accessibility: defined_not_run<br>security: defined_not_run<br>upgrade: defined_not_run<br>release: missing | Exact-SHA hosted Elasticsearch; browser; accessibility and independent evidence are not retained. |
+| `pathways.pathway_bottleneck_analysis_v1` Pathway bottleneck analysis v1 | `functional_unvalidated` | `blocked` | unit, scale | integration: defined_not_run<br>real_stack: defined_not_run<br>hosted_ci: defined_not_run<br>browser: defined_not_run<br>accessibility: defined_not_run<br>security: defined_not_run<br>upgrade: defined_not_run<br>release: missing | Exact-SHA hosted Elasticsearch; browser; accessibility and independent evidence are not retained. |
+| `pathways.pathway_investigation_evidence_v1` Pathway investigation evidence v1 | `functional_unvalidated` | `blocked` | unit, scale | integration: defined_not_run<br>real_stack: defined_not_run<br>hosted_ci: defined_not_run<br>browser: defined_not_run<br>accessibility: defined_not_run<br>security: defined_not_run<br>upgrade: defined_not_run<br>release: missing | Exact-SHA hosted Elasticsearch; browser; accessibility and independent evidence are not retained. |
+| `pathways.pathway_time_travel_v1` Pathway time travel v1 | `functional_unvalidated` | `blocked` | unit, scale | integration: defined_not_run<br>real_stack: defined_not_run<br>hosted_ci: defined_not_run<br>browser: defined_not_run<br>accessibility: defined_not_run<br>security: defined_not_run<br>upgrade: defined_not_run<br>release: missing | Exact-SHA hosted Elasticsearch; browser; accessibility and independent evidence are not retained. |
+
+### platform
+
+| Capability | State | Release readiness | Validation passed | Other validation status | Blockers |
+|---|---|---|---|---|---|
+| `platform.architecture` Elasticsearch-native architecture | `foundation` | `blocked` | none | unit: defined_not_run<br>integration: defined_not_run<br>real_stack: not_applicable<br>hosted_ci: missing<br>browser: not_applicable<br>accessibility: not_applicable<br>security: not_applicable<br>scale: not_applicable<br>upgrade: not_applicable<br>release: missing | Retained hosted and applicable real-stack/browser/security/scale evidence is absent. |
+| `platform.backup_restore` Backup and restore | `not_started` | `blocked` | none | unit: not_applicable<br>integration: not_applicable<br>real_stack: not_applicable<br>hosted_ci: not_applicable<br>browser: not_applicable<br>accessibility: not_applicable<br>security: not_applicable<br>scale: not_applicable<br>upgrade: not_applicable<br>release: not_applicable | Meaningful implementation and executable evidence are absent. |
+| `platform.beta_deployment_package` Beta deployment package | `functional_unvalidated` | `internal_alpha` | real_stack, hosted_ci, upgrade | unit: defined_not_run<br>integration: defined_not_run<br>browser: not_applicable<br>accessibility: not_applicable<br>security: defined_not_run<br>scale: defined_not_run<br>release: defined_not_run | Hosted certification passed at S4 (e6f87afa) in orchestrator run id 49477283668 for the manifest capabilities team0.deployment-packaging. It covers only the dimensions marked passed. Scale, upgrade, release and any dimension not marked passed remain unproven, and the release commit's own hosted certification is determined separately. |
+| `platform.collection` Collection manager | `foundation` | `blocked` | none | unit: defined_not_run<br>integration: defined_not_run<br>real_stack: not_applicable<br>hosted_ci: missing<br>browser: not_applicable<br>accessibility: not_applicable<br>security: not_applicable<br>scale: not_applicable<br>upgrade: not_applicable<br>release: missing | Retained hosted and applicable real-stack/browser/security/scale evidence is absent. |
+| `platform.deployment` Helm, Terraform, and release packaging | `foundation` | `blocked` | none | unit: defined_not_run<br>integration: defined_not_run<br>real_stack: not_applicable<br>hosted_ci: missing<br>browser: not_applicable<br>accessibility: not_applicable<br>security: not_applicable<br>scale: not_applicable<br>upgrade: not_applicable<br>release: missing | The Helm chart packages only API, quality worker, and collector foundations and is not production-ready; final-head image and release rehearsal evidence is absent. |
+| `platform.migrations` Migration framework | `functional_unvalidated` | `blocked` | none | unit: defined_not_run<br>integration: defined_not_run<br>real_stack: not_applicable<br>hosted_ci: missing<br>browser: not_applicable<br>accessibility: not_applicable<br>security: not_applicable<br>scale: not_applicable<br>upgrade: defined_not_run<br>release: missing | Final-head hosted Elasticsearch 9.5.7 and rolling-upgrade artifacts are not retained in this checkout. |
+| `platform.self_observability` Self-observability | `foundation` | `blocked` | none | unit: defined_not_run<br>integration: defined_not_run<br>real_stack: not_applicable<br>hosted_ci: missing<br>browser: not_applicable<br>accessibility: not_applicable<br>security: not_applicable<br>scale: not_applicable<br>upgrade: not_applicable<br>release: missing | Retained hosted and applicable real-stack/browser/security/scale evidence is absent. |
+| `platform.upgrades` Rolling-upgrade correctness | `functional_unvalidated` | `blocked` | none | unit: defined_not_run<br>integration: defined_not_run<br>real_stack: not_applicable<br>hosted_ci: missing<br>browser: not_applicable<br>accessibility: not_applicable<br>security: not_applicable<br>scale: not_applicable<br>upgrade: defined_not_run<br>release: missing | Final-head hosted Elasticsearch 9.5.7 and rolling-upgrade artifacts are not retained in this checkout. |
+
+### platform_operations
+
+| Capability | State | Release readiness | Validation passed | Other validation status | Blockers |
+|---|---|---|---|---|---|
+| `platform.environment_tenant_multicluster_lifecycle_v1` Environment tenant and multi-cluster lifecycle v1 | `functional_unvalidated` | `blocked` | unit, security | integration: defined_not_run<br>real_stack: defined_not_run<br>hosted_ci: defined_not_run<br>browser: not_applicable<br>accessibility: not_applicable<br>scale: defined_not_run<br>upgrade: defined_not_run<br>release: missing | Two-cluster hosted; HA failure; upgrade/rollback; external Elasticsearch/OIDC and recovery evidence are not retained. |
+
+### quality
+
+| Capability | State | Release readiness | Validation passed | Other validation status | Blockers |
+|---|---|---|---|---|---|
+| `quality.asset_trust` Asset Trust and Reliability Score | `functional_unvalidated` | `blocked` | unit | integration: defined_not_run<br>real_stack: defined_not_run<br>hosted_ci: missing<br>browser: missing<br>accessibility: missing<br>security: defined_not_run<br>scale: defined_not_run<br>upgrade: defined_not_run<br>release: missing | Elasticsearch 9.5.7, API, Console, browser, accessibility, scale, and independent exact-head certification remain outstanding. |
+
+### security
+
+| Capability | State | Release readiness | Validation passed | Other validation status | Blockers |
+|---|---|---|---|---|---|
+| `platform.iam` OIDC and RBAC | `not_started` | `blocked` | none | unit: not_applicable<br>integration: not_applicable<br>real_stack: not_applicable<br>hosted_ci: not_applicable<br>browser: not_applicable<br>accessibility: not_applicable<br>security: not_applicable<br>scale: not_applicable<br>upgrade: not_applicable<br>release: not_applicable | Meaningful implementation and executable evidence are absent. |
+| `platform.tenancy` Tenant model and boundaries | `foundation` | `blocked` | none | unit: defined_not_run<br>integration: defined_not_run<br>real_stack: not_applicable<br>hosted_ci: missing<br>browser: not_applicable<br>accessibility: not_applicable<br>security: not_applicable<br>scale: not_applicable<br>upgrade: not_applicable<br>release: missing | Retained hosted and applicable real-stack/browser/security/scale evidence is absent. |
+
+### streaming
+
+| Capability | State | Release readiness | Validation passed | Other validation status | Blockers |
+|---|---|---|---|---|---|
+| `streaming.anomaly_retention_intelligence_v1` Stream anomaly, retention and failure intelligence v1 | `functional_unvalidated` | `blocked` | unit, security | integration: defined_not_run<br>real_stack: defined_not_run<br>hosted_ci: missing<br>browser: defined_not_run<br>accessibility: defined_not_run<br>scale: defined_not_run<br>upgrade: defined_not_run<br>release: missing | Exact-commit hosted Elasticsearch, browser and accessibility evidence is not retained. |
+
+### streams
+
+| Capability | State | Release readiness | Validation passed | Other validation status | Blockers |
+|---|---|---|---|---|---|
+| `data_pipeline.stream_pathway_reliability` Stream and pathway reliability runtime v1 | `functional_unvalidated` | `blocked` | unit | integration: defined_not_run<br>real_stack: defined_not_run<br>hosted_ci: missing<br>browser: defined_not_run<br>accessibility: defined_not_run<br>security: defined_not_run<br>scale: defined_not_run<br>upgrade: defined_not_run<br>release: missing | Exact-commit hosted Elasticsearch, browser, accessibility, and security evidence is not retained. |
+| `streams.capacity_headroom_v1` Capacity headroom v1 | `functional_unvalidated` | `blocked` | unit | integration: defined_not_run<br>real_stack: missing<br>hosted_ci: missing<br>browser: not_applicable<br>accessibility: not_applicable<br>security: defined_not_run<br>scale: defined_not_run<br>upgrade: not_applicable<br>release: missing | Hosted exact-SHA ES 9.5.7 and scale evidence are absent. |
+| `streams.connect_schema` Kafka Connect and Schema Registry | `foundation` | `blocked` | none | unit: defined_not_run<br>integration: defined_not_run<br>real_stack: not_applicable<br>hosted_ci: defined_not_run<br>browser: not_applicable<br>accessibility: not_applicable<br>security: defined_not_run<br>scale: not_applicable<br>upgrade: not_applicable<br>release: missing | Retained hosted and applicable real-stack/browser/security/scale evidence is absent. |
+| `streams.connector_schema_360` Connector and Schema 360 Console v1 | `functional_unvalidated` | `internal_alpha` | hosted_ci, browser | unit: defined_not_run<br>integration: defined_not_run<br>real_stack: defined_not_run<br>accessibility: defined_not_run<br>security: defined_not_run<br>scale: not_applicable<br>upgrade: not_applicable<br>release: defined_not_run | Hosted certification passed at S4 (e6f87afa) in orchestrator run id 49477283668 for the manifest capabilities team1.connector-schema-360. It covers only the dimensions marked passed. Scale, upgrade, release and any dimension not marked passed remain unproven, and the release commit's own hosted certification is determined separately. |
+| `streams.consumer_capacity_v1` Consumer capacity v1 | `functional_unvalidated` | `blocked` | unit | integration: defined_not_run<br>real_stack: missing<br>hosted_ci: missing<br>browser: not_applicable<br>accessibility: not_applicable<br>security: defined_not_run<br>scale: defined_not_run<br>upgrade: not_applicable<br>release: missing | Hosted exact-SHA ES 9.5.7 and scale evidence are absent. |
+| `streams.kafka` Kafka Observer and inventory | `functional_unvalidated` | `internal_alpha` | integration, real_stack, hosted_ci, security | unit: defined_not_run<br>browser: not_applicable<br>accessibility: not_applicable<br>scale: not_applicable<br>upgrade: not_applicable<br>release: missing | Hosted certification passed at S4 (e6f87afa) in orchestrator run id 49477283668 for the manifest capabilities team1.stream-observer. It covers only the dimensions marked passed. Scale, upgrade, release and any dimension not marked passed remain unproven, and the release commit's own hosted certification is determined separately. |
+| `streams.live_actions` Durable stream SSE and safe actions | `foundation` | `blocked` | none | unit: defined_not_run<br>integration: defined_not_run<br>real_stack: not_applicable<br>hosted_ci: missing<br>browser: not_applicable<br>accessibility: not_applicable<br>security: not_applicable<br>scale: not_applicable<br>upgrade: not_applicable<br>release: missing | Retained hosted and applicable real-stack/browser/security/scale evidence is absent. |
+| `streams.partition_shard_pressure_v1` Partition shard pressure v1 | `functional_unvalidated` | `blocked` | unit | integration: defined_not_run<br>real_stack: missing<br>hosted_ci: missing<br>browser: not_applicable<br>accessibility: not_applicable<br>security: defined_not_run<br>scale: defined_not_run<br>upgrade: not_applicable<br>release: missing | Hosted exact-SHA ES 9.5.7 and scale evidence are absent. |
+| `streams.retention_planning_v1` Retention planning v1 | `functional_unvalidated` | `blocked` | unit | integration: defined_not_run<br>real_stack: missing<br>hosted_ci: missing<br>browser: not_applicable<br>accessibility: not_applicable<br>security: defined_not_run<br>scale: defined_not_run<br>upgrade: not_applicable<br>release: missing | Hosted exact-SHA ES 9.5.7 and scale evidence are absent. |
+| `streams.saturation_intelligence_v1` Saturation intelligence v1 | `functional_unvalidated` | `blocked` | unit | integration: defined_not_run<br>real_stack: missing<br>hosted_ci: missing<br>browser: not_applicable<br>accessibility: not_applicable<br>security: defined_not_run<br>scale: defined_not_run<br>upgrade: not_applicable<br>release: missing | Hosted exact-SHA ES 9.5.7 and scale evidence are absent. |

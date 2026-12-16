@@ -1,0 +1,136 @@
+"""Accuracy checks for the MkDocs site in docs-site/ (see mkdocs.yml)."""
+
+import json
+import re
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+import yaml
+
+ROOT = Path(__file__).resolve().parents[2]
+SITE = ROOT / "docs-site"
+PAGES = sorted(p for p in SITE.rglob("*.md") if "generated" not in p.parts and "includes" not in p.parts)
+BLOB = "https://github.com/Jagadeeshck/DataObs/blob/main/"
+BANNED = ["production-ready", "fully supported", "enterprise-grade", "datadog", "dynatrace", "new relic", "splunk"]
+
+
+def front_matter(text):
+    if text.startswith("---\n"):
+        end = text.index("\n---\n", 4)
+        return yaml.safe_load(text[4:end]) or {}, text[end + 5 :]
+    return {}, text
+
+
+def test_generated_site_fragments_match_renderer():
+    files = sorted((SITE / "generated").glob("*.md"))
+    assert files, "docs-site/generated is empty"
+    before = {f.name: f.read_bytes() for f in files}
+    subprocess.run([sys.executable, "scripts/render_capability_docs.py"], cwd=ROOT, check=True, capture_output=True)
+    after = {f.name: f.read_bytes() for f in sorted((SITE / "generated").glob("*.md"))}
+    assert before == after
+    mark = "<!-- Generated from the machine-readable capability ledger. Do not edit manually. -->"
+    assert all(v.decode().startswith(mark) for v in after.values())
+
+
+def test_pages_do_not_make_banned_claims():
+    problems = []
+    for page in PAGES:
+        fm, body = front_matter(page.read_text())
+        for n, line in enumerate(body.splitlines(), 1):
+            low = line.lower()
+            for word in BANNED:
+                if word in low:
+                    problems.append(f"{page.relative_to(ROOT)}:{n} banned phrase {word!r}")
+            if re.search(r"v?1\.0\.1\b", low):
+                problems.append(f"{page.relative_to(ROOT)}:{n} v1.0.1 is not released")
+            if re.search(r"\bcertified\b", low) and "<!-- claim:" not in line:
+                problems.append(f"{page.relative_to(ROOT)}:{n} 'certified' needs a <!-- claim: ... --> marker")
+    assert not problems, "\n".join(problems)
+
+
+def test_ledger_front_matter_ids_exist():
+    ledger = yaml.safe_load((ROOT / "docs/product/capability-ledger.yaml").read_text())
+    ids = {c["id"] for c in ledger["capabilities"]}
+    for page in PAGES:
+        fm, _ = front_matter(page.read_text())
+        for cid in fm.get("ledger", []) or []:
+            assert cid in ids, f"{page}: unknown capability id {cid}"
+
+
+def test_state_vocabulary_matches_definitions():
+    definitions = (ROOT / "docs/product/capability-status-definitions.md").read_text()
+    ledger = yaml.safe_load((ROOT / "docs/product/capability-ledger.yaml").read_text())
+    states = {c["state"] for c in ledger["capabilities"]}
+    page = (SITE / "concepts/evidence-states.md").read_text()
+    for state in states | {"validated", "scaffold", "deprecated"}:
+        assert f"**{state}**" in definitions
+        assert f"`{state}`" in page
+
+
+def test_repo_links_resolve_and_routes_and_api_paths_exist():
+    routes = (ROOT / "ui/dataobs-console/src/app/routes.ts").read_text()
+    route_paths = set(re.findall(r'path:\s*"([^"]+)"', routes))
+    openapi = set(json.loads((ROOT / "openapi.json").read_text())["paths"])
+    for page in PAGES:
+        text = page.read_text()
+        for target in re.findall(re.escape(BLOB) + r"([^)\s#`\"]+)", text):
+            assert (ROOT / target).exists(), f"{page.relative_to(ROOT)}: missing repo file {target}"
+        if "moved" in front_matter(text)[0].get("claims_reviewed", ""):
+            continue
+        for route in re.findall(r"`(/(?:login|auth/callback|administration/[a-z-]+))`", text):
+            assert route in route_paths, f"{page.relative_to(ROOT)}: unknown Console route {route}"
+        for api in re.findall(r"`(?:GET |POST |PUT |PATCH |DELETE )?(/api/v1/[A-Za-z0-9_/{}.-]+)", text):
+            api = api.split("?")[0]
+            assert api in openapi, f"{page.relative_to(ROOT)}: path not in openapi.json: {api}"
+
+
+def test_version_facts_match_release_files():
+    matrix = yaml.safe_load((ROOT / "docs/release/supported-platform-matrix.yaml").read_text())
+    compat = yaml.safe_load((ROOT / "docs/release/compatibility-matrix.yaml").read_text())
+    manifest = yaml.safe_load((ROOT / "docs/release/beta-1-certification-manifest.yaml").read_text())
+    profile = matrix["supported"][0]
+    es = str(profile["elasticsearch_version"])
+    assert str(manifest["target_elasticsearch_version"]) == es
+    assert str(compat["dataobs_version"]) == str(profile["dataobs_version"])
+    migrations_manifest = (ROOT / "packages/elastic_store/manifest.py").read_text()
+    terminal = str(manifest["terminal_migration"])
+    assert f'"{terminal}"' in migrations_manifest
+    versions = (SITE / "includes/versions.md").read_text()
+    assert f"`{es}`" in versions and f"`{profile['dataobs_version']}`" in versions and f"`{terminal}`" in versions
+    # Non-historical pages must not name another Elasticsearch version.
+    for page in PAGES:
+        fm, body = front_matter(page.read_text())
+        if fm.get("claims_reviewed") == "moved":
+            continue
+        for found in re.findall(r"Elasticsearch(?: / Kibana)?(?: and Kibana)?\s+`?(\d+\.\d+\.\d+)", body):
+            assert found == es, f"{page.relative_to(ROOT)}: Elasticsearch {found} != {es}"
+        for found in re.findall(r"\b(\d{4}_[a-z0-9_]+)\b", body):
+            assert found in {"0001_product_foundation", terminal}, f"{page.relative_to(ROOT)}: migration {found}"
+
+
+def test_status_pages_use_generated_includes_only():
+    page = (SITE / "status/status-by-area.md").read_text()
+    assert '--8<-- "docs-site/generated/status-by-area.md"' in page
+    profile = (SITE / "operator/prerequisites-and-profile.md").read_text()
+    assert '--8<-- "docs-site/generated/platform-profile.md"' in profile
+
+
+def test_workflow_has_no_deploy_or_pages():
+    wf = (ROOT / ".github/workflows/docs-site.yml").read_text()
+    body = "\n".join(line for line in wf.splitlines() if not line.lstrip().startswith("#"))
+    assert "deploy-pages" not in body and "pages: write" not in body and "gh-pages" not in body
+    assert "mkdocs build --strict" in body
+
+
+def test_mkdocs_build_strict(tmp_path):
+    pytest.importorskip("mkdocs")
+    out = tmp_path / "site"
+    result = subprocess.run(
+        [sys.executable, "-m", "mkdocs", "build", "--strict", "-d", str(out)], cwd=ROOT, capture_output=True, text=True
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert (out / "index.html").exists()
+    shutil.rmtree(out, ignore_errors=True)

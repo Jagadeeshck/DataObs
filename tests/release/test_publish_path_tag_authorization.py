@@ -135,6 +135,7 @@ class Registry:
     def __init__(self, *, signed_as: dict | None = None, drift: set | None = None, unsigned: set | None = None):
         self.signed_as, self.drift, self.unsigned = signed_as or {}, drift or set(), unsigned or set()
         self.commands: list[list[str]] = []
+        self.wrapped: set[str] = set()
         self.staged = {i["component"]: i["digest"] for i in non_dry_fixture()["staged_images"]}
         self.chart = non_dry_fixture()["staged_chart"]["digest"]
 
@@ -154,9 +155,16 @@ class Registry:
             assert not re.fullmatch(regexp, signer.replace("refs/heads/main", "refs/heads/feature"))
             digest = self.signed_as.get(component, cmd[2].split("@")[1])
             return json.dumps([{"critical": {"image": {"docker-manifest-digest": digest}}}])
-        if cmd[:2] == ["cosign", "copy"] or cmd[3:4] == ["create"]:
+        if cmd[:2] == ["cosign", "copy"]:
+            return ""
+        if cmd[3:4] == ["create"]:
+            # Real buildx wraps a single source in a new manifest list unless --prefer-index=false is given.
+            if "--prefer-index=false" not in cmd:
+                self.wrapped.add(cmd[5])
             return ""
         if cmd[3:4] == ["inspect"]:
+            if cmd[4] in self.wrapped:
+                return json.dumps("sha256:" + "e" * 64)
             component = cmd[4].split(":")[0].split("/")[-1].removeprefix("dataobs-")
             return json.dumps(
                 "sha256:" + "f" * 64

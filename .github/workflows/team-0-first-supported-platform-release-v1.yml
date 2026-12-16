@@ -92,11 +92,17 @@ jobs:
           output: trivy-report.json
           severity: HIGH,CRITICAL
           exit-code: '0'
-      - name: Enforce vulnerability policy (CRITICAL and fixable HIGH)
+      - name: Enforce vulnerability policy (all CRITICAL)
         uses: aquasecurity/trivy-action@0.35.0
         with:
           image-ref: dataobs-platform-candidate:${{ matrix.component }}
-          severity: HIGH,CRITICAL
+          severity: CRITICAL
+          exit-code: '1'
+      - name: Enforce vulnerability policy (fixable HIGH)
+        uses: aquasecurity/trivy-action@0.35.0
+        with:
+          image-ref: dataobs-platform-candidate:${{ matrix.component }}
+          severity: HIGH
           ignore-unfixed: true
           exit-code: '1'
       - name: Retain scanned image archive, SBOM and scan report

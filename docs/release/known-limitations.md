@@ -33,7 +33,7 @@ Operators who require zero HIGH findings should not deploy `kafka-observer` or `
 ### v1.0.1 policy
 * The release image gate now fails on CRITICAL findings and on HIGH findings that have a fix (`severity: HIGH,CRITICAL`,
   `ignore-unfixed: true`), in both `beta-1-release-candidate.yml` and `team-0-first-supported-platform-release-v1.yml`
-  ("Enforce vulnerability policy (CRITICAL and fixable HIGH)").
+  ("Enforce vulnerability policy (all CRITICAL)" and "Enforce vulnerability policy (fixable HIGH)").
 * HIGH findings with no upstream fix are not blocked. They stay recorded in each image's `trivy-report.json`.
 * `scanner-worker` CVE-2026-150246 still applies to that unreleased image; it is not addressed in v1.0.1.
 * The v1.0.1 image scan results come from the hosted reports of the release commit, not from this file.

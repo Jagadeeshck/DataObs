@@ -1,17 +1,49 @@
+"""The active readiness view says GO only for a supported profile with complete release-commit evidence."""
+
+import copy
+
+import pytest
 import yaml
 
-from scripts.release.current_terminal_migration import migration_report
-from scripts.release.render_current_production_readiness import render
+from scripts.release import render_current_production_readiness as r
+
+MATRIX = yaml.safe_load((r.ROOT / "docs/release/supported-platform-matrix.yaml").read_text())
 
 
-def test_generated_current_state_matches_canonical_source():
-    value = render()
-    assert migration_report()["terminal_migration"] in value
-    assert value == open("docs/release/current-production-readiness.md").read()
+def test_committed_view_is_synchronized():
+    assert (r.ROOT / "docs/release/current-production-readiness.md").read_text() == r.render()
 
 
-def test_stale_migration_and_release_sha_are_detectable():
-    value = render()
-    assert value.replace(migration_report()["terminal_migration"], "stale") != value
-    candidate = yaml.safe_load(open("docs/release/v0.2.0-gate-0-blockers.yaml"))["audited_main_sha"]
-    assert value.replace(candidate, "0" * 40) != value
+def test_released_profile_renders_go_with_its_evidence():
+    entry = MATRIX["supported"][0]
+    assert r.released_profiles(MATRIX) == [entry]
+    assert r._decision(MATRIX).startswith("**GO** for v1.0.0")
+    assert entry["evidence_sha"] in r._platforms(MATRIX)
+
+
+@pytest.mark.parametrize(
+    "path,value",
+    [
+        (("certification_status",), "pending_release_commit_hosted_run"),
+        (("evidence_sha",), None),
+        (("evidence_sha",), "d3e7ed49"),
+        (("evidence_sha",), "Z" * 40),
+        (("evidence_workflow_run_id",), None),
+        (("release", "decision"), "NO_GO"),
+        (("release", "tag"), None),
+        (("release", "release_workflow_run_id"), None),
+    ],
+)
+def test_incomplete_evidence_never_renders_go(path, value):
+    matrix = copy.deepcopy(MATRIX)
+    target = matrix["supported"][0]
+    for key in path[:-1]:
+        target = target[key]
+    target[path[-1]] = value
+    assert r.released_profiles(matrix) == []
+    assert r._decision(matrix) == "**NO_GO**"
+    assert r._platforms(matrix) == "none (`supported: []`)"
+
+
+def test_empty_matrix_is_no_go():
+    assert r._decision({"supported": []}) == "**NO_GO**"

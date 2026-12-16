@@ -1,10 +1,10 @@
 schema_version: "1.0"
-# `supported` stays empty in the repository until a docs change cites hosted evidence for the
-# release commit itself. Evidence is SHA-bound, and this file's own commit is not yet certified.
-# After the release decision is recorded in the GitHub release, a follow-up docs change may add
-# the ephemeral-ci profile below to `supported` with that run's exact SHA and run id.
-supported: []
-unvalidated:
+# A profile is listed under `supported` only with hosted evidence for the released commit itself
+# (exact SHA, workflow run id and attempt) and the GitHub release that recorded the decision.
+# This file is changed after the release; its own commit is not a release commit, and the
+# evidence below certifies the released commit, not this one.
+unvalidated: []
+supported:
   - profile: ephemeral-ci
     dataobs_version: "1.0.0"
     kubernetes_version: "1.30 (single-node Kind with Calico)"
@@ -28,11 +28,19 @@ unvalidated:
     dr_evidence_level: bounded_restore_drill
     certification_workflow: team-0-first-supported-platform-release-v1.yml
     evidence_artifact: team-0-first-supported-platform-release-v1-evidence
-    evidence_sha: null
-    certification_timestamp: null
-    certification_status: pending_release_commit_hosted_run
+    evidence_sha: d3e7ed4935b549e91957e793ca776e059bbc1f60
+    evidence_workflow_run_id: 49811688762
+    evidence_workflow_run_attempt: 2
+    certification_timestamp: "2026-12-16T14:19:46Z"
+    certification_status: hosted_certified_release_commit
+    release:
+      tag: v1.0.0
+      decision: GO
+      github_release: https://github.com/Jagadeeshck/DataObs/releases/tag/v1.0.0
+      release_workflow_run_id: 49838825153
+      release_authorization_run_id: 49835517198
     prior_diagnostic_evidence_not_release_evidence:
       sha: e6f87afa555a41f165c8692657a087064813aa9c
       workflow_run_id: 49477288130
-      note: "Passed on the frozen S4 commit before this documentation change. It does not certify the release commit."
+      note: "Passed on the frozen S4 commit before the release. It does not certify the release commit."
     limits: docs/release/known-limitations.md

@@ -40,6 +40,8 @@ def test_pages_do_not_make_banned_claims():
     for page in PAGES:
         fm, body = front_matter(page.read_text())
         for n, line in enumerate(body.splitlines(), 1):
+            if line.startswith("--8<--"):
+                continue
             low = line.lower()
             for word in BANNED:
                 if word in low:
@@ -118,6 +120,47 @@ def test_status_pages_use_generated_includes_only():
     assert '--8<-- "docs-site/generated/platform-profile.md"' in profile
 
 
+def _ledger_ids():
+    ledger = yaml.safe_load((ROOT / "docs/product/capability-ledger.yaml").read_text())
+    return [c["id"] for c in ledger["capabilities"]]
+def test_per_capability_fragments_exist_for_every_ledger_id():
+    names = {f.name for f in (SITE / "generated").glob("capability-*.md")}
+    assert names == {f"capability-{cid}.md" for cid in _ledger_ids()}
+def test_pages_embed_the_generated_fragment_for_each_ledger_id_they_declare():
+    problems = []
+    for page in PAGES:
+        fm, body = front_matter(page.read_text())
+        for cid in fm.get("ledger", []) or []:
+            if f'--8<-- "docs-site/generated/capability-{cid}.md"' not in body:
+                problems.append(f"{page.relative_to(ROOT)}: declares {cid} without embedding its status table")
+    assert not problems, "\n".join(problems)
+def test_user_guide_pages_have_status_routes_and_evidence_gaps():
+    routes = set(re.findall(r'path:\s*"([^"]+)"', (ROOT / "ui/dataobs-console/src/app/routes.ts").read_text()))
+    pages = [p for p in (SITE / "user-guide").glob("*.md") if p.name != "index.md"]
+    assert len(pages) == 15
+    problems = []
+    for page in pages:
+        fm, body = front_matter(page.read_text())
+        if not fm.get("ledger"):
+            problems.append(f"{page.name}: no ledger ids in front matter")
+        if "## Evidence gaps" not in body or "## Evidence status" not in body:
+            problems.append(f"{page.name}: missing Evidence status or Evidence gaps section")
+        for route in re.findall(r"`(/[a-z][A-Za-z0-9/:_-]*|/)`", body):
+            if route.startswith("/api/"):
+                continue
+            if route not in routes:
+                problems.append(f"{page.name}: route {route} is not in routes.ts")
+    assert not problems, "\n".join(problems)
+def test_operator_pages_do_not_call_connectors_supported_and_wiki_is_removed():
+    assert not (ROOT / "docs/wiki").exists()
+    daily = (SITE / "operator/daily-operations.md").read_text()
+    assert "No capability-ledger entry exists for ServiceNow" in daily
+    ledger_text = (ROOT / "docs/product/capability-ledger.yaml").read_text().lower()
+    assert "servicenow" not in ledger_text
+    for page in sorted((SITE / "user-guide").glob("*.md")):
+        for n, line in enumerate(page.read_text().splitlines(), 1):
+            if re.search(r"\b(is|are) (fully )?supported\b", line, re.I):
+                assert "not" in line.lower(), f"{page.name}:{n} possible supported claim"
 def test_workflow_has_no_deploy_or_pages():
     wf = (ROOT / ".github/workflows/docs-site.yml").read_text()
     body = "\n".join(line for line in wf.splitlines() if not line.lstrip().startswith("#"))

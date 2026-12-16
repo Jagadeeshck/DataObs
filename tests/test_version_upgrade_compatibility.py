@@ -121,3 +121,16 @@ def test_openapi_routes():
     old = {"paths": {"/a": {"get": {}}}}
     assert compare_openapi(old, {"paths": {"/a": {"get": {}}, "/b": {"get": {}}}})["classification"] == "non_breaking"
     assert compare_openapi(old, {"paths": {}})["classification"] == "breaking"
+
+
+def test_advisor_for_the_v1_0_0_to_v1_0_1_pair_needs_the_evidence_keys(monkeypatch):
+    """The advisor logic is unchanged: readiness for the certified pair still needs every evidence key and never comes from policy files."""
+    monkeypatch.setattr("src.platform_lifecycle.compatibility.classify_version", lambda *x: SupportState.SUPPORTED)
+    evidence = complete_evidence()
+    assert assess_upgrade(profile("1.0.0"), profile("1.0.1"), evidence).state == ReadinessState.READY
+    empty = assess_upgrade(profile("1.0.0"), profile("1.0.1"), {})
+    assert empty.state != ReadinessState.READY and empty.reason_codes
+    for key in ("migration_graph", "restore_validated", "certification_passed"):
+        broken = complete_evidence()
+        broken[key] = False
+        assert assess_upgrade(profile("1.0.0"), profile("1.0.1"), broken).state != ReadinessState.READY

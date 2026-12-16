@@ -1,6 +1,10 @@
+---
+claims_reviewed: moved
+---
+
 # Certification and the local pipeline runner
 
-How DataObs is certified for release, and how to reproduce that certification
+How DataObs is certified for release, and how to reproduce that certification <!-- claim: negated-or-quoted -->
 locally against a real Elasticsearch 9.5.7 stack.
 
 ## Why real-stack certification matters
@@ -30,7 +34,7 @@ it is **not** release evidence — it is self-run and unverified.
 ### 2. Hosted exact-SHA certification (release evidence of record)
 
 The authoritative gate ledger
-[`docs/release/team-0-release-gates-v1.yaml`](../release/team-0-release-gates-v1.yaml)
+[`docs/release/team-0-release-gates-v1.yaml`](https://github.com/Jagadeeshck/DataObs/blob/main/docs/release/team-0-release-gates-v1.yaml)
 defines **29 mandatory Team 0 gates**. Every gate's `evidence_source` is a
 *retained exact-SHA hosted/candidate artifact*, accepted by an independent
 verifier. A gate with no such artifact is `PENDING`
@@ -96,7 +100,7 @@ The Helm-on-Kubernetes gate runs via the packaging scripts
 `helm_upgrade_test.sh`) on a local Kind cluster: build + push API/Console images,
 install the chart against a real Elasticsearch 9.5.7, run the smoke, then a
 rolling upgrade and rollback. See
-[`.github/workflows/beta-deployment-packaging.yml`](../../.github/workflows/beta-deployment-packaging.yml)
+[`.github/workflows/beta-deployment-packaging.yml`](https://github.com/Jagadeeshck/DataObs/blob/main/.github/workflows/beta-deployment-packaging.yml)
 for the canonical flow.
 
 ### Browser gate

@@ -92,3 +92,6 @@ README-KIRO.md
 /artifacts/e2e-signal-path/
 /artifacts/local/
 /artifacts/migrations-incidents/
+
+# MkDocs build output
+site/

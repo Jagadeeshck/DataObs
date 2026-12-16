@@ -1,0 +1,11 @@
+# Documentation site build (mkdocs build --strict). Exact pins; see .github/workflows/docs-site.yml.
+# Not covered by the pip-audit job, which audits requirements-ci.txt only.
+mkdocs==1.6.1
+mkdocs-material==9.7.7
+# Planned for the API reference page (not enabled in mkdocs.yml yet).
+mkdocs-swagger-ui-tag==0.8.1
+pymdown-extensions==14.0
+Markdown==3.11.4
+Pygments==2.21.0
+Jinja2==3.1.6
+PyYAML==6.0.5

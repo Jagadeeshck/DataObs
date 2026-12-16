@@ -1,0 +1,72 @@
+site_name: DataObs documentation
+site_description: Documentation for the DataObs data observability platform
+repo_url: https://github.com/Jagadeeshck/DataObs
+edit_uri: edit/main/docs-site/
+docs_dir: docs-site
+site_dir: site
+strict: true
+# Internal-only fragments are included with pymdownx.snippets, not published as pages.
+exclude_docs: |
+  includes/
+  generated/
+theme:
+  name: material
+  features:
+    - navigation.sections
+    - navigation.top
+    - content.code.copy
+    - search.suggest
+validation:
+  nav:
+    omitted_files: warn
+    not_found: warn
+    absolute_links: warn
+  links:
+    not_found: warn
+    anchors: warn
+    absolute_links: warn
+    unrecognized_links: warn
+markdown_extensions:
+  - admonition
+  - attr_list
+  - tables
+  - toc:
+      permalink: true
+  - pymdownx.superfences
+  - pymdownx.snippets:
+      base_path: ["."]
+      check_paths: true
+plugins:
+  - search
+nav:
+  - Home: index.md
+  - Getting started:
+      - Overview: getting-started/overview.md
+      - Local demo: getting-started/quickstart-local.md
+      - First login and tenancy: getting-started/first-login-and-tenancy.md
+  - Concepts:
+      - Product pillars: concepts/pillars.md
+      - Evidence states: concepts/evidence-states.md
+      - Evidence and honesty: concepts/evidence-and-honesty.md
+      - Tenancy and environments: concepts/tenancy-environments.md
+      - Glossary: concepts/glossary.md
+  - Operator guide:
+      - Install:
+          - Platform profile and prerequisites: operator/prerequisites-and-profile.md
+          - Install with Helm: operator/helm-install.md
+          - External Elasticsearch: operator/external-elasticsearch.md
+          - OIDC and Keycloak: operator/oidc-keycloak.md
+      - Upgrade:
+          - Upgrade: operator/upgrade.md
+          - Rollback: operator/rollback.md
+      - Security:
+          - Security hardening: operator/security-hardening.md
+      - Releases:
+          - Release candidate v1.0.0 (history): operator/release-v1.0.0.md
+          - Certification and the local pipeline: operator/certification-and-local-pipeline.md
+  - User guide:
+      - user-guide/index.md
+  - API guide:
+      - api/index.md
+  - Capability status:
+      - status/status-by-area.md

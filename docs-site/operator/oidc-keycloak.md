@@ -21,7 +21,7 @@ The identity provider must issue both, or every request is refused.
 
 | Item | Detail |
 |---|---|
-| Scope `dataobs` | Default of `auth.oidc.required_scopes` (`DATAOBS_OIDC_REQUIRED_SCOPES`). A token without it gets HTTP 401 with reason `required_scope_missing`. Define the scope at the provider and assign it to the Console client as a default scope, or sign-in fails with `invalid_scope`. |
+| Scope `dataobs` | Set to `[dataobs]` by the shipped `config/dataobs.yaml` for `auth.oidc.required_scopes` (`DATAOBS_OIDC_REQUIRED_SCOPES`). The code default in `src/config/settings.py` is empty, so without that config no scope check applies. A token without it gets HTTP 401 with reason `required_scope_missing`. Define the scope at the provider and assign it to the Console client as a default scope, or sign-in fails with `invalid_scope`. |
 | Claim `dataobs_access` | Name set by `DATAOBS_OIDC_TENANTS_CLAIM`. A JSON array whose entries are a tenant id string or an object like `{"tenant_id": "tenant-a", "environments": ["production"]}`. |
 
 An account that must have no tenant access still needs a non-empty value that names no real tenant, because some providers omit empty claims. Example: `{"tenant_id": "platform-no-tenant", "environments": []}`.

@@ -1,6 +1,6 @@
 # External Elasticsearch
 
-DataObs uses an externally managed Elasticsearch. The chart never deploys it. The version in the release evidence is `9.5.7`; compatibility with other versions is not certified. Other major versions are marked incompatible in `docs/release/compatibility-matrix.yaml`. <!-- claim: negated-or-quoted -->
+DataObs uses an externally managed Elasticsearch. The chart never deploys it. The version in the release evidence is `9.5.7`; compatibility with other versions is not certified. Elasticsearch 8.x is marked incompatible and no other version is listed in `docs/release/compatibility-matrix.yaml`. <!-- claim: negated-or-quoted -->
 
 ## Requirements
 

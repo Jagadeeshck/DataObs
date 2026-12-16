@@ -130,12 +130,12 @@ def test_select_cli_reads_downloaded_artifact_layout(tmp_path: Path) -> None:
 
 
 class Registry:
-    """In-memory cosign/imagetools stand-in keyed by the S5 staged digests."""
+    """Stateful in-memory cosign/imagetools stand-in keyed by the S5 staged digests."""
 
     def __init__(self, *, signed_as: dict | None = None, drift: set | None = None, unsigned: set | None = None):
         self.signed_as, self.drift, self.unsigned = signed_as or {}, drift or set(), unsigned or set()
         self.commands: list[list[str]] = []
-        self.wrapped: set[str] = set()
+        self.tags: dict[str, str] = {}
         self.staged = {i["component"]: i["digest"] for i in non_dry_fixture()["staged_images"]}
         self.chart = non_dry_fixture()["staged_chart"]["digest"]
 
@@ -159,18 +159,14 @@ class Registry:
             return ""
         if cmd[3:4] == ["create"]:
             # Real buildx wraps a single source in a new manifest list unless --prefer-index=false is given.
-            if "--prefer-index=false" not in cmd:
-                self.wrapped.add(cmd[5])
+            wrapped = "sha256:" + "e" * 64
+            self.tags[cmd[cmd.index("--tag") + 1]] = cmd[-1].split("@")[1] if "--prefer-index=false" in cmd else wrapped
             return ""
         if cmd[3:4] == ["inspect"]:
-            if cmd[4] in self.wrapped:
-                return json.dumps("sha256:" + "e" * 64)
+            if cmd[4] not in self.tags:
+                raise subprocess.CalledProcessError(1, cmd, stderr=f"ERROR: {cmd[4]}: not found")
             component = cmd[4].split(":")[0].split("/")[-1].removeprefix("dataobs-")
-            return json.dumps(
-                "sha256:" + "f" * 64
-                if component in self.drift
-                else self.chart if component == "dataobs" else self.staged[component]
-            )
+            return json.dumps("sha256:" + "f" * 64 if component in self.drift else self.tags[cmd[4]])
         raise AssertionError(cmd)
 
 
@@ -187,7 +183,7 @@ def test_promotion_copies_exactly_the_s5_staged_digests() -> None:
         assert r["tags"] == ["1.0.0-rc.1", f"sha-{SHA}"] and r["image"].startswith("ghcr.io/jagadeeshck/dataobs-")
     for command in registry.commands:
         if command[:2] == ["cosign", "copy"]:
-            assert "/dataobs-staging/" in command[2] and "@sha256:" in command[2]
+            assert "/dataobs-staging/" in command[-2] and "@sha256:" in command[-2]
 
 
 def test_digest_mismatch_unsigned_or_requested_drift_writes_nothing() -> None:

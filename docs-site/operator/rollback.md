@@ -15,4 +15,4 @@ The supported-platform evidence records a `helm rollback` to the pre-upgrade rev
 
 ## If a migration fails
 
-Retain the migration Job logs. Do not edit a released migration. See [`docs/operations/elasticsearch-migrations.md`](https://github.com/Jagadeeshck/DataObs/blob/main/docs/operations/elasticsearch-migrations.md). A dedicated migration-failure runbook exists in the repository (`docs/operations/`) and will be summarized in a later page of this guide.
+Retain the migration Job logs. Do not edit a released migration. See [`docs/operations/elasticsearch-migrations.md`](https://github.com/Jagadeeshck/DataObs/blob/main/docs/operations/elasticsearch-migrations.md). See [Troubleshooting](troubleshooting.md) for the migration-failure runbook.

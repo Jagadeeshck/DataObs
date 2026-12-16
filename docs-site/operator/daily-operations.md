@@ -1,3 +1,11 @@
+---
+claims_reviewed: moved
+---
+> Moved from the former `docs/wiki/operations-wiki.md`. The text below is kept as written.
+
+!!! warning "Status of the tools named on this page"
+    This page lists routine tasks, not capabilities. No capability-ledger entry exists for ServiceNow, so a ServiceNow incident push is not a supported or evidenced integration. Elasticsearch ML anomaly review is not a validated capability either: the quality monitor ML detector is part of `monitoring.runtime`, and the ledger lists that capability as `functional_unvalidated` with release readiness `blocked`. The `monitor-runtime` worker is opt-in and not part of the v1.0.0 supported platform ([known limitations](known-limitations.md)). Check [Capability status](../status/status-by-area.md) before relying on any step.
+
 # DataObs Operations Wiki
 
 ## What operators do daily

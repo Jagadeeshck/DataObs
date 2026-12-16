@@ -81,6 +81,8 @@ def render_docs_site(d, caps, counts):
         lines += ["", f"### {domain}", ""] + capability_table(group)
         frag = [MARK, ""] + capability_table(group)
         (SITE_OUT / f"domain-{domain}.md").write_text("\n".join(frag) + "\n")
+    for c in caps:
+        (SITE_OUT / f"capability-{c['id']}.md").write_text("\n".join([MARK, ""] + capability_table([c])) + "\n")
     (SITE_OUT / "status-by-area.md").write_text("\n".join(lines) + "\n")
     m = yaml.safe_load(MATRIX.read_text())
     prof = [MARK, "", "Source: `docs/release/supported-platform-matrix.yaml`.", ""]

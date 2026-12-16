@@ -1,0 +1,46 @@
+---
+ledger: [platform.deployment]
+---
+# Known limitations
+This page restates [`docs/release/known-limitations.md`](https://github.com/Jagadeeshck/DataObs/blob/main/docs/release/known-limitations.md) for the v1.0.0 release. If the two disagree, the repository file is authoritative. Nothing here declares a release decision.
+
+## Evidence status
+--8<-- "docs-site/generated/capability-platform.deployment.md"
+
+## Scope of the release evidence
+- One profile: `ephemeral-ci`. A single-node Kind cluster on a hosted runner, an external Elasticsearch with TLS and authentication, and a Keycloak identity provider. It is not a production or customer environment.
+- Single node, small capacity, non-HA. No multi-node, multi-zone, HA or cloud-provider behavior is claimed.
+- Upgrade evidence is same-version only. There is no N-1 upgrade. Rollback is classified `rollback_not_applicable_first_release`. The upgrade phase also records a rolling restart and a `helm rollback` of Kubernetes resources, not Elasticsearch migrations.
+- Disaster recovery is a bounded restore-to-clean-environment drill with no RPO or RTO claim.
+- `independently_verified: true` means a separate workflow job re-verified the artifacts. It does not mean an outside organization verified them.
+- Supported images: `api`, `console`, `quality-worker`, `pathway-worker`, `kafka-observer`.
+
+## Not covered
+- Development, `standard-ha` and `production-ha` topologies are unvalidated.
+- Capacity profiles other than small have no retained measurements.
+- Cloud, multi-zone, cross-cluster and cross-region topologies are unsupported.
+- No predecessor release exists, so there is no N-1 guarantee before the first upgrade after v1.0.0.
+- The platform decision does not cover every capability. Capability states are in [Capability status](../status/status-by-area.md).
+- Provider-specific and cloud or database connector support is not claimed.
+
+## Static evidence
+Some security controls rest on evidence of class `hosted_static` (contract tests, configuration review, secret scan, workflow and dependency reports). Such evidence shows that the scanned configuration and code had no findings. It does not show runtime behavior, and an empty scan result is not proof of scanner coverage. See [`evidence-classes.md`](https://github.com/Jagadeeshck/DataObs/blob/main/docs/security/evidence-classes.md).
+
+## Known image vulnerabilities
+A scan of the v1.0.0 images found no HIGH or CRITICAL findings in `api`, `console` and `quality-worker`. `kafka-observer` and `pathway-worker` each had 11 HIGH findings in Debian OpenSSL packages. The release gate enforces CRITICAL findings only. Operators who require zero HIGH findings should not deploy `kafka-observer` or `pathway-worker` from this release. The repository file names the CVE identifiers and says a later patch release is intended. That release is not published, and this documentation does not describe it as released.
+
+## No API surface for credential and recovery actions
+v1.0.0 has no API endpoint for credential or recovery actions. They are operator procedures: [Credential rotation](credential-rotation.md), [Backup and restore](backup-restore.md), [Disaster recovery](disaster-recovery.md).
+
+## Opt-in components outside the supported platform
+- `monitor-runtime`: disabled by default (`monitorRuntime.enabled: false`). It reports not ready until a production observation provider exists. The ledger keeps `monitoring.runtime` at release readiness `blocked`. Automated monitors are not a v1.0.0 platform claim.
+- `scanner-worker`: disabled by default (`scannerWorker.enabled: false`). The chart mounts no scanner configuration, so the worker exits with `FileNotFoundError` and crash-loops. No scanner or database-connector support claim is made.
+
+## Identity provider requirements
+- The API requires the `dataobs` scope and reads tenant access from the `dataobs_access` claim. Without them every request returns 401 and Console sign-in can fail with `invalid_scope`.
+- The access token needs `sub`, `exp`, `iat`, `iss` and `aud`.
+- Strong authentication for privileged actions needs the `acr` and `auth_time` claims.
+- Only the Keycloak test realm was exercised. No identity-provider compatibility claim is made.
+
+## Authorization model
+Authorization uses identity-provider claims only. Role bindings are stored but inert. See [Privileged access](privileged-access.md).

@@ -177,3 +177,24 @@ def test_mkdocs_build_strict(tmp_path):
     assert result.returncode == 0, result.stdout + result.stderr
     assert (out / "index.html").exists()
     shutil.rmtree(out, ignore_errors=True)
+def test_openapi_is_not_copied_and_hook_points_at_root_file():
+    assert not list(SITE.rglob("openapi.json"))
+    hook = (SITE / "hooks/openapi_source.py").read_text()
+    assert 'ROOT / "openapi.json"' in hook and "parents[2]" in hook
+    assert "swagger-ui" in (ROOT / "mkdocs.yml").read_text()
+def test_built_site_serves_byte_identical_openapi(tmp_path):
+    pytest.importorskip("mkdocs")
+    subprocess.run(
+        [sys.executable, "-m", "mkdocs", "build", "--strict", "-q", "-d", str(tmp_path / "site")],
+        cwd=ROOT,
+        check=True,
+        capture_output=True,
+    )
+    assert (tmp_path / "site/api/openapi.json").read_bytes() == (ROOT / "openapi.json").read_bytes()
+def test_wiki_landing_links_resolve():
+    text = (ROOT / "docs/wiki-landing/Home.md").read_text()
+    targets = re.findall(re.escape(BLOB) + r"([^)\s#]+)", text)
+    assert targets
+    for target in targets:
+        assert (ROOT / target).exists(), f"missing {target}"
+    assert "http" not in text.replace(BLOB, "")

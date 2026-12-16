@@ -23,7 +23,8 @@ import yaml  # type: ignore[import-untyped]
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
-from scripts.release import upgrade_source, validate_compatibility_policy as policy  # noqa: E402
+from scripts.release import upgrade_source  # noqa: E402
+from scripts.release import validate_compatibility_policy as policy
 from scripts.release.local_evidence import local_evidence_reasons  # noqa: E402
 from scripts.release.verify_upgrade_certification import KIND, WORKFLOW_FILE, sha256_file  # noqa: E402
 

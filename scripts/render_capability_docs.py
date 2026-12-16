@@ -84,6 +84,28 @@ def render_docs_site(d, caps, counts):
     for c in caps:
         (SITE_OUT / f"capability-{c['id']}.md").write_text("\n".join([MARK, ""] + capability_table([c])) + "\n")
     (SITE_OUT / "status-by-area.md").write_text("\n".join(lines) + "\n")
+    api = [
+        MARK,
+        "",
+        "Source: `implementation.api_paths` in `docs/product/capability-ledger.yaml`. Entries prefixed `planned:` are not implemented endpoints.",
+        "",
+        "| Capability | State | Release readiness | API paths |",
+        "|---|---|---|---|",
+    ]
+    for c in caps:
+        paths = c["implementation"]["api_paths"]
+        if paths:
+            cells = [
+                f"`{c['id']}` {c['name']}",
+                f"`{c['state']}`",
+                f"`{c['release_readiness']}`",
+                "<br>".join(
+                    f"planned (not implemented): `{x[len('planned:'):]}`" if x.startswith("planned:") else f"`{x}`"
+                    for x in paths
+                ),
+            ]
+            api.append("| " + " | ".join(esc(x) for x in cells) + " |")
+    (SITE_OUT / "api-capabilities.md").write_text("\n".join(api) + "\n")
     m = yaml.safe_load(MATRIX.read_text())
     prof = [MARK, "", "Source: `docs/release/supported-platform-matrix.yaml`.", ""]
     unvalidated = m.get("unvalidated") or []

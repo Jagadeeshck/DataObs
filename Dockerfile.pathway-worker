@@ -2,6 +2,10 @@ FROM python:3.11-slim
 LABEL org.opencontainers.image.licenses="LicenseRef-Proprietary" \
       org.opencontainers.image.vendor="KJC InfoTech Limited"
 WORKDIR /app
+# Apply Debian security updates for packages in the base image (e.g. OpenSSL CVE-2026-107494,
+# CVE-2026-124709) so the image does not ship OS packages with published fixes.
+RUN apt-get update && apt-get upgrade -y --no-install-recommends && \
+    rm -rf /var/lib/apt/lists/*
 
 # Upgrade base-image bundled setuptools/wheel/jaraco.context in place to remediate
 # Trivy CVE-2026-23949 (jaraco.context) and CVE-2026-24049 (wheel). pip handles

@@ -322,11 +322,101 @@ def test_a_different_recorded_predecessor_is_not_overwritten(repo: Path) -> None
     assert _snapshot(repo) == before
 
 
-def test_cli_dry_run_and_refusal(repo: Path, capsys: pytest.CaptureFixture[str]) -> None:
+def _run(**over: Any) -> dict[str, Any]:
+    run = {
+        "id": int(RUN_ID),
+        "head_sha": SHA,
+        "status": "completed",
+        "event": "workflow_dispatch",
+        "path": ".github/workflows/team-0-upgrade-certification-v1.yml",
+        "conclusion": "success",
+        "run_attempt": 1,
+        "repository": {"full_name": "o/r"},
+    }
+    run.update(over)
+    return run
+
+
+def _zip(repo: Path, epath: Path, vpath: Path) -> bytes:
+    import io
+    import zipfile
+
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as z:
+        z.write(epath, "upgrade-certification.json")
+        z.write(vpath, "upgrade-verification.json")
+    return buf.getvalue()
+
+
+def _fetch(tmp_path: Path, repo: Path, run: dict[str, Any], *, artifacts: list | None = None):
     epath, vpath = _write(repo, _evidence(repo))
-    # real git ancestry check is exercised against the repository: the fake sha is not an ancestor, so the CLI refuses
-    assert rec.main(["--evidence", str(epath), "--verification", str(vpath), "--root", str(ROOT)]) == 1
-    assert "REFUSED" in capsys.readouterr().err
+    data = _zip(repo, epath, vpath)
+    arts = (
+        [{"name": rec.policy.UPGRADE_ARTIFACT, "workflow_run": {"id": run["id"]}}] if artifacts is None else artifacts
+    )
+    dest = tmp_path / "dl"
+    dest.mkdir()
+    return rec.fetch_run_evidence(
+        RUN_ID,
+        repository="o/r",
+        target_sha=SHA,
+        get_run=lambda _: run,
+        list_artifacts=lambda _: arts,
+        fetch=lambda _: data,
+        dest=dest,
+    )
+
+
+def test_a_qualifying_run_yields_its_artifact_files(repo: Path, tmp_path: Path) -> None:
+    epath, vpath = _fetch(tmp_path, repo, _run())
+    assert json.loads(epath.read_text())["workflow"]["run_id"] == RUN_ID and vpath.exists()
+
+
+@pytest.mark.parametrize(
+    "over,needle",
+    [
+        ({"path": ".github/workflows/other.yml"}, "missing_qualifying_run"),
+        ({"head_sha": "b" * 40}, "missing_qualifying_run"),
+        ({"event": "push"}, "missing_qualifying_run"),
+        ({"repository": {"full_name": "x/y"}}, "missing_qualifying_run"),
+        ({"conclusion": "failure"}, "run_conclusion_not_success"),
+    ],
+)
+def test_a_run_that_does_not_qualify_is_rejected(repo: Path, tmp_path: Path, over: dict, needle: str) -> None:
+    with pytest.raises(rec.RecordError, match=needle):
+        _fetch(tmp_path, repo, _run(**over))
+
+
+def test_a_run_without_the_artifact_is_rejected(repo: Path, tmp_path: Path) -> None:
+    with pytest.raises(rec.RecordError, match="artifact_missing_or_ambiguous"):
+        _fetch(tmp_path, repo, _run(), artifacts=[])
+
+
+def test_a_fetched_run_for_another_id_is_rejected(repo: Path, tmp_path: Path) -> None:
+    with pytest.raises(rec.RecordError, match="does not match"):
+        _fetch(tmp_path, repo, _run(id=999))
+
+
+def test_evidence_not_matching_the_fetched_run_is_refused(repo: Path) -> None:
+    epath, vpath = _write(repo, _evidence(repo))
+    with pytest.raises(rec.RecordError, match="run id differs"):
+        rec.record(repo, epath, vpath, is_ancestor=lambda s: True, run_id="1", target_sha=SHA)
+    with pytest.raises(rec.RecordError, match="target sha differs"):
+        rec.record(repo, epath, vpath, is_ancestor=lambda s: True, run_id=RUN_ID, target_sha="c" * 40)
+
+
+def test_cli_rejects_hand_crafted_files_and_needs_a_run(
+    repo: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    epath, vpath = _write(repo, _evidence(repo))
+    with pytest.raises(SystemExit):  # no run id: caller-supplied files are not an accepted input
+        rec.main(["--evidence", str(epath), "--verification", str(vpath), "--root", str(repo)])
+    monkeypatch.setenv("GH_TOKEN", "x")
+    monkeypatch.setattr(rec, "_get_json", lambda *a, **k: _run(conclusion="failure"))
+    before = _snapshot(repo)
+    code = rec.main(["--run-id", RUN_ID, "--repository", "o/r", "--target-sha", SHA, "--root", str(repo), "--write"])
+    assert code == 1 and "REFUSED" in capsys.readouterr().err
+    assert _snapshot(repo) == before
     assert rec.git_ancestor("0" * 40, root=ROOT) is False
     assert copy.deepcopy(rec.PREVIOUS_LINE) in (ROOT / "docs/release/compatibility-matrix.yaml").read_text()
 

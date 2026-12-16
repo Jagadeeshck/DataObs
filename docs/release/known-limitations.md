@@ -1,10 +1,10 @@
-# Known limitations: DataObs v1.0.0
-This document states what the v1.0.0 release evidence covers and what it does not. The GO/NO_GO decision is determined by the hosted certification of the release commit and recorded in the GitHub release. Nothing in this file declares GO. A capability or platform claim is valid only where hosted evidence for the release commit supports it.
+# Known limitations: DataObs v1.0.1
+The v1.0.0 limitations are carried forward unless stated otherwise below. This document states what the release evidence covers and what it does not. The GO/NO_GO decision is determined by the hosted certification of the release commit and recorded in the GitHub release. Nothing in this file declares GO. A capability or platform claim is valid only where hosted evidence for the release commit supports it.
 ## Certified scope (ephemeral-ci)
 The supported-platform evidence describes one profile, `ephemeral-ci`, and nothing larger.
 * Infrastructure: a single-node Kind 1.30 cluster with Calico on a GitHub-hosted runner, an external Elasticsearch 9.5.7 with TLS and authentication, and a Keycloak identity provider. It is not a production or customer environment.
 * Single node, small capacity, non-HA. No multi-node, multi-zone, HA or cloud-provider behavior is claimed.
-* Upgrade evidence is same-version only (`upgrade_source: null`). There is no N-1 upgrade, and rollback is classified `rollback_not_applicable_first_release`. The supported-platform upgrade phase additionally records a rolling restart and a `helm rollback` to the pre-upgrade revision of the same chart version (Kubernetes resources only; Elasticsearch migrations are not reversed).
+* Supported-platform upgrade evidence is same-version only (`upgrade_source: null`). A v1.0.0 -> v1.0.1 upgrade is covered only by the separate hosted upgrade certification (`team-0-upgrade-certification-v1.yml`) and only for the exact digests it records. No N-1 claim exists beyond v1.0.0 -> v1.0.1, and there is no downgrade or rollback guarantee beyond the Kubernetes-resources rollback that run exercises. For the same-version platform evidence, rollback is classified `rollback_not_applicable_first_release`. The supported-platform upgrade phase additionally records a rolling restart and a `helm rollback` to the pre-upgrade revision of the same chart version (Kubernetes resources only; Elasticsearch migrations are not reversed).
 * Disaster recovery is a bounded restore-to-clean-environment drill. There is no measured RPO or RTO and no RPO/RTO claim.
 * `independently_verified: true` in `supported-platform.json` means a separate workflow job and script (`scripts/release/verify_supported_platform.py`, `verification_scope: separate-job`) re-verified the artifacts. It does not mean verification by a separate organization or person.
 * Supported and signed images: `api`, `console`, `quality-worker`, `pathway-worker` and `kafka-observer`. `monitor-runtime` and `scanner-worker` are opt-in, disabled by default and outside the supported set (see below).
@@ -14,22 +14,29 @@ Some security controls rest on evidence of class `hosted_static` (contract tests
 * Development, standard-ha and production-ha topologies remain unvalidated.
 * Capacity profiles other than small lack retained exact-SHA measurements.
 * Cloud, multi-zone, cross-cluster and cross-region topologies are unsupported.
-* There is no supported predecessor release, so no N-1 guarantee exists before the first upgrade after v1.0.0.
+* A supported predecessor exists only when `docs/release/upgrade-policy.yaml` records hosted upgrade evidence. v1.0.0 is that predecessor for v1.0.1 only after that record exists.
 * DR procedures contain manual and operator boundaries.
 * Functional simulation cannot satisfy hosted HA, recovery, isolation or DR evidence.
 * The platform decision does not certify every Team 1 to Team 5 integration or capability. Capability states stay independently governed in `docs/product/capability-ledger.yaml`. Only the capabilities in `docs/release/beta-1-certification-manifest.yaml` were certified, and `team4.aws-collector` is optional and had no qualifying run.
 * Provider-specific and cloud/database connector support is not claimed (see `scanner-worker` below).
-## Known vulnerabilities at release (HIGH, no CRITICAL)
-The release image policy enforces CRITICAL findings (`beta-1-release-candidate.yml`, "Enforce critical vulnerability
-policy"). HIGH findings are recorded in each image's `trivy-report.json` evidence and do not fail the gate. A Trivy
-0.76.2 scan of the v1.0.0 images (vulnerability DB of 2026-12-16 13:30 UTC, HIGH/CRITICAL, fixed only) found:
+## Known vulnerabilities (HIGH, no CRITICAL at v1.0.0)
+### v1.0.0 findings (fixed in v1.0.1)
+The v1.0.0 image policy enforced CRITICAL findings only; HIGH findings were recorded in each image's `trivy-report.json`
+and did not fail the gate. A Trivy 0.76.2 scan of the v1.0.0 images (vulnerability DB of 2026-12-16 13:30 UTC,
+HIGH/CRITICAL, fixed only) found:
 * `api`, `console`, `quality-worker`: no HIGH or CRITICAL findings.
 * `kafka-observer`, `pathway-worker`: 11 HIGH findings each in Debian OpenSSL packages (`libssl3t64`, `openssl`,
   `openssl-provider-legacy`; CVE-2026-107494, CVE-2026-124709). Fixed package versions exist.
 * `scanner-worker` (not released, see below): HIGH CVE-2026-150246 in `login.defs`/`passwd` (shadow-utils).
-These were published after or near certification and are fixed upstream. A v1.0.1 patch release rebuilds the images on
-updated base packages. Until then, operators who require zero HIGH findings should not deploy `kafka-observer` or
-`pathway-worker` from v1.0.0.
+v1.0.1 rebuilds `kafka-observer` and `pathway-worker` with `apt-get upgrade` to pick up the fixed OpenSSL packages.
+Operators who require zero HIGH findings should not deploy `kafka-observer` or `pathway-worker` from v1.0.0.
+### v1.0.1 policy
+* The release image gate now fails on CRITICAL findings and on HIGH findings that have a fix (`severity: HIGH,CRITICAL`,
+  `ignore-unfixed: true`), in both `beta-1-release-candidate.yml` and `team-0-first-supported-platform-release-v1.yml`
+  ("Enforce vulnerability policy (CRITICAL and fixable HIGH)").
+* HIGH findings with no upstream fix are not blocked. They stay recorded in each image's `trivy-report.json`.
+* `scanner-worker` CVE-2026-150246 still applies to that unreleased image; it is not addressed in v1.0.1.
+* The v1.0.1 image scan results come from the hosted reports of the release commit, not from this file.
 ## Credential and recovery actions have no API surface
 v1.0.0 exposes no API endpoint that performs credential or recovery actions, and the hosted audit-coverage evidence asserts their absence from the OpenAPI document. These actions are operator procedures (see `docs/operations/credential-rotation.md`, `docs/operations/backup-and-restore.md` and `docs/operations/disaster-recovery.md`). They are not claimed as API features and are not audited through API events.
 ## monitor-runtime is not part of the v1.0.0 supported platform

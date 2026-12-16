@@ -96,3 +96,21 @@ def test_cli_writes_body_and_reports_kind(tmp_path: Path) -> None:
         check=False,
     )  # noqa: S603
     assert done.returncode == 1 and "requires" in done.stderr
+
+
+def test_v101_release_notes_are_final_and_cite_fixed_cves(tmp_path: Path) -> None:
+    prerelease, body = release_body("v1.0.1", ROOT)
+    assert prerelease is False
+    assert body.startswith("# DataObs v1.0.1")
+    assert "CVE-2026-107494" in body and "CVE-2026-124709" in body
+    assert "DRAFT" not in body.upper()
+
+
+def test_v101_cli_writes_body_file(tmp_path: Path) -> None:
+    out = tmp_path / "body.md"
+    subprocess.run(
+        [sys.executable, "scripts/release/release_body.py", "--tag", "v1.0.1", "--body-file", str(out)],
+        cwd=ROOT,
+        check=True,
+    )
+    assert out.read_text().startswith("# DataObs v1.0.1")

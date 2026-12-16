@@ -1,9 +1,9 @@
 schema_version: '1.0'
-dataobs_version: 1.0.0
-# The schema has no state meaning "certified by the hosted run of the release commit".
-# The GitHub release v1.0.0 recorded the hosted decision for commit d3e7ed4935b549e91957e793ca776e059bbc1f60;
-# the certified profile and its evidence are in supported-platform-matrix.yaml.
-release_state: released
+dataobs_version: 1.0.1
+# v1.0.1 is a candidate until its release record exists. The schema has no state meaning
+# "certified by the hosted run of the release commit". The v1.0.0 hosted decision (commit
+# d3e7ed4935b549e91957e793ca776e059bbc1f60) and its certified profile stay in supported-platform-matrix.yaml.
+release_state: candidate
 evidence: docs/release/supported-platform-matrix.yaml
 # Versions below are the ones exercised by the ephemeral-ci platform workflow
 # (.github/workflows/team-0-first-supported-platform-release-v1.yml). Dimension states stay

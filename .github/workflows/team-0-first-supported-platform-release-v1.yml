@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
     inputs:
       target_sha: {description: Exact audited 40-character SHA, required: true, type: string}
-      candidate_version: {description: 'Candidate SemVer (X.Y.Z-rc.N)', required: true, default: 1.0.0-rc.1, type: string}
+      candidate_version: {description: 'Candidate SemVer (X.Y.Z-rc.N)', required: true, default: 1.0.1-rc.1, type: string}
 concurrency:
   group: team-0-first-supported-${{ inputs.candidate_version }}
   cancel-in-progress: false

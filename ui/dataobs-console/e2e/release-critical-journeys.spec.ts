@@ -125,7 +125,7 @@ test.describe("v1.0.0 critical Console journeys", () => {
       page.getByRole("heading", { name: "System information", exact: true }),
     ).toBeVisible();
     await expect(
-      page.getByText("Version: 1.0.0", { exact: true }),
+      page.getByText("Version: 1.0.1", { exact: true }),
     ).toBeVisible();
   });
 

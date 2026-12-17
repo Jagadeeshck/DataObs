@@ -1,4 +1,12 @@
+---
+claims_reviewed: moved
+---
+
 # Release candidate — DataObs v1.0.0-rc.1
+
+!!! info "Historical record"
+    This page is the original release-candidate guide (rc.1), kept for history. DataObs v1.0.0 has since been released: the GitHub release `v1.0.0` recorded decision `GO` for commit `d3e7ed4935b549e91957e793ca776e059bbc1f60` (see `docs/release/supported-platform-matrix.yaml`). The candidate SHA, status text, migration counts and Elasticsearch 9.5.5 local-run notes below describe rc.1 at the time of writing and are not the current release state. For the current platform profile and limits see [Supported platform profile](prerequisites-and-profile.md).
+
 
 A reviewer/operator guide to the current release candidate: what it is, its exact
 provenance, the honest certification status, scope and exclusions, and how to
@@ -6,9 +14,9 @@ install and verify it.
 
 > **Status is not GO.** This page describes a *candidate*. The release decision of
 > record is the machine-generated
-> [`docs/release/current-production-readiness.md`](../release/current-production-readiness.md)
+> [`docs/release/current-production-readiness.md`](https://github.com/Jagadeeshck/DataObs/blob/main/docs/release/current-production-readiness.md)
 > and the gate ledger
-> [`docs/release/team-0-release-gates-v1.yaml`](../release/team-0-release-gates-v1.yaml).
+> [`docs/release/team-0-release-gates-v1.yaml`](https://github.com/Jagadeeshck/DataObs/blob/main/docs/release/team-0-release-gates-v1.yaml).
 > At the time of writing both reflect **NO_GO / no supported platform** pending
 > hosted exact-SHA gate evidence and a protected release-authority GO. Do not
 > treat anything here as a supported-release claim.
@@ -83,13 +91,13 @@ gate passes on the frozen SHA:
 - Firefox/WebKit Console support until the hosted three-engine browser cert passes.
 - Any capability lacking a retained exact-SHA hosted artifact.
 - See also the release-authored
-  [known limitations](../release/known-limitations.md) (authored against the prior
+  [known limitations](https://github.com/Jagadeeshck/DataObs/blob/main/docs/release/known-limitations.md) (authored against the prior
   evaluation; topology/HA/DR/supply-chain gaps still apply until their gates pass).
 
 ## Install and verify locally
 
 The quickest supported local path is the MVP Docker Compose stack. Follow
-[`RELEASE.md`](../../RELEASE.md) for the authoritative steps. In summary:
+[`RELEASE.md`](https://github.com/Jagadeeshck/DataObs/blob/main/RELEASE.md) for the authoritative steps. In summary:
 
 ```sh
 cp .env.mvp.example .env.mvp

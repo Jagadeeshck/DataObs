@@ -520,7 +520,8 @@ jobs:
           python -m pytest
           tests/documentation/test_capability_ledger.py
           tests/documentation/test_generated_capability_docs.py
-          tests/documentation/test_product_claims.py -q
+          tests/documentation/test_product_claims.py
+          tests/documentation/test_docs_site_accuracy.py -q
       - name: Resolve documentation comparison base
         id: docs-base
         env:

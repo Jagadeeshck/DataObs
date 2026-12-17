@@ -63,6 +63,44 @@ def release_tags(ref_name: str, sha: str) -> list[str]:
     return tags
 
 
+def floating_tags(ref_name: str) -> set[str]:
+    """Tags that follow the newest release of their series (``X.Y`` and ``X``); every other release tag is immutable."""
+    match = SEMVER.fullmatch(ref_name)
+    if not match or match.group(4):
+        return set()
+    major, minor, _, _ = match.groups()
+    return {f"{major}.{minor}"} | ({major} if major != "0" else set())
+
+
+def released_versions(run: Runner) -> list[tuple[int, int, int]]:
+    """Final (non-prerelease) release versions from the repository's git tags (``git ls-remote --tags origin``)."""
+    versions = set()
+    for line in run(["git", "ls-remote", "--tags", "origin"]).splitlines():
+        ref = line.split("\t")[-1].strip().removeprefix("refs/tags/").removesuffix("^{}")
+        match = SEMVER.fullmatch(ref)
+        if match and ref.startswith("v") and not match.group(4):
+            major, minor, patch = (int(x) for x in match.groups()[:3])
+            versions.add((major, minor, patch))
+    return sorted(versions)
+
+
+def movable_floating_tags(ref_name: str, versions: list[tuple[int, int, int]]) -> set[str]:
+    """Floating tags this release may set: only those whose series has no released version newer than this one."""
+    match = SEMVER.fullmatch(ref_name)
+    if not match or match.group(4):
+        return set()
+    this = tuple(int(x) for x in match.groups()[:3])
+    if this not in versions:
+        raise PromotionError(f"{ref_name} is not among the repository's release tags")
+    movable = set()
+    for tag in floating_tags(ref_name):
+        parts = tuple(int(x) for x in tag.split("."))
+        newest = max(v for v in versions if v[: len(parts)] == parts)
+        if newest == this:
+            movable.add(tag)
+    return movable
+
+
 def _verify_signed(run: Runner, ref: str, digest: str, repository: str) -> None:
     try:
         out = run(
@@ -137,14 +175,25 @@ def promote(
         for component in COMPONENTS
     ]
     plan.append(("chart", staged_chart, chart, chart_digest))
+    # Immutable tags (X.Y.Z, sha-*) are never overwritten. Floating tags (X.Y, X) move forward only: they are set
+    # only when this release is the newest final release of their series, so re-running an older release never
+    # moves them back; otherwise they are left untouched.
+    floating = floating_tags(ref_name)
+    movable = movable_floating_tags(ref_name, released_versions(run)) if floating else set()
+    tags = [tag for tag in tags if tag not in floating or tag in movable]
     missing: dict[str, list[str]] = {}
+    moving: dict[str, list[str]] = {}
     for _, _, destination, digest in plan:
-        missing[destination] = []
+        missing[destination], moving[destination] = [], []
         for tag in tags:
             current = _resolve(run, f"{destination}:{tag}", sleep)
             if current is None:
                 missing[destination].append(tag)
-            elif current != digest:
+            elif current == digest:
+                continue
+            elif tag in movable:
+                moving[destination].append(tag)
+            else:
                 raise PromotionError(
                     f"{destination}:{tag}: already published with {current}, not the authorized {digest}; "
                     "refusing to overwrite a published tag"
@@ -159,7 +208,7 @@ def promote(
         for tag in missing[destination][:1]:
             _write(run, _tag_cmd(destination, tag, staged), sleep)
         _write(run, ["cosign", "copy", "--only=sig,att", staged, destination], sleep)
-        for tag in missing[destination][1:]:
+        for tag in missing[destination][1:] + moving[destination]:
             _write(run, _tag_cmd(destination, tag, staged), sleep)
         # Phase 4: re-verify the digest behind every tag and the copied signature.
         for tag in tags:

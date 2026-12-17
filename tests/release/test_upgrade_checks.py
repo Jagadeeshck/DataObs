@@ -74,3 +74,26 @@ def test_changed_components():
     new = dict(D, **{"kafka-observer": "sha256:" + "9" * 64})
     assert uc.changed_components(_chain(**D), _chain(**new)) == ["kafka-observer"]
     assert uc.changed_components(_chain(**D), _chain(**D)) == []
+
+
+def test_terminating_pods_are_not_the_running_workload():
+    """Regression for upgrade run 50057881875: old pods still shutting down after `helm rollback --wait`."""
+    old = "sha256:" + "e" * 64
+    leaving = _pod("api", old)
+    leaving["metadata"]["deletionTimestamp"] = "2026-12-17T13:00:00Z"
+    pods = {"items": [_pod(c, d) for c, d in D.items()] + [leaving]}
+    assert uc.digest_mismatches(uc.running_digests(pods), _chain(**D)) == []
+
+
+def test_a_live_pod_with_a_wrong_digest_is_still_a_mismatch_next_to_terminating_pods():
+    leaving = _pod("api", D["api"])
+    leaving["metadata"]["deletionTimestamp"] = "2026-12-17T13:00:00Z"
+    pods = {"items": [_pod(c, d) for c, d in D.items() if c != "api"] + [leaving, _pod("api", "sha256:" + "e" * 64)]}
+    assert uc.digest_mismatches(uc.running_digests(pods), _chain(**D)) == ["api"]
+
+
+def test_only_terminating_pods_for_a_component_is_a_mismatch():
+    leaving = _pod("api", D["api"])
+    leaving["metadata"]["deletionTimestamp"] = "2026-12-17T13:00:00Z"
+    pods = {"items": [_pod(c, d) for c, d in D.items() if c != "api"] + [leaving]}
+    assert uc.digest_mismatches(uc.running_digests(pods), _chain(**D)) == ["api"]

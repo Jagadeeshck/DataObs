@@ -16,6 +16,8 @@ theme:
     - navigation.top
     - content.code.copy
     - search.suggest
+hooks:
+  - docs-site/hooks/openapi_source.py
 validation:
   nav:
     omitted_files: warn
@@ -38,6 +40,9 @@ markdown_extensions:
       check_paths: true
 plugins:
   - search
+  - swagger-ui-tag:
+      docExpansion: none
+      supportedSubmitMethods: []
 nav:
   - Home: index.md
   - Getting started:
@@ -59,14 +64,53 @@ nav:
       - Upgrade:
           - Upgrade: operator/upgrade.md
           - Rollback: operator/rollback.md
+      - Configuration:
+          - Configuration reference: operator/configuration.md
       - Security:
           - Security hardening: operator/security-hardening.md
+          - Privileged access and break-glass: operator/privileged-access.md
+      - Operations:
+          - Daily operations: operator/daily-operations.md
+          - Backup and restore: operator/backup-restore.md
+          - Disaster recovery: operator/disaster-recovery.md
+          - Credential rotation: operator/credential-rotation.md
+          - Monitoring, SLOs and alerting: operator/monitoring-and-slos.md
+          - Troubleshooting: operator/troubleshooting.md
+          - Support bundle: operator/support-bundle.md
+          - Tenant lifecycle: operator/tenant-lifecycle.md
+          - Kafka observer: operator/kafka-observer.md
+          - Pathway worker: operator/pathway-worker.md
+      - Platform profile and limits:
+          - What supported means: operator/supported-platform.md
+          - Known limitations: operator/known-limitations.md
       - Releases:
           - Release candidate v1.0.0 (history): operator/release-v1.0.0.md
           - Certification and the local pipeline: operator/certification-and-local-pipeline.md
   - User guide:
       - user-guide/index.md
+      - Console overview: user-guide/console-overview.md
+      - Command Center: user-guide/command-center.md
+      - Streams: user-guide/streams.md
+      - Stream 360: user-guide/stream-360.md
+      - Cluster 360: user-guide/cluster-360.md
+      - Connector and Schema 360: user-guide/connector-schema-360.md
+      - Pathways: user-guide/pathways.md
+      - Quality and monitors: user-guide/quality-and-monitors.md
+      - Jobs and runs: user-guide/jobs-and-runs.md
+      - Lineage and assets: user-guide/lineage.md
+      - Data products: user-guide/data-products.md
+      - Incidents: user-guide/incidents.md
+      - Integrations and onboarding: user-guide/integrations-and-onboarding.md
+      - Search and investigation: user-guide/search-and-navigation.md
+      - Administration and access: user-guide/administration-and-access.md
   - API guide:
       - api/index.md
+      - Authentication: api/authentication.md
+      - Tenancy and scoping: api/tenancy-and-scoping.md
+      - Errors: api/errors.md
+      - Pagination and filters: api/pagination.md
+      - Rules, quality and lineage endpoints: api/rules-and-lineage-api.md
+      - API reference: api/reference.md
+      - API capability status: api/status.md
   - Capability status:
       - status/status-by-area.md

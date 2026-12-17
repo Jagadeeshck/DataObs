@@ -9,7 +9,7 @@
 
 ```sh
 cp .env.mvp.example .env.mvp
-# edit .env.mvp: set ELASTIC_PASSWORD and DATAOBS_API_TOKEN, ELASTICSEARCH_VERSION=9.5.7, DATAOBS_VERSION=1.0.0
+# edit .env.mvp: set ELASTIC_PASSWORD and DATAOBS_API_TOKEN, ELASTICSEARCH_VERSION=9.5.7, DATAOBS_VERSION=1.0.1
 docker compose --env-file .env.mvp -f docker-compose.mvp.yml up --build
 ```
 

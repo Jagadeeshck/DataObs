@@ -64,6 +64,7 @@ def required_checks() -> list[str]:
         "source chart tag resolves to the pinned digest",
         *[f"source image {c} tag resolves to the pinned digest" for c in COMPONENTS],
         "source image signatures verify",
+        "predecessor pull-secret workaround applied to the default ServiceAccount",
         "source chart pulled from the registry",
         "source chart package digest equals the pinned digest",
         "source chart version and appVersion equal the released version",

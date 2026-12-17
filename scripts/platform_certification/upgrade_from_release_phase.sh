@@ -69,6 +69,11 @@ if [[ -n "${REGISTRY_PASSWORD:-}" ]]; then
   printf '%s' "$REGISTRY_PASSWORD" | docker login ghcr.io --username "${REGISTRY_USERNAME:?}" --password-stdin >/dev/null 2>&1
   "${KCTL[@]}" -n "$ns" create secret docker-registry dataobs-registry --docker-server=ghcr.io \
     --docker-username="$REGISTRY_USERNAME" --docker-password="$REGISTRY_PASSWORD" --dry-run=client -o yaml | "${KCTL[@]}" apply -f - >/dev/null
+  # The v1.0.0 chart's migration hook Job sets no imagePullSecrets (fixed in v1.0.1), so with private packages it pulls
+  # anonymously and fails. Documented operator workaround (docs/release/known-limitations.md): the namespace's default
+  # ServiceAccount, which that Job uses, carries the pull secret.
+  run_check "predecessor pull-secret workaround applied to the default ServiceAccount" "${KCTL[@]}" -n "$ns" patch serviceaccount default --type merge \
+    -p '{"imagePullSecrets":[{"name":"dataobs-registry"}]}'
 else
   printf 'fail\tREGISTRY_PASSWORD is required to read the private release packages\t\n' >>"$PHASE_CHECKS"
 fi

@@ -14,6 +14,7 @@ TEXT = SCRIPT.read_text()
 CORE_CHECKS = [
     "source chart tag resolves to the pinned digest",
     "source image signatures verify",
+    "predecessor pull-secret workaround applied to the default ServiceAccount",
     "source chart package digest equals the pinned digest",
     "released chart installs and reaches ready",
     "source migration job complete",

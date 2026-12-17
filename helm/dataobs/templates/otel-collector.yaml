@@ -23,6 +23,7 @@ spec:
       serviceAccountName: {{ include "dataobs.fullname" . }}-otel-collector
       automountServiceAccountToken: false
       securityContext: {{ toYaml .Values.global.podSecurityContext | nindent 8 }}
+      imagePullSecrets: {{ toYaml .Values.global.imagePullSecrets | nindent 8 }}
       containers:
       - name: collector
         image: {{ include "dataobs.image" (dict "root" . "image" .Values.otelCollector.image) | quote }}

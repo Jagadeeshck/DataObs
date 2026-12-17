@@ -18,6 +18,20 @@ digests=$(grep -c '^[[:space:]]*image: .*@sha256:[0-9a-f]\{64\}' "$tmp")
 ! grep -Eq '^[[:space:]]*readOnlyRootFilesystem:[[:space:]]*false' "$tmp"
 ! grep -Eiq '^[[:space:]]*(password|clientSecret|token):[[:space:]]+[^$<{[:space:]]' "$tmp"
 grep -q 'runAsNonRoot: true' "$tmp"
+# Every pod (including the migration hook Job) pulls with global.imagePullSecrets, so private registries work.
+helm template dataobs "$CHART" --kube-version 1.30.0 -f "$CHART/values-production.yaml" -f "$digest_values" \
+  --set 'global.imagePullSecrets[0].name=chart-assert-pull' >"$tmp"
+python - "$tmp" <<'PY'
+import sys, yaml
+pods = 0
+for doc in yaml.safe_load_all(open(sys.argv[1])):
+    if not doc or doc.get("kind") not in {"Deployment", "Job", "StatefulSet", "DaemonSet", "CronJob"}:
+        continue
+    t = doc["spec"]["jobTemplate"]["spec"]["template"] if doc["kind"] == "CronJob" else doc["spec"]["template"]
+    assert t["spec"].get("imagePullSecrets") == [{"name": "chart-assert-pull"}], f"{doc['kind']}/{doc['metadata']['name']}"
+    pods += 1
+assert pods >= 7, pods
+PY
 grep -q 'readOnlyRootFilesystem: true' "$tmp"
 grep -q 'seccompProfile:' "$tmp"
 grep -q 'drop:' "$tmp" && grep -q -- '- ALL' "$tmp"

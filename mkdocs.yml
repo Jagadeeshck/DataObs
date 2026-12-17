@@ -16,6 +16,8 @@ theme:
     - navigation.top
     - content.code.copy
     - search.suggest
+hooks:
+  - docs-site/hooks/openapi_source.py
 validation:
   nav:
     omitted_files: warn
@@ -38,6 +40,9 @@ markdown_extensions:
       check_paths: true
 plugins:
   - search
+  - swagger-ui-tag:
+      docExpansion: none
+      supportedSubmitMethods: []
 nav:
   - Home: index.md
   - Getting started:
@@ -100,5 +105,12 @@ nav:
       - Administration and access: user-guide/administration-and-access.md
   - API guide:
       - api/index.md
+      - Authentication: api/authentication.md
+      - Tenancy and scoping: api/tenancy-and-scoping.md
+      - Errors: api/errors.md
+      - Pagination and filters: api/pagination.md
+      - Rules, quality and lineage endpoints: api/rules-and-lineage-api.md
+      - API reference: api/reference.md
+      - API capability status: api/status.md
   - Capability status:
       - status/status-by-area.md

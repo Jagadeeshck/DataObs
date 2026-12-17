@@ -41,6 +41,7 @@ class FakeRegistry:
         issuer=None,
         existing=None,
         fail_writes=None,
+        git_tags=("v1.0.0",),
     ):
         self.signer, self.issuer = signer or GOOD_SIGNER, issuer or OIDC_ISSUER
         self.commands = []
@@ -48,6 +49,7 @@ class FakeRegistry:
         self.wrong_signer, self.drift = set(wrong_signer), set(drift_after_copy)
         self.copied = dict(existing or {})  # destination ref -> digest
         self.fail_writes = dict(fail_writes or {})  # substring of command -> remaining failures
+        self.git_tags = list(git_tags)
 
     def writes(self):
         return [
@@ -66,6 +68,8 @@ class FakeRegistry:
     def __call__(self, cmd):
         cmd = list(cmd)
         self.commands.append(cmd)
+        if cmd[:3] == ["git", "ls-remote", "--tags"]:
+            return "".join(f"{'0' * 40}\trefs/tags/{t}\n" for t in self.git_tags)
         if cmd[:2] == ["cosign", "verify"]:
             ref = cmd[2]
             component = ref.split("@")[0].split("/")[-1].removeprefix("dataobs-")
@@ -114,7 +118,10 @@ def test_authorized_digests_are_verified_then_copied_and_reverified():
     before = fake.commands[:first_write]
     verifies = [c for c in before if c[:2] == ["cosign", "verify"]]
     assert len(verifies) == len(COMPONENTS) + 1  # images and the chart are all verified first
-    assert all(c[:2] == ["cosign", "verify"] or c[3:4] == ["inspect"] for c in before)  # then read-only tag checks
+    assert all(
+        c[:2] == ["cosign", "verify"] or c[3:4] == ["inspect"] or c[:3] == ["git", "ls-remote", "--tags"]
+        for c in before
+    )  # then read-only release-tag and destination-tag checks
     assert not any("build" == c[1] or c[:3] == ["docker", "buildx", "build"] for c in fake.commands)
     assert result[0]["tags"] == ["1.0.0", "1.0", "1", f"sha-{SHA}"]
 
@@ -365,8 +372,10 @@ def test_partial_previous_attempt_is_completed_without_overwrite():
 
 
 @pytest.mark.parametrize("component", ["api", "chart"])
-def test_tag_published_with_another_digest_stops_before_any_write(component):
-    fake = FakeRegistry(existing={f"{_dest(component)}:1.0": "sha256:" + "d" * 64})
+@pytest.mark.parametrize("tag", ["1.0.0", f"sha-{SHA}"])
+def test_tag_published_with_another_digest_stops_before_any_write(component, tag):
+    """Immutable tags (X.Y.Z, sha-*) are never overwritten; floating tags are covered by the forward-move tests."""
+    fake = FakeRegistry(existing={f"{_dest(component)}:{tag}": "sha256:" + "d" * 64})
     with pytest.raises(PromotionError, match="refusing to overwrite"):
         _run(fake=fake)
     assert fake.writes() == []
@@ -397,3 +406,59 @@ def test_unexpected_inspect_error_is_not_treated_as_missing():
     with pytest.raises(PromotionError, match="cannot resolve"):
         _run(fake=fake)
     assert fake.writes() == []
+
+
+def _run_as(ref_name, fake):
+    return promote(authorization(), repository=REPO, sha=SHA, ref_name=ref_name, run=fake, sleep=lambda _s: None)
+
+
+OLD = "sha256:" + "a" * 64
+
+
+def _published(series_digest, *tags):
+    return {f"{_dest(c)}:{t}": series_digest for c in [*COMPONENTS, "chart"] for t in tags}
+
+
+def test_patch_release_moves_floating_tags_forward():
+    """Regression for release run 50090933606: v1.0.1 must move 1.0 and 1 off v1.0.0, never touch 1.0.0."""
+    fake = FakeRegistry(existing=_published(OLD, "1.0.0", "1.0", "1"), git_tags=("v1.0.0", "v1.0.1"))
+    result = _run_as("v1.0.1", fake)
+    api = next(i["digest"] for i in STAGED if i["component"] == "api")
+    assert result[0]["tags"] == ["1.0.1", "1.0", "1", f"sha-{SHA}"]
+    assert fake.copied[f"{_dest('api')}:1.0"] == api and fake.copied[f"{_dest('api')}:1"] == api
+    assert fake.copied[f"{_dest('api')}:1.0.0"] == OLD  # the previous release's immutable tag is untouched
+    assert not any(c[3:4] == ["create"] and c[c.index("--tag") + 1].endswith(":1.0.0") for c in fake.writes())
+
+
+def test_older_release_never_moves_floating_tags_back():
+    fake = FakeRegistry(existing=_published(OLD, "1.0.1", "1.0", "1"), git_tags=("v1.0.0", "v1.0.1"))
+    result = _run_as("v1.0.0", fake)
+    assert result[0]["tags"] == ["1.0.0", f"sha-{SHA}"]
+    assert fake.copied[f"{_dest('api')}:1.0"] == OLD and fake.copied[f"{_dest('api')}:1"] == OLD
+
+
+def test_minor_series_floating_tag_moves_only_within_its_own_series():
+    # v1.0.2 is the newest 1.0.x but v1.1.0 exists: 1.0 moves, 1 stays on the 1.1 line.
+    fake = FakeRegistry(existing=_published(OLD, "1.0", "1"), git_tags=("v1.0.0", "v1.0.2", "v1.1.0"))
+    result = _run_as("v1.0.2", fake)
+    assert result[0]["tags"] == ["1.0.2", "1.0", f"sha-{SHA}"]
+    assert fake.copied[f"{_dest('api')}:1"] == OLD
+
+
+def test_immutable_tags_are_still_never_overwritten_in_a_patch_release():
+    fake = FakeRegistry(existing=_published(OLD, "1.0.1"), git_tags=("v1.0.0", "v1.0.1"))
+    with pytest.raises(PromotionError, match="refusing to overwrite"):
+        _run_as("v1.0.1", fake)
+    assert fake.writes() == []
+
+
+def test_release_must_be_a_repository_tag_to_move_floating_tags():
+    with pytest.raises(PromotionError, match="not among the repository's release tags"):
+        _run_as("v1.0.1", FakeRegistry(git_tags=("v1.0.0",)))
+
+
+def test_prerelease_reads_no_git_tags_and_sets_no_floating_tags():
+    fake = FakeRegistry(git_tags=())
+    result = _run_as("v1.0.1-rc.1", fake)
+    assert result[0]["tags"] == ["1.0.1-rc.1", f"sha-{SHA}"]
+    assert not any(c[:2] == ["git", "ls-remote"] for c in fake.commands)

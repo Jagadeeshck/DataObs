@@ -145,6 +145,8 @@ class Registry:
     def __call__(self, cmd):
         cmd = list(cmd)
         self.commands.append(cmd)
+        if cmd[:3] == ["git", "ls-remote", "--tags"]:
+            return f"{'0' * 40}\trefs/tags/{TAG}\n"
         if cmd[:2] == ["cosign", "verify"]:
             component = cmd[2].split("@")[0].split("/")[-1].removeprefix("dataobs-")
             if component in self.unsigned:

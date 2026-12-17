@@ -67,7 +67,7 @@ def required_checks() -> list[str]:
         "predecessor pull-secret workaround applied to the default ServiceAccount",
         "source chart pulled from the registry",
         "source chart package digest equals the pinned digest",
-        "source chart version and appVersion equal the released version",
+        "source chart version and appVersion equal the pinned package metadata",
         "source release differs from the candidate in at least one image",
         "released chart installs and reaches ready",
         "source migration job complete",

@@ -79,3 +79,20 @@ def test_candidate_is_the_repo_chart_and_source_is_the_released_package() -> Non
 
 def test_every_script_still_listed_for_mask_scan() -> None:
     assert SCRIPT in sorted((ROOT / "scripts/platform_certification").glob("*.sh"))
+
+
+def test_upgrade_keycloak_registers_the_same_console_origin_as_the_live_checks() -> None:
+    """Regression for upgrade run 50044089228: without CONSOLE_ORIGIN the realm registered the default origin and
+    every Authorization Code login in the oidc, tenant and token-claims phases failed with invalid_redirect_uri."""
+    import yaml
+
+    from scripts.platform_certification.live_checks import REDIRECT_URI
+
+    origin = REDIRECT_URI.split("/auth/")[0]
+    for name in ("team-0-upgrade-certification-v1.yml", "team-0-first-supported-platform-release-v1.yml"):
+        wf = yaml.safe_load((ROOT / ".github/workflows" / name).read_text())
+        steps = [
+            s for job in wf["jobs"].values() for s in job.get("steps", []) if "start_keycloak.sh" in s.get("run", "")
+        ]
+        assert steps, name
+        assert all(s.get("env", {}).get("CONSOLE_ORIGIN") == origin for s in steps), name

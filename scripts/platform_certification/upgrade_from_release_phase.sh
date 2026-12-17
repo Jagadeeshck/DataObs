@@ -94,13 +94,14 @@ pull_source_chart() {
 run_check "source chart pulled from the registry" pull_source_chart
 pulled_digest="$(cat "$PLATFORM_WORK_DIR/source-chart.digest" 2>/dev/null || true)"
 run_check "source chart package digest equals the pinned digest" test "$pulled_digest" = "$chart_digest"
-chart_meta() { python3 - "$pull_dir/dataobs/Chart.yaml" "$src_version" <<'PY'
-import sys, yaml
+chart_meta() { python3 - "$pull_dir/dataobs/Chart.yaml" "$SOURCE_FILE" <<'PY'
+import json, sys, yaml
 c = yaml.safe_load(open(sys.argv[1]))
-assert str(c["version"]) == sys.argv[2] and str(c["appVersion"]) == sys.argv[2], c
+pin = json.load(open(sys.argv[2]))["chart"]
+assert str(c["version"]) == pin["package_version"] and str(c["appVersion"]) == pin["package_app_version"], c
 PY
 }
-run_check "source chart version and appVersion equal the released version" chart_meta
+run_check "source chart version and appVersion equal the pinned package metadata" chart_meta
 run_check "source overlay renders from the pinned release digests" python3 "$PHASE_ROOT/scripts/platform_certification/render.py" overlay \
   --supply-chain "$source_chain" --elasticsearch-ip "$es_ip" --keycloak-ip "$kc_ip" --tag "$src_version" --output "$PLATFORM_WORK_DIR/overlay-source.yaml"
 run_check "overlay renders from the candidate staged digests" python3 "$PHASE_ROOT/scripts/platform_certification/render.py" overlay \

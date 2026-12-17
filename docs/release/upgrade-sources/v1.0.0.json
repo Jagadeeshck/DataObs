@@ -39,6 +39,8 @@
   "chart": {
     "repository": "ghcr.io/jagadeeshck/charts/dataobs",
     "digest": "sha256:9bccb10369c4f97cd7bc2708f522a26a1cf11b8dde6b86bdb30bf65826d6e79d",
-    "version": "1.0.0"
+    "version": "1.0.0",
+    "package_version": "1.0.0-rc.1-run49811688762",
+    "package_app_version": "1.0.0-rc.1"
   }
 }

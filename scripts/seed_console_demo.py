@@ -1,8 +1,11 @@
 #!/usr/bin/env python3
 """Create deterministic, tenant-isolated Console summary and topology fixtures."""
 
+import sys
 from datetime import datetime, timezone
+from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # run as a file from any cwd
 from packages.elastic_store.client import make_client
 
 

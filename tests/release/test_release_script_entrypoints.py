@@ -16,7 +16,7 @@ import pytest
 ROOT = Path(__file__).resolve().parents[2]
 WORKFLOWS = ROOT / ".github/workflows"
 INVOCATION = re.compile(r"python3?\s+(?:-[A-Za-z]+\s+)*(scripts/[A-Za-z0-9_./-]+\.py)")
-FIRST_PARTY_IMPORT = re.compile(r"^(?:from|import)\s+(?:scripts|src|packages|services|integrations)(?:\.|\s)", re.M)
+FIRST_PARTY_IMPORT = re.compile(r"^\s*(?:from|import)\s+(?:scripts|src|packages|services|integrations)(?:\.|\s)", re.M)
 ROOT_INSERT = re.compile(r"^\s*sys\.path\.insert\(0,", re.M)
 
 # Release-path scripts that must also run end to end (argparse --help) from a clean cwd with no PYTHONPATH.
@@ -28,13 +28,19 @@ RELEASE_PATH_SCRIPTS = [
     "scripts/release/promote_images.py",
     "scripts/release/platform_harness_evidence.py",
     "scripts/certification/assemble_data_product_evidence.py",
+    "scripts/release/upgrade_source.py",
+    "scripts/platform_certification/upgrade_checks.py",
 ]
+# Shell drivers (e.g. the hosted upgrade phase) run repo scripts as files too.
+SHELL_INVOCATION = re.compile(r"(scripts/[A-Za-z0-9_./-]+\.py)")
 
 
 def _workflow_invoked_scripts() -> list[str]:
     found = set()
     for workflow in sorted(WORKFLOWS.glob("*.y*ml")):
         found.update(INVOCATION.findall(workflow.read_text()))
+    for driver in sorted((ROOT / "scripts").rglob("*.sh")):
+        found.update(SHELL_INVOCATION.findall(driver.read_text()))
     return sorted(path for path in found if (ROOT / path).is_file())
 
 

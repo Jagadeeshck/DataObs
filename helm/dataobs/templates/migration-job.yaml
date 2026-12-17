@@ -17,6 +17,7 @@ spec:
       restartPolicy: Never
       automountServiceAccountToken: false
       securityContext: {{ toYaml .Values.global.podSecurityContext | nindent 8 }}
+      imagePullSecrets: {{ toYaml .Values.global.imagePullSecrets | nindent 8 }}
 {{- if eq (include "dataobs.trustMode" .) "ca" }}
 {{ include "dataobs.trustVolumes" . | indent 6 }}
 {{- end }}

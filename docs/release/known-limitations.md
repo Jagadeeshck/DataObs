@@ -37,6 +37,12 @@ Operators who require zero HIGH findings should not deploy `kafka-observer` or `
 * HIGH findings with no upstream fix are not blocked. They stay recorded in each image's `trivy-report.json`.
 * `scanner-worker` CVE-2026-150246 still applies to that unreleased image; it is not addressed in v1.0.1.
 * The v1.0.1 image scan results come from the hosted reports of the release commit, not from this file.
+## v1.0.0 migration Job cannot pull from a private registry (fixed in v1.0.1)
+The v1.0.0 chart's migration hook Job sets no `imagePullSecrets`. With a private registry the Job pulls without credentials and the install fails at the `pre-install` hook. Workaround for installing v1.0.0: before `helm install`, add the pull secret to the namespace's `default` ServiceAccount, which that Job uses:
+```
+kubectl -n <namespace> patch serviceaccount default --type merge -p '{"imagePullSecrets":[{"name":"<pull-secret>"}]}'
+```
+v1.0.1 sets `imagePullSecrets` on the migration Job and the OpenTelemetry collector. The hosted v1.0.0 to v1.0.1 upgrade certification applies this workaround when it installs v1.0.0.
 ## Credential and recovery actions have no API surface
 v1.0.0 exposes no API endpoint that performs credential or recovery actions, and the hosted audit-coverage evidence asserts their absence from the OpenAPI document. These actions are operator procedures (see `docs/operations/credential-rotation.md`, `docs/operations/backup-and-restore.md` and `docs/operations/disaster-recovery.md`). They are not claimed as API features and are not audited through API events.
 ## monitor-runtime is not part of the v1.0.0 supported platform

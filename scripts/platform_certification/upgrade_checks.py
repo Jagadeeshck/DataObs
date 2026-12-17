@@ -73,11 +73,20 @@ DIGEST_IN_ID = re.compile(r"sha256:[0-9a-f]{64}")
 
 
 def running_digests(pods: dict[str, Any]) -> dict[str, set[str]]:
-    """Image digest(s) of the Running containers of each workload component, from ``kubectl get pods -o json``."""
+    """Image digest(s) of the Running containers of each workload component, from ``kubectl get pods -o json``.
+
+    A pod being deleted (``metadata.deletionTimestamp`` set) keeps ``phase: Running`` while it shuts down, but it is no
+    longer part of the workload: ``helm --wait`` returns once the new pods are ready, before old ones are gone.
+    Counting it made the post-rollback and post-re-upgrade checks race (upgrade run 50057881875). A wrong digest on a
+    live pod is still a mismatch.
+    """
     found: dict[str, set[str]] = {name: set() for name in WORKLOADS}
     for pod in pods.get("items", []):
-        component = pod.get("metadata", {}).get("labels", {}).get(COMPONENT_LABEL)
+        metadata = pod.get("metadata", {})
+        component = metadata.get("labels", {}).get(COMPONENT_LABEL)
         if component not in found or pod.get("status", {}).get("phase") != "Running":
+            continue
+        if metadata.get("deletionTimestamp"):
             continue
         for container in pod["status"].get("containerStatuses", []):
             match = DIGEST_IN_ID.search(container.get("imageID", ""))

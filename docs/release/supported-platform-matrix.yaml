@@ -2,9 +2,45 @@ schema_version: "1.0"
 # A profile is listed under `supported` only with hosted evidence for the released commit itself
 # (exact SHA, workflow run id and attempt) and the GitHub release that recorded the decision.
 # This file is changed after the release; its own commit is not a release commit, and the
-# evidence below certifies the released commit, not this one.
+# evidence below certifies the released commit, not this one. upgrade_source/rollback_policy of a profile
+# are written by scripts/release/record_upgrade_predecessor.py from hosted upgrade evidence (v1.0.1: run 50140607914).
 unvalidated: []
 supported:
+  - profile: ephemeral-ci
+    dataobs_version: "1.0.1"
+    kubernetes_version: "1.30 (single-node Kind with Calico)"
+    helm_version: "4.3.x (azure/setup-helm@v4, not version-pinned; v4.3.3 observed)"
+    elasticsearch_version: "9.5.7"
+    python_version: "3.13"
+    node_version: "22"
+    keycloak_version: "26.0.7"
+    browser_console_test_environment: "Playwright (Chromium) in the platform workflow"
+    oidc_profile: "Authorization Code + PKCE S256; Keycloak test realm only"
+    installation_topology: "Kind; external TLS/authenticated Elasticsearch and Keycloak"
+    infrastructure_class: ephemeral-ci
+    ha_profile: non-ha
+    capacity_profile: small
+    tenant_isolation_profile: "adversarial multi-tenant phase in the platform workflow"
+    supported_images: [api, console, quality-worker, pathway-worker, kafka-observer]
+    opt_in_images_not_supported: [monitor-runtime, scanner-worker]
+    upgrade_source: "1.0.0"
+    rollback_policy: application_only_no_migration_change
+    backup_restore_profile: "bounded restore-to-clean-environment drill; no RPO/RTO claim"
+    dr_evidence_level: bounded_restore_drill
+    certification_workflow: team-0-first-supported-platform-release-v1.yml
+    evidence_artifact: team-0-first-supported-platform-release-v1-evidence
+    evidence_sha: 57252e5d0a291d501a890c856bbb72985b88d08e
+    evidence_workflow_run_id: 50133773192
+    evidence_workflow_run_attempt: 1
+    certification_timestamp: "2026-12-17T19:35:30Z"
+    certification_status: hosted_certified_release_commit
+    release:
+      tag: v1.0.1
+      decision: GO
+      github_release: https://github.com/Jagadeeshck/DataObs/releases/tag/v1.0.1
+      release_workflow_run_id: 50165536242
+      release_authorization_run_id: 50148575158
+    limits: docs/release/known-limitations.md
   - profile: ephemeral-ci
     dataobs_version: "1.0.0"
     kubernetes_version: "1.30 (single-node Kind with Calico)"

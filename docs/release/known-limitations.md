@@ -43,6 +43,12 @@ The v1.0.0 chart's migration hook Job sets no `imagePullSecrets`. With a private
 kubectl -n <namespace> patch serviceaccount default --type merge -p '{"imagePullSecrets":[{"name":"<pull-secret>"}]}'
 ```
 v1.0.1 sets `imagePullSecrets` on the migration Job and the OpenTelemetry collector. The hosted v1.0.0 to v1.0.1 upgrade certification applies this workaround when it installs v1.0.0.
+## Released chart metadata carries the candidate version
+The published chart is the staged, signed package promoted by digest, so its `Chart.yaml` keeps the metadata it was
+packaged with during certification. The v1.0.0 chart (`ghcr.io/jagadeeshck/charts/dataobs:1.0.0`, digest
+`sha256:9bccb103…`) reports `version: 1.0.0-rc.1-run49811688762` and `appVersion: 1.0.0-rc.1`, so `helm list` shows
+those values. The images, digests and behavior are the released ones. v1.0.1 has the same property
+(`1.0.1-rc.1-run<platform run>`). Release packaging with the final version in the chart metadata is planned for v1.0.2.
 ## Credential and recovery actions have no API surface
 v1.0.0 exposes no API endpoint that performs credential or recovery actions, and the hosted audit-coverage evidence asserts their absence from the OpenAPI document. These actions are operator procedures (see `docs/operations/credential-rotation.md`, `docs/operations/backup-and-restore.md` and `docs/operations/disaster-recovery.md`). They are not claimed as API features and are not audited through API events.
 ## monitor-runtime is not part of the v1.0.0 supported platform

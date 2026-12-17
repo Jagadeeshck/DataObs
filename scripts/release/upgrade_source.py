@@ -17,6 +17,8 @@ import time
 from pathlib import Path
 from typing import Any, Callable, Sequence
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # run as a file from any cwd
+
 ROOT = Path(__file__).resolve().parents[2]
 DIGEST_RE = re.compile(r"^sha256:[0-9a-f]{64}$")
 SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
@@ -79,8 +81,20 @@ def validate(source: Any) -> dict[str, Any]:
         if item["tag"] != version:
             raise SourceError(f"image {item['component']}: tag must equal the version")
     chart = source["chart"]
-    if not isinstance(chart, dict) or set(chart) != {"repository", "digest", "version"}:
-        raise SourceError("chart must have repository, digest and version")
+    if not isinstance(chart, dict) or set(chart) != {
+        "repository",
+        "digest",
+        "version",
+        "package_version",
+        "package_app_version",
+    }:
+        raise SourceError("chart must have repository, digest, version, package_version and package_app_version")
+    # The released chart is the staged package promoted by digest, so its Chart.yaml carries the candidate metadata
+    # it was packaged with (for v1.0.0: 1.0.0-rc.1-run<platform run>). Pin it exactly; it is bound by the digest.
+    if not str(chart["package_version"]).startswith(f"{version}-") and chart["package_version"] != version:
+        raise SourceError("chart package_version must be the version or a candidate of it")
+    if not str(chart["package_app_version"]).startswith(version):
+        raise SourceError("chart package_app_version must be the version or a candidate of it")
     if chart["repository"] != CHART_REPOSITORY:
         raise SourceError("chart repository is not the DataObs chart")
     if not isinstance(chart["digest"], str) or not DIGEST_RE.match(chart["digest"]):

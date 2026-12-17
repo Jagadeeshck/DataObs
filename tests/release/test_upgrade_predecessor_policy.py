@@ -312,7 +312,7 @@ def test_a_different_recorded_predecessor_is_not_overwritten(repo: Path) -> None
     doc.update(version="0.9.9", release_tag="v0.9.9")
     for item in doc["images"]:
         item["tag"] = "0.9.9"
-    doc["chart"]["version"] = "0.9.9"
+    doc["chart"].update(version="0.9.9", package_version="0.9.9-rc.1-run1", package_app_version="0.9.9-rc.1")
     (repo / "docs/release/upgrade-sources/v0.9.9.json").write_text(json.dumps(doc))
     other["source"]["manifest_asset_sha256"] = doc["release_manifest_asset_sha256"]
     e2, v2 = _write(repo, other)

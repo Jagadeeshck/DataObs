@@ -93,6 +93,9 @@ jobs:
       - name: External Elasticsearch 9.5.7 with TLS and authentication
         run: bash scripts/platform_certification/start_elasticsearch.sh
       - name: Keycloak realm
+        env:
+          # Same registered redirect origin as the platform workflow; the oidc/tenant/token-claims phases use it.
+          CONSOLE_ORIGIN: http://127.0.0.1:18081
         run: bash scripts/platform_certification/start_keycloak.sh
       - name: Phase upgrade-from-release
         env:

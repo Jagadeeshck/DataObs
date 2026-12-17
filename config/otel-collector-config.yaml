@@ -288,7 +288,7 @@ processors:
         value: dataobs
         action: insert
       - key: dataobs.version
-        value: "${DATAOBS_VERSION:-1.0.0}"
+        value: "${DATAOBS_VERSION:-1.0.1}"
         action: insert
       - key: dataobs.backend
         value: "${DATAOBS_BACKEND:-elasticsearch}"

@@ -95,6 +95,10 @@ HOSTED_ONLY_ACTIONS = {
 # scripts they call (only the 127.0.0.1 gate-0 registry push in prepare_gate0_kind.sh is local).
 HOSTED_ONLY_WORKFLOWS = {
     "release.yml": "pushes images to a registry, signs them and creates a GitHub release",
+    "team-0-upgrade-certification-v1.yml": (
+        "reads the private release packages with the repository token, verifies release signatures with cosign and "
+        "downloads artifacts of another hosted run; its evidence is hosted-only"
+    ),
 }
 # Workflows whose certification jobs are local-safe but whose publishing job is not. Only the
 # listed jobs are hosted-only; asking for one fails, and a full run reports it as hosted-only.

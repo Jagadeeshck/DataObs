@@ -247,11 +247,18 @@ jobs:
           output: trivy-report.json
           severity: HIGH,CRITICAL
           exit-code: '0'
-      - name: Enforce critical vulnerability policy
+      - name: Enforce vulnerability policy (all CRITICAL)
         uses: aquasecurity/trivy-action@0.35.0
         with:
           image-ref: dataobs-beta-candidate:${{ matrix.component }}
           severity: CRITICAL
+          exit-code: '1'
+      - name: Enforce vulnerability policy (fixable HIGH)
+        uses: aquasecurity/trivy-action@0.35.0
+        with:
+          image-ref: dataobs-beta-candidate:${{ matrix.component }}
+          severity: HIGH
+          ignore-unfixed: true
           exit-code: '1'
       - name: Record local immutable image identity and provenance
         run: |

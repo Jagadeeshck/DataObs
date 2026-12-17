@@ -4,7 +4,7 @@
 * **Assessed main source:** `c3d3dfe63b2d8227612dc867988db268c8b7424f`
 * **Candidate frozen:** no; current HEAD assessment is emitted in the Gate 0 workflow artifact
 * **Terminal migration:** `0041_privileged_access_grants`
-* **Application / chart:** `1.0.0` / `1.0.0`
+* **Application / chart:** `1.0.1` / `1.0.1`
 * **Release decision:** **GO** for v1.0.0 (recorded by the GitHub release; release.yml run 49838825153)
 * **Supported platforms:** `ephemeral-ci` (evidence `d3e7ed4935b549e91957e793ca776e059bbc1f60`, run 49811688762)
 

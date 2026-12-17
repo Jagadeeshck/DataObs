@@ -14,6 +14,7 @@ ROOT = Path(__file__).resolve().parents[2]
 SITE = ROOT / "docs-site"
 PAGES = sorted(p for p in SITE.rglob("*.md") if "generated" not in p.parts and "includes" not in p.parts)
 BLOB = "https://github.com/Jagadeeshck/DataObs/blob/main/"
+RELEASE = tuple(map(int, str(yaml.safe_load((ROOT / "helm/dataobs/Chart.yaml").read_text())["version"]).split(".")))
 BANNED = ["production-ready", "fully supported", "enterprise-grade", "datadog", "dynatrace", "new relic", "splunk"]
 
 
@@ -46,8 +47,10 @@ def test_pages_do_not_make_banned_claims():
             for word in BANNED:
                 if word in low:
                     problems.append(f"{page.relative_to(ROOT)}:{n} banned phrase {word!r}")
-            if re.search(r"v?1\.0\.1\b", low):
-                problems.append(f"{page.relative_to(ROOT)}:{n} v1.0.1 is not released")
+            # Pages may describe the release in this commit (the chart version) but no later DataObs release.
+            for found in re.findall(r"\bv?(1\.0\.\d+)\b", low):
+                if tuple(map(int, found.split("."))) > RELEASE:
+                    problems.append(f"{page.relative_to(ROOT)}:{n} DataObs {found} is newer than this release")
             if re.search(r"\bcertified\b", low) and "<!-- claim:" not in line:
                 problems.append(f"{page.relative_to(ROOT)}:{n} 'certified' needs a <!-- claim: ... --> marker")
     assert not problems, "\n".join(problems)
@@ -96,12 +99,20 @@ def test_version_facts_match_release_files():
     profile = matrix["supported"][0]
     es = str(profile["elasticsearch_version"])
     assert str(manifest["target_elasticsearch_version"]) == es
-    assert str(compat["dataobs_version"]) == str(profile["dataobs_version"])
+    chart = yaml.safe_load((ROOT / "helm/dataobs/Chart.yaml").read_text())
+    release = str(chart["version"])
+    # The release version comes from the chart; the certified profile may lag it until that release's own
+    # hosted certification is recorded (the profile is updated in a follow-up docs change, never ahead of evidence).
+    assert str(compat["dataobs_version"]) == release == str(chart["appVersion"])
+    assert tuple(map(int, str(profile["dataobs_version"]).split("."))) <= tuple(map(int, release.split(".")))
     migrations_manifest = (ROOT / "packages/elastic_store/manifest.py").read_text()
     terminal = str(manifest["terminal_migration"])
     assert f'"{terminal}"' in migrations_manifest
     versions = (SITE / "includes/versions.md").read_text()
-    assert f"`{es}`" in versions and f"`{profile['dataobs_version']}`" in versions and f"`{terminal}`" in versions
+    assert f"| DataObs release | `{release}` |" in versions
+    assert (
+        f"DataObs `{profile['dataobs_version']}`" in versions and f"`{es}`" in versions and f"`{terminal}`" in versions
+    )
     # Non-historical pages must not name another Elasticsearch version.
     for page in PAGES:
         fm, body = front_matter(page.read_text())

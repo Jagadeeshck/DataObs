@@ -1,5 +1,5 @@
 # API guide
-The DataObs REST API is described by [`openapi.json`](https://github.com/Jagadeeshck/DataObs/blob/main/openapi.json) at the repository root (OpenAPI 3.1.0, API version 1.0.0, 351 paths). Most paths are under `/api/v1`. A smaller set of earlier paths (`/rules`, `/quality/results`, `/lineage/...`, `/api/data-observability/...` and the health probes) sits outside that prefix.
+The DataObs REST API is described by [`openapi.json`](https://github.com/Jagadeeshck/DataObs/blob/main/openapi.json) at the repository root (OpenAPI 3.1.0, API version 1.0.1, 351 paths). Most paths are under `/api/v1`. A smaller set of earlier paths (`/rules`, `/quality/results`, `/lineage/...`, `/api/data-observability/...` and the health probes) sits outside that prefix.
 
 | Page | What it covers |
 |---|---|

@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
     inputs:
       target_sha: {description: Exact audited 40-character SHA, required: true, type: string}
-      candidate_version: {description: 'Candidate SemVer (X.Y.Z-rc.N)', required: true, default: 1.0.0-rc.1, type: string}
+      candidate_version: {description: 'Candidate SemVer (X.Y.Z-rc.N)', required: true, default: 1.0.1-rc.1, type: string}
 concurrency:
   group: team-0-first-supported-${{ inputs.candidate_version }}
   cancel-in-progress: false
@@ -40,7 +40,7 @@ jobs:
           path: /tmp/migration.json
           retention-days: 30
   build-scan:
-    # No registry credentials and no packages permission: SBOM and the CRITICAL vulnerability gate run before any login.
+    # No registry credentials and no packages permission: SBOM and the vulnerability gate (CRITICAL and fixable HIGH) run before any login.
     needs: identity
     # Playwright has no Chromium build for Ubuntu 26.04 (ubuntu-latest); pin to 24.04.
     runs-on: ubuntu-24.04
@@ -92,11 +92,18 @@ jobs:
           output: trivy-report.json
           severity: HIGH,CRITICAL
           exit-code: '0'
-      - name: Enforce critical vulnerability policy
+      - name: Enforce vulnerability policy (all CRITICAL)
         uses: aquasecurity/trivy-action@0.35.0
         with:
           image-ref: dataobs-platform-candidate:${{ matrix.component }}
           severity: CRITICAL
+          exit-code: '1'
+      - name: Enforce vulnerability policy (fixable HIGH)
+        uses: aquasecurity/trivy-action@0.35.0
+        with:
+          image-ref: dataobs-platform-candidate:${{ matrix.component }}
+          severity: HIGH
+          ignore-unfixed: true
           exit-code: '1'
       - name: Retain scanned image archive, SBOM and scan report
         run: |

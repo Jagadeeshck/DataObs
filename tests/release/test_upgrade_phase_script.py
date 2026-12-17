@@ -1,0 +1,80 @@
+"""Static contract of the hosted upgrade-from-release phase script. The behaviour itself is hosted-only."""
+
+from __future__ import annotations
+
+import re
+import subprocess
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+SCRIPT = ROOT / "scripts/platform_certification/upgrade_from_release_phase.sh"
+TEXT = SCRIPT.read_text()
+
+# Contract with scripts/release/build_upgrade_certification.py (REQUIRED_CHECKS there must equal these names).
+CORE_CHECKS = [
+    "source chart tag resolves to the pinned digest",
+    "source image signatures verify",
+    "source chart package digest equals the pinned digest",
+    "released chart installs and reaches ready",
+    "source migration job complete",
+    "running image digests equal the pinned source digests",
+    "helm upgrade from the released version to the candidate rolls out",
+    "helm revision advanced by one after the upgrade",
+    "migration job for the new revision succeeded",
+    "running image digests equal the candidate staged digests",
+    "helm rollback to the released revision succeeds",
+    "running image digests equal the pinned source digests after rollback",
+    "helm re-upgrade to the candidate rolls out",
+    "running image digests equal the candidate staged digests after the re-upgrade",
+]
+
+
+def test_script_parses_and_is_strict() -> None:
+    subprocess.run(["bash", "-n", str(SCRIPT)], check=True)
+    assert "set -uo pipefail" in TEXT
+    assert "phase_begin upgrade-from-release" in TEXT and TEXT.rstrip().endswith("phase_end")
+
+
+def test_every_contract_check_name_is_present() -> None:
+    for name in CORE_CHECKS:
+        assert f'"{name}"' in TEXT, name
+    for component in ("api", "console", "quality-worker", "pathway-worker", "kafka-observer"):
+        assert "source image ${component} tag resolves to the pinned digest" in TEXT
+    assert "deployment ${c} available $1" in TEXT
+
+
+def test_no_check_is_swallowed() -> None:
+    for number, line in enumerate(TEXT.splitlines(), 1):
+        if line.lstrip().startswith("#"):
+            continue
+        if "run_check" in line:
+            assert "|| true" not in line and "||true" not in line, f"line {number}: check result swallowed"
+    assert "continue-on-error" not in TEXT
+
+
+def test_no_insecure_flags_and_no_secret_echo() -> None:
+    for needle in ("curl -k", "--insecure", "verifyCertificates=false", "--plain-http", "set -x", "set -o xtrace"):
+        assert needle not in TEXT, needle
+    assert not re.search(r"echo[^\n]*REGISTRY_PASSWORD", TEXT)
+    # the password only travels on stdin (or into the masked docker-registry secret), never on a command line of its own
+    assert TEXT.count("--password-stdin") == 2
+    assert 'mask "$REGISTRY_PASSWORD"' in TEXT
+
+
+def test_uses_the_pinned_source_and_the_release_signer_policy() -> None:
+    assert "docs/release/upgrade-sources/v1.0.0.json" in TEXT
+    assert "verify-registry" in TEXT and "--signatures" in TEXT
+    # identity constants live in promote_images.py and are reused by upgrade_source.verify_registry, never restated here
+    assert "certificate-identity" not in TEXT and "token.actions.githubusercontent.com" not in TEXT
+    src = (ROOT / "scripts/release/upgrade_source.py").read_text()
+    assert "promo._verify_signed" in src and "certificate-identity" not in src
+
+
+def test_candidate_is_the_repo_chart_and_source_is_the_released_package() -> None:
+    assert '"$PHASE_ROOT/helm/dataobs"' in TEXT
+    assert 'helm pull "oci://${chart_repo}" --version "$src_version"' in TEXT
+    assert "${TARGET_SHA}" in TEXT
+
+
+def test_every_script_still_listed_for_mask_scan() -> None:
+    assert SCRIPT in sorted((ROOT / "scripts/platform_certification").glob("*.sh"))

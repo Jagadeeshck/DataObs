@@ -139,8 +139,12 @@ def test_scan_runs_before_login_with_no_registry_privileges():
     scan = jobs["build-scan"]
     assert scan["permissions"] == {"contents": "read"}
     assert "docker/login-action" not in json.dumps(scan)
-    gate = [s for s in scan["steps"] if s.get("name") == "Enforce critical vulnerability policy"][0]
-    assert gate["with"]["severity"] == "CRITICAL" and gate["with"]["exit-code"] == "1"
+    crit = [s for s in scan["steps"] if s.get("name") == "Enforce vulnerability policy (all CRITICAL)"][0]
+    assert crit["with"]["severity"] == "CRITICAL" and crit["with"]["exit-code"] == "1"
+    assert "ignore-unfixed" not in crit["with"]
+    gate = [s for s in scan["steps"] if s.get("name") == "Enforce vulnerability policy (fixable HIGH)"][0]
+    assert gate["with"]["severity"] == "HIGH" and gate["with"]["exit-code"] == "1"
+    assert gate["with"]["ignore-unfixed"] is True
     stage = jobs["build-stage-sign"]
     assert "build-scan" in stage["needs"]
     assert stage["environment"] == "release-candidate"

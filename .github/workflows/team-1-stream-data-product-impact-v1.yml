@@ -10,6 +10,8 @@ on:
       - ".github/workflows/team-1-stream-data-product-impact-v1.yml"
   workflow_dispatch:
 
+permissions:
+  contents: read
 jobs:
   backend-evidence:
     runs-on: ubuntu-latest

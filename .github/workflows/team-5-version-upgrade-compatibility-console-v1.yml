@@ -2,6 +2,8 @@ name: Team 5 - Version Upgrade Compatibility Console v1
 on:
   pull_request:
   workflow_dispatch:
+permissions:
+  contents: read
 jobs:
   console:
     runs-on: ubuntu-24.04

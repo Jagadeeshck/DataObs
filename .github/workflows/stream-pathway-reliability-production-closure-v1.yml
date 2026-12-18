@@ -11,6 +11,8 @@ on:
       - 'tests/stream_360/**'
       - 'tests/pathways/**'
       - '.github/workflows/stream-pathway-reliability-production-closure-v1.yml'
+permissions:
+  contents: read
 jobs:
   python-contracts:
     runs-on: ubuntu-latest

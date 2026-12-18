@@ -2,6 +2,8 @@ name: Team 4 MySQL Database Collector v1
 on:
   pull_request:
   workflow_dispatch:
+permissions:
+  contents: read
 jobs:
   validate:
     runs-on: ubuntu-latest

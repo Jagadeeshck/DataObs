@@ -80,6 +80,41 @@ def verify_signal(
     }
 
 
+def verify_responsiveness(client: Client, spec: dict[str, Any], states: dict[str, str]) -> dict[str, Any]:
+    """S03: can the API answer cheap requests within budget while the pipeline is ingesting? Timeouts are a finding."""
+    budget, samples = float(spec["latency_budget_s"]), int(spec["samples"])
+    ok, latencies, ev = 0, [], []
+    for i in range(samples):
+        path = spec["api_paths"][i % len(spec["api_paths"])]
+        status, seconds = client.timed_get(path, timeout=max(budget * 3, 5.0))
+        latencies.append(seconds)
+        within = status is not None and status // 100 == 2 and seconds <= budget
+        ok += within
+        if len(ev) < 5 and not within:
+            ev.append(evidence("api", path, f"status={status} seconds={seconds:.2f} budget={budget}"))
+    worst = max(latencies) if latencies else 0.0
+    summary = f"{ok}/{samples} requests answered 2xx within {budget}s; worst {worst:.2f}s"
+    ev.insert(0, evidence("api", ",".join(spec["api_paths"]), summary))
+    if ok == samples:
+        classification, state = "Captured", "measured"
+    elif ok:
+        classification, state = "Partial", "partial"
+    else:
+        classification, state = "Not captured", "unavailable"
+    base = skipped_signal(spec, "")
+    base.pop("skipped_reason")
+    base.update(
+        classification=classification,
+        state_observed=state,
+        reason=summary,
+        ledger_states=[states.get(i, "unknown") for i in spec["ledger_ids"]],
+        found_where={"console_routes": [], "api_paths": list(spec["api_paths"]) if ok else [], "indices": []},
+        evidence=ev,
+        smallest_fix=spec["smallest_fix"],
+    )
+    return base
+
+
 def skipped_signal(spec: dict[str, Any], reason: str) -> dict[str, Any]:
     return {
         "id": spec["id"],

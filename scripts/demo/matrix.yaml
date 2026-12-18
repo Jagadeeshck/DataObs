@@ -764,6 +764,28 @@ signals:
   owner_team: team-0
   smallest_fix: No container runtime surface in product
   unsupported_per_ledger: false
+- id: S03
+  group: platform
+  name: DataObs API responsiveness under pipeline ingest load
+  check: api_responsiveness
+  latency_budget_s: 2.0
+  samples: 10
+  ledger_ids:
+  - platform.self_observability
+  api_paths:
+  - /health
+  - /readyz
+  - /api/v1/auth/config
+  console_routes: []
+  indices: []
+  entity_terms:
+  - api
+  metric_fields:
+  - latency
+  owner_team: team-0
+  smallest_fix: Stop serial refresh=wait_for writes in OpenLineage ingestion (bulk/async) and run more API workers
+    (Team 2 lineage + Team 0 API runtime)
+  unsupported_per_ledger: false
 faults:
 - id: F01
   name: Consumer stopped

@@ -127,6 +127,8 @@ services:
     healthcheck: {test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8080/health')"], interval: 10s, timeout: 5s, retries: 30, start_period: 60s}
     depends_on:
       migrations: {condition: service_completed_successfully}
+      # Start after api so the two do not race creating the same shared indices on bootstrap.
+      api: {condition: service_healthy}
     <<: *hardened
     restart: unless-stopped
   command-center-projector:

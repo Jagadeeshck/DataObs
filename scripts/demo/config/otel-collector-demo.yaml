@@ -1,4 +1,4 @@
-# Demo collector: pipeline OTLP + platform receivers -> raw Elasticsearch indices (traces-apm-demo, metrics-demo-platform).
+# Demo collector: pipeline OTLP + platform receivers -> raw Elasticsearch indices (traces-apm-demo.otel-default, metrics-demo-platform).
 # Whether DataObs surfaces any of this in an API or Console view is what the harness measures; this file does not decide it.
 extensions:
   health_check:
@@ -46,12 +46,12 @@ exporters:
     endpoints: [http://elasticsearch:9200]
     auth:
       authenticator: basicauth/elastic
-    metrics_index: metrics-demo-platform
+    metrics_index: metrics-demo-platform.otel-default
   elasticsearch/traces:
     endpoints: [http://elasticsearch:9200]
     auth:
       authenticator: basicauth/elastic
-    traces_index: traces-apm-demo
+    traces_index: traces-apm-demo.otel-default
 service:
   extensions: [health_check, basicauth/elastic]
   pipelines:

@@ -1,6 +1,6 @@
 tenant_id: acme-retail
 environment: development
-source_streams: [traces-apm-*, metrics-dataobs.kafka_*, traces-apm-demo]
+source_streams: [traces-apm-*, metrics-dataobs.kafka_*]
 bucket_seconds: 60
 late_arrival_window_seconds: 300
 checkpoint_alias: dataobs-pathway-checkpoints-v1-write

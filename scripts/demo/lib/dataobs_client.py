@@ -45,7 +45,7 @@ class Client:
     api_url: str
     es_url: str
     es_auth: tuple[str, str] | None = None
-    timeout: float = 10.0
+    timeout: float = 30.0
     context: dict[str, str] = field(default_factory=lambda: dict(DEFAULT_CONTEXT))
     seen_text: list[tuple[str, str]] = field(default_factory=list)  # (ref, text) for the isolation scan
     session: Any = field(default_factory=requests.Session)
@@ -64,6 +64,14 @@ class Client:
         text = json.dumps(body, sort_keys=True, default=str).lower() if not isinstance(body, str) else body.lower()
         self.seen_text.append((path, text))
         return Probe("api", path, True, text=text, state=payload_state(body), payload=body)
+
+    def timed_get(self, path: str, timeout: float) -> tuple[int | None, float]:
+        start = time.monotonic()
+        try:
+            status: int | None = self.session.get(self.api_url + path, timeout=timeout).status_code
+        except requests.RequestException:
+            status = None
+        return status, time.monotonic() - start
 
     def es_probe(self, index: str, tenant: str = TENANT) -> Probe:
         body = {"size": 3, "query": {"bool": {"filter": [{"term": {"tenant_id": tenant}}]}}, "track_total_hits": True}

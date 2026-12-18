@@ -71,7 +71,7 @@ def test_restore_runs_when_injection_raises_and_failure_is_reported():
     entry = run_fault(
         SPEC["F01"], make_env(log, fail_inject=True), client, MATRIX, lambda: True, 1, 0, sleep=lambda s: None
     )
-    assert "compose start enrich" in log
+    assert "compose up -d --no-deps --no-recreate enrich" in log
     assert entry["classification"] == "Skipped" and entry["reason"].startswith("harness_error: injection failed")
     assert entry["skipped_reason"] and entry["restored_at"] and entry["owner_team"] is None
 
@@ -85,7 +85,7 @@ def test_restore_failure_is_reported_and_retried():
     original = env.compose
 
     def compose(args: list[str]) -> str:
-        if args[0] == "start":
+        if args[:2] == ["up", "-d"]:
             raise RuntimeError("cannot start")
         return original(args)
 
@@ -126,7 +126,7 @@ def test_undetected_fault_is_not_captured_and_polls_until_deadline():
         clock=lambda: float(next(clock)),
     )
     assert entry["classification"] == "Not captured" and entry["detected_at"] is None
-    assert "compose start kafka-3" in log
+    assert "compose up -d --no-deps --no-recreate kafka-3" in log
     # owner and fix derive from the affected signals K01..K03, not a fixed team
     by_id = {s["id"]: s for s in MATRIX["signals"]}
     assert entry["owner_team"] == ", ".join(sorted({by_id[i]["owner_team"] for i in SPEC["F06"]["signal_ids"]}))
@@ -179,3 +179,22 @@ def test_dry_run_writes_schema_valid_results_without_network(tmp_path):
 @pytest.mark.parametrize("fid", ["F09", "F11"])
 def test_reduced_profile_marks_heavy_faults_skipped(fid):
     assert SPEC[fid]["in_reduced_profile"] is False
+
+
+def test_api_responsiveness_signal_reports_timeouts_as_not_captured():
+    from scripts.demo.verify.signals import verify_responsiveness
+
+    spec = next(s for s in MATRIX["signals"] if s["id"] == "S03")
+
+    class Slow:
+        def timed_get(self, path, timeout):
+            return None, timeout
+
+    class Fast:
+        def timed_get(self, path, timeout):
+            return 200, 0.05
+
+    slow = verify_responsiveness(Slow(), spec, {})
+    assert slow["classification"] == "Not captured" and slow["state_observed"] == "unavailable"
+    assert "0/10" in slow["reason"] and len(slow["evidence"]) > 1
+    assert verify_responsiveness(Fast(), spec, {})["classification"] == "Captured"

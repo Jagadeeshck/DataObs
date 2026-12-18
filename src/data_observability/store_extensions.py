@@ -15,7 +15,7 @@ from elasticsearch import ConflictError, NotFoundError
 
 from src.api.es_store import ElasticsearchStore
 from src.api.store import InMemoryStore
-from src.data_observability.refresh_scope import deferred_refresh, flush, refresh_arg_for
+from src.data_observability.refresh_scope import deferred_refresh, flush, get_retrying_recovery, refresh_arg_for
 
 
 def _ensure_memory(store: InMemoryStore) -> None:
@@ -183,7 +183,7 @@ def _index(store, short):
 
 def _document(store, short, doc_id):
     try:
-        return store._es.get(index=_index(store, short), id=doc_id)["_source"]
+        return get_retrying_recovery(store._es, index=_index(store, short), id=doc_id)["_source"]
     except NotFoundError:
         return None
 

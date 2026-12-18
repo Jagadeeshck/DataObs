@@ -85,3 +85,21 @@ def test_threads_do_not_share_pending():
     [t.start() for t in threads]
     [t.join() for t in threads]
     assert results == {"a": ["idx-a"], "b": ["idx-b"]}
+
+
+def test_get_retries_only_on_503():
+    from src.data_observability.refresh_scope import get_retrying_recovery
+
+    class Err(Exception):
+        def __init__(self, status):
+            self.status_code = status
+
+    es = MagicMock()
+    es.get.side_effect = [Err(503), Err(503), {"_source": {}}]
+    assert get_retrying_recovery(es, delay=0, index="i", id="1") == {"_source": {}}
+    assert es.get.call_count == 3
+    es.get.reset_mock()
+    es.get.side_effect = Err(500)
+    with pytest.raises(Err):
+        get_retrying_recovery(es, delay=0, index="i", id="1")
+    assert es.get.call_count == 1

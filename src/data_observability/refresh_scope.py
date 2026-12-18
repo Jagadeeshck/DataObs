@@ -8,6 +8,7 @@ Outside a scope behaviour is unchanged (``refresh="wait_for"``).
 
 from __future__ import annotations
 
+import time
 from contextlib import contextmanager
 from contextvars import ContextVar
 from typing import Any, Iterator, Optional, Set, Union
@@ -44,3 +45,18 @@ def deferred_refresh(es: Any) -> Iterator[None]:
             flush(es)
         finally:
             _PENDING.reset(token)
+
+
+def get_retrying_recovery(es: Any, attempts: int = 8, delay: float = 0.25, **kwargs: Any) -> Any:
+    """``es.get`` that waits out a just-created index whose shard is still RECOVERING (503).
+
+    Ingest now runs concurrently, so the first writes to a new tenant index can race its shard start-up.
+    Only HTTP 503 is retried; NotFound and every other error propagate unchanged.
+    """
+    for attempt in range(attempts):
+        try:
+            return es.get(**kwargs)
+        except Exception as exc:
+            if getattr(exc, "status_code", None) != 503 or attempt == attempts - 1:
+                raise
+            time.sleep(delay)

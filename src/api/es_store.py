@@ -552,7 +552,7 @@ def _lineage_mapping() -> Dict[str, Any]:
 
 # Data Observability MVP Elasticsearch helpers.
 from src.data_observability.mappings import DATAOBS_INDEX_TEMPLATES  # noqa: E402
-from src.data_observability.refresh_scope import refresh_arg_for  # noqa: E402
+from src.data_observability.refresh_scope import get_retrying_recovery, refresh_arg_for  # noqa: E402
 
 
 def _do_index(self, short: str) -> str:
@@ -613,7 +613,7 @@ def upsert_dataobs_asset(self, asset):
 
 def get_dataobs_asset(self, asset_id):
     try:
-        return self._es.get(index=_do_index(self, "assets"), id=asset_id)["_source"]
+        return get_retrying_recovery(self._es, index=_do_index(self, "assets"), id=asset_id)["_source"]
     except NotFoundError:
         return None
 

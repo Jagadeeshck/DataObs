@@ -49,14 +49,14 @@ def _schema(columns) -> Dict[str, Any]:
     return {"schema": {"fields": [{"name": c, "type": "string"} for c in columns]}}
 
 
-def make_events(pair_index: int, datasets: int, event_time: str) -> List[Dict[str, Any]]:
+def make_events(pair_index: int, datasets: int, event_time: str, namespace: str = "loadtest") -> List[Dict[str, Any]]:
     """START + COMPLETE for one run. Datasets/jobs repeat every ``datasets`` pairs, runIds are unique."""
     k = pair_index % datasets
-    src = {"namespace": "loadtest", "name": f"in_{k}", "facets": _schema(COLUMNS)}
+    src = {"namespace": namespace, "name": f"in_{k}", "facets": _schema(COLUMNS)}
     lineage = {
-        "fields": {c: {"inputFields": [{"namespace": "loadtest", "name": f"in_{k}", "field": c}]} for c in COLUMNS[:2]}
+        "fields": {c: {"inputFields": [{"namespace": namespace, "name": f"in_{k}", "field": c}]} for c in COLUMNS[:2]}
     }
-    dst = {"namespace": "loadtest", "name": f"out_{k}", "facets": {**_schema(COLUMNS), "columnLineage": lineage}}
+    dst = {"namespace": namespace, "name": f"out_{k}", "facets": {**_schema(COLUMNS), "columnLineage": lineage}}
     run_id = f"00000000-0000-4000-8000-{pair_index:012d}"
     events = []
     for event_type in ("START", "COMPLETE"):
@@ -67,7 +67,7 @@ def make_events(pair_index: int, datasets: int, event_time: str) -> List[Dict[st
                 "producer": PRODUCER,
                 "schemaURL": "https://openlineage.io/spec/2-0-2/OpenLineage.json",
                 "run": {"runId": run_id, "facets": {}},
-                "job": {"namespace": "loadtest", "name": f"job_{k}", "facets": {}},
+                "job": {"namespace": namespace, "name": f"job_{k}", "facets": {}},
                 "inputs": [src],
                 "outputs": [dst],
             }

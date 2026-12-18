@@ -63,6 +63,43 @@ class TestBootstrap:
         ElasticsearchStore(es, tenant_id="t1")
         es.indices.create.assert_not_called()
 
+    def test_already_exists_race_on_all_indices_is_tolerated(self):
+        from elasticsearch import BadRequestError
+
+        es = _make_es_mock()
+        es.indices.create.side_effect = BadRequestError(
+            "exists", meta=MagicMock(status=400), body={"error": {"type": "resource_already_exists_exception"}}
+        )
+        from src.api import es_store
+
+        captured = {}
+        orig = es_store.create_index_idempotent
+
+        def spy(es_, index, *, settings=None, mappings=None):
+            captured[index] = mappings
+            es_.indices.get.return_value = {index: {"mappings": mappings}}
+            return orig(es_, index, settings=settings, mappings=mappings)
+
+        es_store.create_index_idempotent = spy
+        try:
+            es_store.ElasticsearchStore(es, tenant_id="t1")
+        finally:
+            es_store.create_index_idempotent = orig
+        assert len(captured) == 3
+
+    def test_already_exists_with_mismatched_mapping_raises(self):
+        from elasticsearch import BadRequestError
+
+        es = _make_es_mock()
+        es.indices.create.side_effect = BadRequestError(
+            "exists", meta=MagicMock(status=400), body={"error": {"type": "resource_already_exists_exception"}}
+        )
+        es.indices.get.return_value = {"x": {"mappings": {"properties": {}}}}
+        from src.api.es_store import ElasticsearchStore
+
+        with pytest.raises(RuntimeError, match="incompatible mapping"):
+            ElasticsearchStore(es, tenant_id="t1")
+
     def test_ilm_policy_created_when_missing(self):
         es = _make_es_mock()
         es.ilm.get_lifecycle.side_effect = Exception("not found")

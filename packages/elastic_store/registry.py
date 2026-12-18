@@ -5,6 +5,7 @@ from typing import Any, Dict, List
 
 from elasticsearch import Elasticsearch
 
+from .idempotent_create import create_index_idempotent
 from .manifest import (
     BASE_PROPERTIES,
     DATA_PRODUCT_AUXILIARY_PROPERTIES,
@@ -401,7 +402,7 @@ _DATA_STREAM_PATTERN_PROPERTIES: Dict[str, Dict[str, Any]] = {
 
 def _ensure_mutable_index(es: Elasticsearch, index: str) -> None:
     if not es.indices.exists(index=index):
-        es.indices.create(index=index, mappings=_mapping(index))
+        create_index_idempotent(es, index, mappings=_mapping(index))
     es.indices.put_alias(index=index, name=f"{index}-read")
     es.indices.put_alias(index=index, name=f"{index}-write", is_write_index=True)
 
@@ -563,8 +564,9 @@ def _selected_migrations(through_migration_id: str | None = None) -> list[Any]:
 
 def apply(es: Elasticsearch, *, through_migration_id: str | None = None) -> List[Dict[str, Any]]:
     if not es.indices.exists(index=MIGRATION_STATE_INDEX):
-        es.indices.create(
-            index=MIGRATION_STATE_INDEX,
+        create_index_idempotent(
+            es,
+            MIGRATION_STATE_INDEX,
             mappings={
                 "dynamic": "strict",
                 "properties": {

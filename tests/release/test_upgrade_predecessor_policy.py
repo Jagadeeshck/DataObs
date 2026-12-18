@@ -38,12 +38,19 @@ def _errors(root: Path) -> list[str]:
     )
 
 
+BASELINE = Path(__file__).parent / "fixtures/upgrade_policy_baseline"
+
+
 @pytest.fixture
 def repo(tmp_path: Path) -> Path:
     for name in FILES:
         target = tmp_path / name
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(ROOT / name, target)
+    # Recorder tests start from the pre-record state (no predecessor) so they exercise the write path; the
+    # repository itself now records the certified v1.0.0 predecessor (see the test below).
+    for name in ("upgrade-policy.yaml", "compatibility-matrix.yaml"):
+        shutil.copyfile(BASELINE / name, tmp_path / "docs/release" / name)
     return tmp_path
 
 
@@ -106,9 +113,30 @@ def _snapshot(repo: Path) -> dict[str, str]:
 
 
 # --- today's files -------------------------------------------------------------------------------------------------
-def test_repository_files_validate_and_claim_no_predecessor() -> None:
+def test_repository_files_validate_and_record_exactly_the_certified_predecessor() -> None:
+    """v1.0.0 is recorded only from hosted upgrade run 50140607914 on the v1.0.1 release commit."""
     assert policy.main() is False
     upgrade = yaml.safe_load((ROOT / "docs/release/upgrade-policy.yaml").read_text())
+    current = upgrade["current_evidence"]
+    assert current["supported_predecessor"] == "1.0.0" and current["status"] == "supported_predecessor_certified"
+    assert current["evidence"]["run_id"] == "50140607914" and current["evidence"]["status"] == "pass"
+    assert current["evidence"]["sha"] == "57252e5d0a291d501a890c856bbb72985b88d08e"
+    supported = [p for p in upgrade["paths"] if p.get("state") == "supported"]
+    assert supported == [
+        {
+            "source": "1.0.0",
+            "target": "1.0.1",
+            "state": "supported",
+            "evidence": "team-0-upgrade-certification-v1-evidence",
+        }
+    ]
+    matrix = yaml.safe_load((ROOT / "docs/release/supported-platform-matrix.yaml").read_text())
+    v101 = [p for p in matrix["supported"] if str(p["dataobs_version"]) == "1.0.1"]
+    assert v101 and v101[0]["upgrade_source"] == "1.0.0"
+
+
+def test_baseline_fixture_is_the_pre_record_state() -> None:
+    upgrade = yaml.safe_load((BASELINE / "upgrade-policy.yaml").read_text())
     assert upgrade["current_evidence"]["supported_predecessor"] is None
     assert upgrade["current_evidence"]["status"] == "no_supported_predecessor"
 
@@ -222,7 +250,7 @@ def test_recorder_writes_exactly_the_expected_yaml_and_roundtrips(repo: Path) ->
         "state": "supported",
         "evidence": "team-0-upgrade-certification-v1-evidence",
     }
-    original_paths = _load(ROOT, "docs/release/upgrade-policy.yaml")["paths"]
+    original_paths = yaml.safe_load((BASELINE / "upgrade-policy.yaml").read_text())["paths"]
     assert paths[1:] == original_paths  # the other rows are untouched
     assert _load(repo, "docs/release/compatibility-matrix.yaml")["dimensions"]["previous_dataobs"] == [
         {"version": "1.0.0", "state": "supported", "evidence": "team-0-upgrade-certification-v1-evidence"}
@@ -418,7 +446,7 @@ def test_cli_rejects_hand_crafted_files_and_needs_a_run(
     assert code == 1 and "REFUSED" in capsys.readouterr().err
     assert _snapshot(repo) == before
     assert rec.git_ancestor("0" * 40, root=ROOT) is False
-    assert copy.deepcopy(rec.PREVIOUS_LINE) in (ROOT / "docs/release/compatibility-matrix.yaml").read_text()
+    assert copy.deepcopy(rec.PREVIOUS_LINE) in (BASELINE / "compatibility-matrix.yaml").read_text()
 
 
 def test_digit_only_values_are_written_as_strings(repo: Path) -> None:

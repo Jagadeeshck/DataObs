@@ -7,7 +7,13 @@ import yaml
 
 from scripts.release import render_current_production_readiness as r
 
-MATRIX = yaml.safe_load((r.ROOT / "docs/release/supported-platform-matrix.yaml").read_text())
+FULL = yaml.safe_load((r.ROOT / "docs/release/supported-platform-matrix.yaml").read_text())
+# One profile at a time, so mutating it decides the outcome.
+MATRIX = {**FULL, "supported": FULL["supported"][:1]}
+
+
+def test_every_recorded_profile_has_complete_release_commit_evidence():
+    assert r.released_profiles(FULL) == FULL["supported"] and len(FULL["supported"]) >= 1
 
 
 def test_committed_view_is_synchronized():
@@ -17,7 +23,7 @@ def test_committed_view_is_synchronized():
 def test_released_profile_renders_go_with_its_evidence():
     entry = MATRIX["supported"][0]
     assert r.released_profiles(MATRIX) == [entry]
-    assert r._decision(MATRIX).startswith("**GO** for v1.0.0")
+    assert r._decision(MATRIX).startswith(f"**GO** for {MATRIX['supported'][0]['release']['tag']}")
     assert entry["evidence_sha"] in r._platforms(MATRIX)
 
 

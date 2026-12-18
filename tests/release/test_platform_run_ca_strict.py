@@ -69,6 +69,7 @@ def _strict_handshake(tmp: Path) -> None:
     server_ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     server_ctx.load_cert_chain(tmp / "leaf.crt", tmp / "leaf.key")
     client_ctx = ssl.create_default_context(cafile=str(tmp / "ca.crt"))
+    client_ctx.minimum_version = ssl.TLSVersion.TLSv1_2
     client_ctx.verify_flags |= ssl.VERIFY_X509_STRICT | ssl.VERIFY_X509_PARTIAL_CHAIN
     with socket.create_server(("127.0.0.1", 0)) as listener:
         port = listener.getsockname()[1]

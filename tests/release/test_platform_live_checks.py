@@ -91,7 +91,7 @@ class FakeStack(BaseHTTPRequestHandler):
         raw = body if isinstance(body, str) else json.dumps(body)
         self.send_response(status)
         for k, v in (headers or {}).items():
-            self.send_header(k, v)
+            self.send_header(k.replace("\r", "").replace("\n", ""), v.replace("\r", "").replace("\n", ""))
         self.send_header("Content-Length", str(len(raw.encode())))
         self.end_headers()
         self.wfile.write(raw.encode())

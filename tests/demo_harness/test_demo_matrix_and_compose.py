@@ -24,6 +24,7 @@ SIGNAL_IDS = {f"P{i:02d}" for i in range(1, 17)} | {
     "D05",
     "S01",
     "S02",
+    "S03",
     "R01",
 }
 FAULT_IDS = {f"F{i:02d}" for i in range(1, 14)}

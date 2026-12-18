@@ -90,6 +90,11 @@ class F05(Injector):
         env.compose(["run", "--rm", "--no-deps", "batch", "--mode", "ok", "--attempt", "1"])
 
 
+# Restart a stopped service without re-checking its depends_on health: under ingest load the API health probe can time
+# out, and `compose start` would then refuse to restart the pipeline service and break every later fault.
+START = ["up", "-d", "--no-deps", "--no-recreate"]
+
+
 class Stop(Injector):
     service = ""
 
@@ -97,7 +102,7 @@ class Stop(Injector):
         env.compose(["stop", self.service])
 
     def restore(self, env: Env) -> None:
-        env.compose(["start", self.service])
+        env.compose(START + [self.service])
 
 
 class F01(Stop):
@@ -134,10 +139,10 @@ class F12(Injector):
                 "--execute",
             ]
         )
-        env.compose(["start", "enrich"])
+        env.compose(START + ["enrich"])
 
     def restore(self, env: Env) -> None:
-        env.compose(["start", "enrich"])  # duplicates are counted by the sink dedupe query, not removed
+        env.compose(START + ["enrich"])  # duplicates are counted by the sink dedupe query, not removed
 
 
 class F07(Injector):

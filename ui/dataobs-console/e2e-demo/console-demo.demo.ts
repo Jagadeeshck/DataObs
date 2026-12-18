@@ -53,7 +53,10 @@ async function discover(template: string): Promise<string | null> {
   }
   const ctx = await request.newContext({ baseURL: apiUrl });
   try {
-    const resp = await ctx.get(spec.list);
+    const resp = await ctx
+      .get(spec.list, { timeout: 30_000 })
+      .catch(() => null);
+    if (!resp) return null;
     if (!resp.ok()) return null;
     const body = await resp.json();
     const items: unknown[] = Array.isArray(body)
@@ -75,51 +78,76 @@ async function discover(template: string): Promise<string | null> {
 test("console routes render demo evidence and never leak the decoy tenant", async ({
   page,
 }) => {
+  // Each route has its own navigation bound; the whole walk gets enough time for every route on a loaded runner.
+  test.setTimeout(20 * 60_000);
   mkdirSync(outDir, { recursive: true });
   const results: Record<string, RouteResult> = {};
-  const targets: [string, string | null][] = [
-    ...staticRoutes.map((r): [string, string | null] => [r, r]),
-    ...(await Promise.all(
-      Object.keys(templates).map(
-        async (t): Promise<[string, string | null]> => [t, await discover(t)],
-      ),
-    )),
-  ];
-  for (const [key, url] of targets) {
-    const shot = `${key.replace(/[^a-z0-9]+/gi, "_").replace(/^_|_$/g, "") || "root"}.png`;
-    if (!url) {
+  try {
+    const targets: [string, string | null][] = [
+      ...staticRoutes.map((r): [string, string | null] => [r, r]),
+      ...(await Promise.all(
+        Object.keys(templates).map(
+          async (t): Promise<[string, string | null]> => [t, await discover(t)],
+        ),
+      )),
+    ];
+    for (const [key, url] of targets) {
+      const shot = `${key.replace(/[^a-z0-9]+/gi, "_").replace(/^_|_$/g, "") || "root"}.png`;
+      if (!url) {
+        results[key] = {
+          ok: false,
+          reason: "no id discoverable from API list endpoint",
+          northstar: false,
+          screenshot: "",
+          url: "",
+        };
+        continue;
+      }
+      // The Console polls, so "networkidle" may never fire; wait for load, then let data requests settle briefly.
+      let resp: Awaited<ReturnType<typeof page.goto>> = null;
+      try {
+        resp = await page.goto(url, { waitUntil: "load", timeout: 60_000 });
+        await page
+          .waitForLoadState("networkidle", { timeout: 15_000 })
+          .catch(() => undefined);
+      } catch (err) {
+        await page
+          .screenshot({ path: join(outDir, shot), fullPage: true })
+          .catch(() => undefined);
+        results[key] = {
+          ok: false,
+          reason: `navigation failed: ${String(err).slice(0, 160)}`,
+          northstar: false,
+          screenshot: shot,
+          url,
+        };
+        continue;
+      }
+      const text = (await page.locator("body").innerText()).trim();
+      await page.screenshot({ path: join(outDir, shot), fullPage: true });
+      const errored =
+        /something went wrong|failed to load|unexpected error|not found/i.test(
+          text,
+        );
+      const ok = (resp?.ok() ?? false) && text.length > 200 && !errored;
       results[key] = {
-        ok: false,
-        reason: "no id discoverable from API list endpoint",
-        northstar: false,
-        screenshot: "",
-        url: "",
+        ok,
+        reason: ok
+          ? "rendered content"
+          : errored
+            ? "error state shown"
+            : "empty or minimal page",
+        northstar: /northstar/i.test(text),
+        screenshot: shot,
+        url,
       };
-      continue;
     }
-    const resp = await page.goto(url, { waitUntil: "networkidle" });
-    const text = (await page.locator("body").innerText()).trim();
-    await page.screenshot({ path: join(outDir, shot), fullPage: true });
-    const errored =
-      /something went wrong|failed to load|unexpected error|not found/i.test(
-        text,
-      );
-    const ok = (resp?.ok() ?? false) && text.length > 200 && !errored;
-    results[key] = {
-      ok,
-      reason: ok
-        ? "rendered content"
-        : errored
-          ? "error state shown"
-          : "empty or minimal page",
-      northstar: /northstar/i.test(text),
-      screenshot: shot,
-      url,
-    };
+  } finally {
+    // Write whatever was collected, even if a later route threw, so the verifier never loses earlier evidence.
+    writeFileSync(
+      join(outDir, "console-results.json"),
+      JSON.stringify(results, null, 2),
+    );
   }
-  writeFileSync(
-    join(outDir, "console-results.json"),
-    JSON.stringify(results, null, 2),
-  );
   expect(Object.keys(results).length).toBeGreaterThan(0);
 });

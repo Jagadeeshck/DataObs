@@ -27,6 +27,7 @@ from scripts.demo.verify.signals import (
     load_matrix,
     skipped_signal,
     verify_isolation,
+    verify_responsiveness,
     verify_signal,
 )
 
@@ -87,7 +88,14 @@ def main(argv: list[str] | None = None) -> int:
         isolation = {"checked_surfaces": 0, "northstar_leaks": 0, "result": "skipped"}
     else:
         env = make_env(es_url, es_auth, args.env_file)
-        signals = [verify_signal(client, s, states, console) for s in matrix["signals"]]
+        signals = [
+            (
+                verify_responsiveness(client, s, states)
+                if s.get("check") == "api_responsiveness"
+                else verify_signal(client, s, states, console)
+            )
+            for s in matrix["signals"]
+        ]
         by_fault = {f["id"]: f for f in matrix["faults"]}
 
         def sink_count() -> int:

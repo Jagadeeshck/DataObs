@@ -1,0 +1,82 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "dataobs-demo-results/1",
+  "type": "object",
+  "required": ["schema_version", "run", "summary", "signals", "faults", "isolation", "gaps", "artifacts"],
+  "properties": {
+    "schema_version": {"const": "dataobs-demo-results/1"},
+    "run": {
+      "type": "object",
+      "required": ["run_id", "profile", "mode", "commit_sha", "branch", "started_at", "finished_at", "tenants",
+        "auth_mode", "release_authorization", "independent_verification"],
+      "properties": {
+        "profile": {"enum": ["reduced", "full"]},
+        "mode": {"enum": ["local", "hosted"]},
+        "commit_sha": {"type": "string", "pattern": "^[0-9a-f]{40}$"},
+        "tenants": {"type": "array", "items": {"type": "string"}},
+        "auth_mode": {"const": "dev-unauthenticated"},
+        "release_authorization": {"const": false},
+        "independent_verification": {"const": false}
+      }
+    },
+    "summary": {
+      "type": "object",
+      "required": ["signals", "faults"],
+      "properties": {
+        "signals": {"$ref": "#/$defs/counts"},
+        "faults": {"$ref": "#/$defs/counts"}
+      }
+    },
+    "signals": {"type": "array", "items": {"$ref": "#/$defs/signal"}},
+    "faults": {"type": "array", "items": {"$ref": "#/$defs/fault"}},
+    "isolation": {
+      "type": "object",
+      "required": ["checked_surfaces", "northstar_leaks", "result"],
+      "properties": {"result": {"enum": ["pass", "fail", "skipped"]}}
+    },
+    "gaps": {"type": "array", "items": {"type": "object", "required": ["rank", "id", "title", "owner_team", "smallest_fix", "impact"]}},
+    "artifacts": {"type": "object", "required": ["screenshots_dir", "logs_dir"]}
+  },
+  "$defs": {
+    "classification": {"enum": ["Captured", "Partial", "Not captured", "Skipped"]},
+    "counts": {
+      "type": "object",
+      "required": ["captured", "partial", "not_captured", "skipped"],
+      "additionalProperties": {"type": "integer", "minimum": 0}
+    },
+    "where": {
+      "type": "object",
+      "required": ["console_routes", "api_paths", "indices"]
+    },
+    "evidence": {
+      "type": "object",
+      "required": ["kind", "ref", "excerpt"],
+      "properties": {
+        "kind": {"enum": ["api", "es_query", "screenshot", "log"]},
+        "excerpt": {"type": "string", "maxLength": 2048}
+      }
+    },
+    "signal": {
+      "type": "object",
+      "required": ["id", "group", "name", "classification", "state_observed", "measured_zero_vs_missing",
+        "unsupported_per_ledger", "ledger_ids", "expected_where", "found_where", "evidence", "reason"],
+      "properties": {
+        "group": {"enum": ["pipeline", "platform"]},
+        "classification": {"$ref": "#/$defs/classification"},
+        "state_observed": {"enum": ["measured", "measured_zero", "missing", "stale", "unknown", "unavailable", "partial", "error"]},
+        "measured_zero_vs_missing": {"enum": ["distinct", "conflated", "n/a"]},
+        "expected_where": {"$ref": "#/$defs/where"},
+        "found_where": {"$ref": "#/$defs/where"},
+        "evidence": {"type": "array", "items": {"$ref": "#/$defs/evidence"}}
+      }
+    },
+    "fault": {
+      "type": "object",
+      "required": ["id", "name", "classification", "signal_ids", "evidence", "reason", "recovered"],
+      "properties": {
+        "classification": {"$ref": "#/$defs/classification"},
+        "evidence": {"type": "array", "items": {"$ref": "#/$defs/evidence"}}
+      }
+    }
+  }
+}

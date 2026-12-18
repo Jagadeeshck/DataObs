@@ -1,0 +1,121 @@
+"""Read-only DataObs readers (API + Elasticsearch). Nothing here writes product state."""
+
+from __future__ import annotations
+
+import json
+import time
+from dataclasses import dataclass, field
+from typing import Any, Callable
+
+import requests
+
+from scripts.demo.lib.classify import Probe, payload_state
+
+TENANT = "acme-retail"
+DECOY = "northstar"
+DEFAULT_CONTEXT = {"cluster_id": "demo-kafka", "group_id": "orders-enricher"}
+_ID_KEYS = {
+    "pathway_id": ("pathway_id", "id"),
+    "stream_id": ("stream_id", "id", "topic_id"),
+    "job_id": ("job_id", "id"),
+    "run_id": ("run_id", "id"),
+}
+_DISCOVERY = {
+    "pathway_id": "/api/v1/pathways",
+    "stream_id": "/api/v1/streams",
+    "job_id": "/api/v1/jobs",
+    "run_id": "/api/v1/runs",
+}
+
+
+def first_id(payload: Any, keys: tuple[str, ...]) -> str | None:
+    items = payload
+    if isinstance(payload, dict):
+        items = next((v for v in payload.values() if isinstance(v, list)), [payload])
+    for item in items if isinstance(items, list) else []:
+        if isinstance(item, dict):
+            for key in keys:
+                if isinstance(item.get(key), str) and item[key]:
+                    return item[key]
+    return None
+
+
+@dataclass
+class Client:
+    api_url: str
+    es_url: str
+    es_auth: tuple[str, str] | None = None
+    timeout: float = 10.0
+    context: dict[str, str] = field(default_factory=lambda: dict(DEFAULT_CONTEXT))
+    seen_text: list[tuple[str, str]] = field(default_factory=list)  # (ref, text) for the isolation scan
+    session: Any = field(default_factory=requests.Session)
+
+    def get_api(self, path: str) -> Probe:
+        try:
+            resp = self.session.get(self.api_url + path, timeout=self.timeout)
+        except requests.RequestException as exc:
+            return Probe("api", path, False, text=f"request failed: {type(exc).__name__}", state="error")
+        if resp.status_code // 100 != 2:
+            return Probe("api", path, False, text=f"http {resp.status_code}", state="unavailable")
+        try:
+            body = resp.json()
+        except ValueError:
+            body = resp.text
+        text = json.dumps(body, sort_keys=True, default=str).lower() if not isinstance(body, str) else body.lower()
+        self.seen_text.append((path, text))
+        return Probe("api", path, True, text=text, state=payload_state(body), payload=body)
+
+    def es_probe(self, index: str, tenant: str = TENANT) -> Probe:
+        body = {"size": 3, "query": {"bool": {"filter": [{"term": {"tenant_id": tenant}}]}}, "track_total_hits": True}
+        try:
+            resp = self.session.post(
+                f"{self.es_url}/{index}/_search?ignore_unavailable=true&allow_no_indices=true",
+                json=body,
+                auth=self.es_auth,
+                timeout=self.timeout,
+            )
+        except requests.RequestException as exc:
+            return Probe("es_query", index, False, text=f"request failed: {type(exc).__name__}", state="error")
+        if resp.status_code // 100 != 2:
+            return Probe("es_query", index, False, text=f"http {resp.status_code}", state="unavailable")
+        data = resp.json().get("hits", {})
+        total = data.get("total", {}).get("value", 0)
+        text = json.dumps([h.get("_source", {}) for h in data.get("hits", [])], default=str).lower()
+        self.seen_text.append((index, text))
+        return Probe("es_query", index, True, text=text, doc_count=total)
+
+    def resolve(self, template: str) -> str | None:
+        """Fill {placeholders}; discover ids from list endpoints. None when an id cannot be found."""
+        out = template
+        for name in [p for p in _ID_KEYS if "{" + p + "}" in template]:
+            if name not in self.context:
+                found = None
+                probe = self.get_api(_DISCOVERY[name])
+                if probe.ok:
+                    found = first_id(
+                        json.loads(probe.text) if probe.text.startswith(("{", "[")) else None, _ID_KEYS[name]
+                    )
+                if not found:
+                    return None
+                self.context[name] = found
+        for key, value in self.context.items():
+            out = out.replace("{" + key + "}", value)
+        return None if "{" in out else out
+
+
+def poll(
+    fn: Callable[[], Any],
+    done: Callable[[Any], bool],
+    deadline_s: float,
+    interval_s: float = 5.0,
+    sleep: Callable[[float], None] = time.sleep,
+    clock: Callable[[], float] = time.monotonic,
+) -> tuple[Any, bool]:
+    end = clock() + deadline_s
+    while True:
+        value = fn()
+        if done(value):
+            return value, True
+        if clock() >= end:
+            return value, False
+        sleep(interval_s)

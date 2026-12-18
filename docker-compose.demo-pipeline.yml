@@ -1,0 +1,241 @@
+# End-to-end DataObs demo pipeline (harness only). Credentials come from scripts/demo/run-output/demo.env, generated per run.
+# Profiles: core (reduced local), full (adds the decoy tenant API), faults/jobs (run-on-demand helpers).
+name: dataobs-demo
+x-pipeline: &pipeline
+  build:
+    context: scripts/demo/pipeline
+  image: dataobs-demo-pipeline:local
+  environment: &pipeline-env
+    PGHOST: postgres
+    PGDATABASE: orders
+    PGUSER: demo
+    PGPASSWORD: ${PG_PASSWORD:?set PG_PASSWORD in the generated env file}
+    ELASTICSEARCH_URL: http://elasticsearch:9200
+    ELASTIC_PASSWORD: ${ELASTIC_PASSWORD:?set ELASTIC_PASSWORD in the generated env file}
+    KAFKA_BOOTSTRAP: kafka-1:9092,kafka-2:9092,kafka-3:9092
+    DATAOBS_API_URL: http://api:8080
+    OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318
+    TOPIC_PARTITIONS: ${TOPIC_PARTITIONS:-3}
+  read_only: true
+  tmpfs: [/tmp]
+  security_opt: ["no-new-privileges:true"]
+  restart: "no"
+x-kafka: &kafka
+  image: bitnami/kafka:3.9
+  profiles: [core, full]
+  environment: &kafka-env
+    KAFKA_ENABLE_KRAFT: "yes"
+    KAFKA_CFG_PROCESS_ROLES: broker,controller
+    KAFKA_CFG_CONTROLLER_LISTENER_NAMES: CONTROLLER
+    KAFKA_CFG_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
+    KAFKA_CFG_CONTROLLER_QUORUM_VOTERS: 1@kafka-1:9093,2@kafka-2:9093,3@kafka-3:9093
+    KAFKA_KRAFT_CLUSTER_ID: MkU3OEVBNTcwNTJENDM2Qk
+    ALLOW_PLAINTEXT_LISTENER: "yes"
+    KAFKA_CFG_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
+    KAFKA_CFG_OFFSETS_TOPIC_REPLICATION_FACTOR: "3"
+    KAFKA_CFG_DEFAULT_REPLICATION_FACTOR: "3"
+    KAFKA_CFG_MIN_INSYNC_REPLICAS: "2"
+    KAFKA_HEAP_OPTS: ${KAFKA_HEAP_OPTS:--Xms256m -Xmx256m}
+  security_opt: ["no-new-privileges:true"]
+  restart: unless-stopped
+x-dataobs-env: &dataobs-env
+  DATAOBS_ENV: development
+  DATAOBS_STORE_BACKEND: elasticsearch
+  ELASTICSEARCH_URL: http://elasticsearch:9200
+  ELASTICSEARCH_USER: elastic
+  ELASTICSEARCH_PASSWORD: ${ELASTIC_PASSWORD:?set ELASTIC_PASSWORD in the generated env file}
+  ELASTICSEARCH_VERIFY_TLS: "false"
+  API_TOKEN: ${DATAOBS_API_TOKEN:?set DATAOBS_API_TOKEN in the generated env file}
+  DATAOBS_ALLOW_UNAUTHENTICATED_DEV: "true"
+  DATAOBS_DEVELOPMENT_TENANT_ID: acme-retail
+  DATAOBS_DEVELOPMENT_ENVIRONMENT: development
+  DATAOBS_VERSION: ${DATAOBS_VERSION:-1.0.1}
+  OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318
+x-hardened: &hardened
+  read_only: true
+  tmpfs: [/tmp]
+  security_opt: ["no-new-privileges:true"]
+services:
+  elasticsearch:
+    image: docker.elastic.co/elasticsearch/elasticsearch:${ELASTICSEARCH_VERSION:-9.5.7}
+    profiles: [core, full]
+    environment:
+      discovery.type: single-node
+      xpack.security.enabled: "true"
+      xpack.security.http.ssl.enabled: "false"
+      ELASTIC_PASSWORD: ${ELASTIC_PASSWORD:?set ELASTIC_PASSWORD in the generated env file}
+      ES_JAVA_OPTS: ${ES_JAVA_OPTS:--Xms512m -Xmx512m}
+    ports: ["127.0.0.1:9200:9200"]
+    security_opt: ["no-new-privileges:true"]
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS -u elastic:$$ELASTIC_PASSWORD http://localhost:9200/_cluster/health?wait_for_status=yellow"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 30s
+    restart: unless-stopped
+  postgres:
+    image: postgres:17-alpine
+    profiles: [core, full]
+    command: ["postgres", "-c", "max_connections=40", "-c", "log_min_duration_statement=500", "-c", "log_lock_waits=on"]
+    environment:
+      POSTGRES_USER: demo
+      POSTGRES_DB: orders
+      POSTGRES_PASSWORD: ${PG_PASSWORD:?set PG_PASSWORD in the generated env file}
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U demo -d orders"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped
+  kafka-1:
+    <<: *kafka
+    environment: {<<: *kafka-env, KAFKA_CFG_NODE_ID: "1", KAFKA_CFG_ADVERTISED_LISTENERS: "PLAINTEXT://kafka-1:9092"}
+  kafka-2:
+    <<: *kafka
+    environment: {<<: *kafka-env, KAFKA_CFG_NODE_ID: "2", KAFKA_CFG_ADVERTISED_LISTENERS: "PLAINTEXT://kafka-2:9092"}
+  kafka-3:
+    <<: *kafka
+    environment: {<<: *kafka-env, KAFKA_CFG_NODE_ID: "3", KAFKA_CFG_ADVERTISED_LISTENERS: "PLAINTEXT://kafka-3:9092"}
+  migrations:
+    build: {context: ., dockerfile: Dockerfile.api}
+    image: dataobs-demo-api:local
+    profiles: [core, full]
+    command: ["python", "-m", "packages.elastic_store.cli", "apply"]
+    environment: *dataobs-env
+    depends_on:
+      elasticsearch: {condition: service_healthy}
+    restart: "no"
+  api:
+    image: dataobs-demo-api:local
+    profiles: [core, full]
+    environment: *dataobs-env
+    ports: ["127.0.0.1:8080:8080"]
+    depends_on:
+      migrations: {condition: service_completed_successfully}
+    <<: *hardened
+    restart: unless-stopped
+  api-northstar:
+    image: dataobs-demo-api:local
+    profiles: [full]
+    environment: {<<: *dataobs-env, DATAOBS_DEVELOPMENT_TENANT_ID: northstar}
+    ports: ["127.0.0.1:8081:8080"]
+    depends_on:
+      migrations: {condition: service_completed_successfully}
+    <<: *hardened
+    restart: unless-stopped
+  command-center-projector:
+    image: dataobs-demo-api:local
+    profiles: [core, full]
+    command: ["python", "-m", "services.command_center.cli", "run", "--interval", "30"]
+    environment: *dataobs-env
+    depends_on:
+      migrations: {condition: service_completed_successfully}
+    <<: *hardened
+    restart: unless-stopped
+  console:
+    build: {context: ui/dataobs-console, dockerfile: Dockerfile}
+    profiles: [core, full]
+    ports: ["127.0.0.1:3000:8080"]
+    depends_on:
+      api: {condition: service_healthy}
+    read_only: true
+    tmpfs: [/tmp, /var/cache/nginx, /var/run]
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped
+  kafka-observer:
+    build: {context: ., dockerfile: Dockerfile.kafka-observer}
+    profiles: [core, full]
+    command: ["run", "--config", "/config/kafka-observer-demo.yaml", "--interval", "15"]
+    environment: *dataobs-env
+    volumes: ["./scripts/demo/config/kafka-observer-demo.yaml:/config/kafka-observer-demo.yaml:ro"]
+    depends_on:
+      migrations: {condition: service_completed_successfully}
+      kafka-1: {condition: service_started}
+    <<: *hardened
+    restart: unless-stopped
+  pathway-worker:
+    build: {context: ., dockerfile: Dockerfile.pathway-worker}
+    profiles: [core, full]
+    command: ["run", "--config", "/config/pathway-worker-demo.yaml", "--interval", "15"]
+    environment: *dataobs-env
+    volumes: ["./scripts/demo/config/pathway-worker-demo.yaml:/config/pathway-worker-demo.yaml:ro"]
+    depends_on:
+      migrations: {condition: service_completed_successfully}
+    <<: *hardened
+    restart: unless-stopped
+  quality-worker:
+    build: {context: ., dockerfile: Dockerfile.quality}
+    profiles: [core, full]
+    environment: *dataobs-env
+    depends_on:
+      migrations: {condition: service_completed_successfully}
+    <<: *hardened
+    restart: unless-stopped
+  otel-collector:
+    image: otel/opentelemetry-collector-contrib:0.139.0
+    profiles: [core, full]
+    command: ["--config=/etc/otelcol/config.yaml"]
+    environment:
+      ELASTIC_PASSWORD: ${ELASTIC_PASSWORD:?set ELASTIC_PASSWORD in the generated env file}
+      PGPASSWORD: ${PG_PASSWORD:?set PG_PASSWORD in the generated env file}
+    volumes:
+      - ./scripts/demo/config/otel-collector-demo.yaml:/etc/otelcol/config.yaml:ro
+      # docker_stats receiver reads container CPU/memory. This mount gives the collector the Docker API: demo only.
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    user: "0"
+    security_opt: ["no-new-privileges:true"]
+    depends_on:
+      elasticsearch: {condition: service_healthy}
+    restart: unless-stopped
+  seed:
+    <<: *pipeline
+    profiles: [core, full]
+    command: ["seed"]
+    depends_on:
+      postgres: {condition: service_healthy}
+      kafka-1: {condition: service_started}
+      kafka-2: {condition: service_started}
+      kafka-3: {condition: service_started}
+  generator:
+    <<: *pipeline
+    profiles: [core, full]
+    command: ["generator"]
+    environment: {<<: *pipeline-env, ORDERS_PER_SECOND: "${ORDERS_PER_SECOND:-2}"}
+    depends_on:
+      seed: {condition: service_completed_successfully}
+    restart: unless-stopped
+  ingest:
+    <<: *pipeline
+    profiles: [core, full]
+    command: ["ingest"]
+    depends_on:
+      seed: {condition: service_completed_successfully}
+      api: {condition: service_healthy}
+    restart: unless-stopped
+  enrich:
+    <<: *pipeline
+    profiles: [core, full]
+    command: ["enrich"]
+    depends_on:
+      seed: {condition: service_completed_successfully}
+      api: {condition: service_healthy}
+    restart: unless-stopped
+  decoy:
+    <<: *pipeline
+    profiles: [full]
+    command: ["decoy"]
+    environment: {<<: *pipeline-env, DECOY_API_URL: "http://api-northstar:8080"}
+    depends_on:
+      api-northstar: {condition: service_healthy}
+    restart: unless-stopped
+  batch:
+    <<: *pipeline
+    profiles: [jobs]
+    entrypoint: ["python", "app.py", "batch"]
+    command: []
+  pgfault:
+    <<: *pipeline
+    profiles: [faults]
+    command: ["pgfault"]

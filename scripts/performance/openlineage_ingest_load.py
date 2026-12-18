@@ -143,21 +143,30 @@ def run_load(args: argparse.Namespace) -> Dict[str, Any]:
     pending: List[Dict[str, Any]] = []
     pair = 0
     started = time.perf_counter()
-    with ThreadPoolExecutor(max_workers=args.workers) as pool:
-        for i in range(total):
-            if not pending:
-                pending = make_events(pair, args.datasets, event_time)
-                pair += 1
-            pool.submit(send, pending.pop(0))
-            delay = started + (i + 1) * interval - time.perf_counter()
-            if delay > 0:
-                time.sleep(delay)
+    pool = ThreadPoolExecutor(max_workers=args.workers)
+    futures = []
+    for i in range(total):
+        if not pending:
+            pending = make_events(pair, args.datasets, event_time)
+            pair += 1
+        futures.append(pool.submit(send, pending.pop(0)))
+        delay = started + (i + 1) * interval - time.perf_counter()
+        if delay > 0:
+            time.sleep(delay)
+    drain_deadline = time.perf_counter() + args.max_drain
+    for fut in futures:
+        try:
+            fut.result(timeout=max(0.0, drain_deadline - time.perf_counter()))
+        except Exception:  # still in flight after the drain budget (or failed): reported via counts below
+            pass
+    pool.shutdown(wait=False, cancel_futures=True)
     stop.set()
     probe_thread.join(timeout=10)
     pairs = math.ceil(total / 2)
     return {
         "config": {k: v for k, v in vars(args).items() if k != "token"},
         "events_sent": total,
+        "events_completed": len(ingest_lat),
         "ingest": {"status_counts": statuses, **summarize(ingest_lat)},
         "probes": {p: {**summarize(v["ok"], v["timeouts"]), "non200": v["non200"]} for p, v in probes.items()},
         "expected": expected_counts(pairs, args.datasets) if total % 2 == 0 else None,
@@ -202,6 +211,7 @@ def main() -> int:
     ap.add_argument("--workers", type=int, default=16)
     ap.add_argument("--datasets", type=int, default=20, help="distinct input/output dataset pairs and jobs")
     ap.add_argument("--probe-paths", nargs="+", default=["/health", "/readyz", "/api/v1/auth/config"])
+    ap.add_argument("--max-drain", type=float, default=300.0, help="seconds to wait for in-flight events after sending")
     ap.add_argument("--out", default="")
     ap.add_argument("--verify", action="store_true")
     ap.add_argument("--es-url", default="http://localhost:9200")

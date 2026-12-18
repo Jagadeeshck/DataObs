@@ -8,12 +8,14 @@ large migration of the legacy rule/quality APIs.
 from __future__ import annotations
 
 from collections import deque
+from contextlib import nullcontext
 from typing import Any, Dict, Iterable, List
 
 from elasticsearch import ConflictError, NotFoundError
 
 from src.api.es_store import ElasticsearchStore
 from src.api.store import InMemoryStore
+from src.data_observability.refresh_scope import deferred_refresh, flush, refresh_arg_for
 
 
 def _ensure_memory(store: InMemoryStore) -> None:
@@ -188,7 +190,8 @@ def _document(store, short, doc_id):
 
 def _upsert(store, short, doc_id, document):
     stored = {**document, "tenant_id": store._tenant}
-    store._es.index(index=_index(store, short), id=doc_id, document=stored, refresh="wait_for")
+    index = _index(store, short)
+    store._es.index(index=index, id=doc_id, document=stored, refresh=refresh_arg_for(index))
     return stored
 
 
@@ -207,7 +210,8 @@ def es_append_lineage_event(self, event):
     event_id = event["event_id"]
     stored = {**event, "tenant_id": self._tenant}
     try:
-        self._es.create(index=_index(self, "lineage-events"), id=event_id, document=stored, refresh="wait_for")
+        index = _index(self, "lineage-events")
+        self._es.create(index=index, id=event_id, document=stored, refresh=refresh_arg_for(index))
         return {"created": True, "event": stored}
     except ConflictError:
         return {"created": False, "event": _document(self, "lineage-events", event_id) or stored}
@@ -314,6 +318,22 @@ def es_column_lineage(self, asset_id, column, direction="upstream"):
     return {"asset_id": asset_id, "column": column, "direction": direction, "edges": edges, "count": len(edges)}
 
 
+def es_refresh_scope(self):
+    return deferred_refresh(self._es)
+
+
+def es_flush_refresh(self):
+    flush(self._es)
+
+
+def memory_refresh_scope(self):
+    return nullcontext()
+
+
+def memory_flush_refresh(self):
+    return None
+
+
 def install_store_extensions():
     memory_methods = {
         "append_dataobs_lineage_event": memory_append_lineage_event,
@@ -328,6 +348,8 @@ def install_store_extensions():
         "search_dataobs_column_lineage_edges": memory_search_column_edges,
         "traverse_dataobs_lineage": memory_traverse_lineage,
         "get_dataobs_column_lineage": memory_column_lineage,
+        "dataobs_refresh_scope": memory_refresh_scope,
+        "dataobs_flush_refresh": memory_flush_refresh,
     }
     elasticsearch_methods = {
         "append_dataobs_lineage_event": es_append_lineage_event,
@@ -342,6 +364,8 @@ def install_store_extensions():
         "search_dataobs_column_lineage_edges": es_search_column_edges,
         "traverse_dataobs_lineage": es_traverse_lineage,
         "get_dataobs_column_lineage": es_column_lineage,
+        "dataobs_refresh_scope": es_refresh_scope,
+        "dataobs_flush_refresh": es_flush_refresh,
     }
     for name, method in memory_methods.items():
         setattr(InMemoryStore, name, method)

@@ -30,7 +30,7 @@ cmd_up() {
   compose --profile "${COMPOSE_PROFILE}" build
   compose --profile "${COMPOSE_PROFILE}" up -d
   load_env
-  wait_url "${DATAOBS_API_URL}/healthz" 300
+  wait_url "${DATAOBS_API_URL}/health" 300
   wait_url "${ELASTICSEARCH_URL}/_cluster/health" 300 -u "elastic:${ELASTIC_PASSWORD}"
 }
 
@@ -55,7 +55,7 @@ case "${CMD}" in
   verify) cmd_verify ;;
   down) cmd_down ;;
   status) load_env; compose ps ;;
-  logs) load_env; compose logs --tail=200 "$@" ;;
+  logs) load_env; compose --profile full --profile faults --profile jobs logs --tail=200 "$@" ;;
   all)
     if [ "${DRY}" = yes ]; then cmd_config && gen_env "${PROFILE}" && cmd_verify; exit $?; fi
     trap 'cmd_down || true' EXIT INT TERM

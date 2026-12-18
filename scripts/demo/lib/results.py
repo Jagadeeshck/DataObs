@@ -20,6 +20,13 @@ _REDACT = [
     (re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}"), "[EMAIL]"),
 ]
 MAX_EXCERPT = 2048
+INGEST_PROFILES = ("normal", "reduced")
+F_API_INGEST = (
+    "Finding F-API-INGEST (owners team-2 lineage + team-0 API runtime): at the normal pipeline ingest rate the DataObs "
+    "API stops responding (/health, /readyz and /api/v1/auth/config time out, the Console hangs at its context screen) "
+    "because OpenLineage ingestion does serial Elasticsearch writes with refresh=wait_for. This run used the REDUCED "
+    "ingest profile to keep the API responsive; its results do not show that the finding is fixed."
+)
 KEYS = {"Captured": "captured", "Partial": "partial", "Not captured": "not_captured", "Skipped": "skipped"}
 
 
@@ -61,6 +68,11 @@ def build(
     artifacts: dict[str, str],
 ) -> dict[str, Any]:
     run = {**run, "auth_mode": "dev-unauthenticated", "release_authorization": False, "independent_verification": False}
+    run.setdefault("ingest_profile", "normal")
+    if run["ingest_profile"] not in INGEST_PROFILES:
+        raise ValueError(f"unknown ingest_profile {run['ingest_profile']!r}")
+    if run["ingest_profile"] == "reduced":
+        run["known_findings"] = [{"id": "F-API-INGEST", "owner_teams": ["team-2", "team-0"], "statement": F_API_INGEST}]
     for s in signals:
         validate_entry(s, s.get("unsupported_per_ledger", False))
     for f in faults:

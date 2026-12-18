@@ -15,6 +15,17 @@ ORDERS_PER_SECOND=2"
 TOPIC_PARTITIONS=6
 ORDERS_PER_SECOND=20"
   fi
+  # Ingest profile (default normal, rates unchanged). reduced lowers the order rate and the OpenLineage event rate
+  # (ingest batch every 30s instead of 5s, enrich run every 300s instead of 60s) so the API stays responsive.
+  # It exists because of finding F-API-INGEST and never replaces it: results.json and the report flag it.
+  local ingest="${DEMO_INGEST_PROFILE:-normal}"
+  if [ "${ingest}" = "reduced" ]; then
+    sizing="${sizing/ORDERS_PER_SECOND=*/ORDERS_PER_SECOND=0.5}
+INGEST_INTERVAL_S=30
+ENRICH_RUN_SECONDS=300"
+  fi
+  sizing="${sizing}
+DEMO_INGEST_PROFILE=${ingest}"
   local content
   content="ELASTIC_PASSWORD=$(openssl rand -hex 24)
 PG_PASSWORD=$(openssl rand -hex 24)

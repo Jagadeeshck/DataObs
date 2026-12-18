@@ -198,3 +198,52 @@ def test_api_responsiveness_signal_reports_timeouts_as_not_captured():
     assert slow["classification"] == "Not captured" and slow["state_observed"] == "unavailable"
     assert "0/10" in slow["reason"] and len(slow["evidence"]) > 1
     assert verify_responsiveness(Fast(), spec, {})["classification"] == "Captured"
+
+
+def test_client_circuit_breaker_skips_api_after_consecutive_timeouts():
+    import requests
+
+    calls = {"n": 0}
+
+    class Session:
+        def get(self, url, timeout):
+            calls["n"] += 1
+            raise requests.ReadTimeout("slow")
+
+    client = Client("http://api", "http://es", session=Session(), trip_after=3, cooldown_s=60)
+    probes = [client.get_api("/api/v1/jobs") for _ in range(6)]
+    assert calls["n"] == 3
+    assert all(p.state == "unavailable" and "circuit open" in p.text for p in probes[3:])
+    assert all(not p.ok for p in probes)
+
+
+def test_orchestrate_checkpoints_results_after_each_fault(tmp_path, monkeypatch):
+    out = tmp_path / "results.json"
+    seen: list[list[str]] = []
+    order = MATRIX["fault_order"]
+
+    def fake_fault(spec, *args, **kwargs):
+        if out.exists():
+            seen.append([f["reason"] for f in json.loads(out.read_text())["faults"]])
+        entry = orchestrate.skipped_fault(spec, "")
+        entry.update(
+            classification="Not captured",
+            reason="no surface changed",
+            recovered=True,
+            owner_team="team-0",
+            smallest_fix="x",
+        )
+        return entry
+
+    monkeypatch.setattr(orchestrate, "make_env", lambda *a: None)
+    monkeypatch.setattr(orchestrate, "verify_signal", lambda c, s, st, con=None: orchestrate.skipped_signal(s, "x"))
+    monkeypatch.setattr(orchestrate, "verify_responsiveness", lambda c, s, st: orchestrate.skipped_signal(s, "x"))
+    monkeypatch.setattr(orchestrate, "run_fault", fake_fault)
+    monkeypatch.setattr(
+        orchestrate, "verify_isolation", lambda *a: {"checked_surfaces": 0, "northstar_leaks": 0, "result": "pass"}
+    )
+    assert orchestrate.main(["--profile", "full", "--out", str(out), "--console-dir", str(tmp_path)]) == 0
+    assert len(seen) == len(order)
+    assert seen[0].count("not_reached") == len(order) and seen[-1].count("not_reached") == 1
+    final = json.loads(out.read_text())
+    assert final["summary"]["faults"]["not_captured"] == len(order)

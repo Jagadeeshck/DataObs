@@ -150,3 +150,33 @@ def test_workflow_policy():
     uploads = [s for s in steps if str(s.get("uses", "")).startswith("actions/upload-artifact")]
     assert uploads and uploads[0]["if"] == "always()"
     assert "demo.env" not in uploads[0]["with"]["path"]
+
+
+def test_normal_ingest_profile_is_default_and_has_no_banner():
+    d = doc()
+    assert d["run"]["ingest_profile"] == "normal" and "known_findings" not in d["run"]
+    text = report.build_report(d)
+    assert "ingest profile `normal`" in text and "REDUCED INGEST PROFILE" not in text
+
+
+def test_reduced_ingest_profile_records_and_flags_f_api_ingest():
+    base = doc()
+    run = {
+        k: v
+        for k, v in base["run"].items()
+        if k not in ("auth_mode", "release_authorization", "independent_verification")
+    }
+    run["ingest_profile"] = "reduced"
+    d = results.build(run, base["signals"], base["faults"], base["isolation"], base["artifacts"])
+    jsonschema.validate(d, SCHEMA)
+    assert d["run"]["known_findings"][0]["id"] == "F-API-INGEST"
+    text = report.build_report(d)
+    head = text[: text.index("## Run")]
+    assert "REDUCED INGEST PROFILE" in head and "F-API-INGEST" in head and "stops responding" in head
+
+
+def test_workflow_ingest_profile_input_defaults_to_normal():
+    wf = yaml.safe_load(WORKFLOW.read_text())
+    spec = wf[True]["workflow_dispatch"]["inputs"]["ingest_profile"]
+    assert spec["default"] == "normal" and spec["options"] == ["normal", "reduced"]
+    assert "DEMO_INGEST_PROFILE" in wf["jobs"]["demo"]["env"]

@@ -89,6 +89,7 @@ def main(argv: list[str] | None = None) -> int:
         run = {
             "run_id": run_id,
             "profile": args.profile,
+            "ingest_profile": os.environ.get("DEMO_INGEST_PROFILE", "normal"),
             "mode": "hosted" if os.environ.get("GITHUB_ACTIONS") else "local",
             "commit_sha": sha if len(sha) == 40 else "0" * 40,
             "branch": git("rev-parse", "--abbrev-ref", "HEAD"),

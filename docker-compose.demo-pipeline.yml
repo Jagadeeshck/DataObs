@@ -218,6 +218,7 @@ services:
     <<: *pipeline
     profiles: [core, full]
     command: ["ingest"]
+    environment: {<<: *pipeline-env, INGEST_INTERVAL_S: "${INGEST_INTERVAL_S:-5}"}
     depends_on:
       seed: {condition: service_completed_successfully}
       api: {condition: service_healthy}
@@ -226,6 +227,7 @@ services:
     <<: *pipeline
     profiles: [core, full]
     command: ["enrich"]
+    environment: {<<: *pipeline-env, ENRICH_RUN_SECONDS: "${ENRICH_RUN_SECONDS:-60}"}
     depends_on:
       seed: {condition: service_completed_successfully}
       api: {condition: service_healthy}

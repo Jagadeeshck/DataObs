@@ -8,6 +8,7 @@ import logging
 import os
 from pathlib import Path
 from typing import Any, Dict, List, Optional
+from urllib.parse import urlparse
 
 import requests
 
@@ -116,7 +117,8 @@ def _looks_like_html(headers: Dict[str, Any], content_sample: bytes) -> bool:
 
 
 def _url_is_reachable(url: str, timeout: int = 10) -> bool:
-    if "webarchive.nationalarchives.gov.uk" in url:
+    host = (urlparse(url).hostname or "").lower()
+    if host == "webarchive.nationalarchives.gov.uk" or host.endswith(".webarchive.nationalarchives.gov.uk"):
         logger.warning("[discover] Rejecting archived URL for live demo: %s", url)
         return False
     try:

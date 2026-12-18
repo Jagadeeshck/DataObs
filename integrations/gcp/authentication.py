@@ -5,8 +5,16 @@ import os
 import re
 from dataclasses import dataclass
 from typing import Callable, Mapping
+from urllib.parse import urlsplit
 
 from .errors import error
+
+
+def _is_iam_audience(audience: object) -> bool:
+    """True when the workload identity audience is a //iam.googleapis.com/ resource."""
+    parts = urlsplit(str(audience or ""))
+    return not parts.scheme and parts.netloc == "iam.googleapis.com" and parts.path.startswith("/")
+
 
 SCOPES = ("https://www.googleapis.com/auth/pubsub", "https://www.googleapis.com/auth/monitoring.read")
 REF = re.compile(r"^env:[A-Z][A-Z0-9_]{1,126}$")
@@ -84,7 +92,7 @@ def create_credentials(auth: Authentication, loader: Callable[[str], str] = _res
             raise error("credential_format_invalid", "authentication") from exc
         if (
             config.get("type") != "external_account"
-            or not str(config.get("audience", "")).startswith("//iam.googleapis.com/")
+            or not _is_iam_audience(config.get("audience"))
             or "executable" in config.get("credential_source", {})
         ):
             raise error("credential_format_invalid", "authentication")

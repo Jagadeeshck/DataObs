@@ -1,0 +1,64 @@
+# Demo collector: pipeline OTLP + platform receivers -> raw Elasticsearch indices (traces-apm-demo, metrics-demo-platform).
+# Whether DataObs surfaces any of this in an API or Console view is what the harness measures; this file does not decide it.
+extensions:
+  health_check:
+    endpoint: 0.0.0.0:13133
+  basicauth/elastic:
+    client_auth:
+      username: elastic
+      password: ${env:ELASTIC_PASSWORD}
+receivers:
+  otlp:
+    protocols:
+      http:
+        endpoint: 0.0.0.0:4318
+  postgresql:
+    endpoint: postgres:5432
+    username: demo
+    password: ${env:PGPASSWORD}
+    databases: [orders]
+    tls:
+      insecure: true
+    collection_interval: 15s
+  kafkametrics:
+    brokers: [kafka-1:9092, kafka-2:9092, kafka-3:9092]
+    protocol_version: 3.9.0
+    scrapers: [brokers, topics, consumers]
+    collection_interval: 15s
+  elasticsearch:
+    endpoint: http://elasticsearch:9200
+    username: elastic
+    password: ${env:ELASTIC_PASSWORD}
+    collection_interval: 15s
+  docker_stats:
+    endpoint: unix:///var/run/docker.sock
+    collection_interval: 15s
+processors:
+  batch:
+    timeout: 5s
+  resource/tenant:
+    attributes:
+      - {key: dataobs.tenant_id, value: acme-retail, action: upsert}
+      - {key: deployment.environment.name, value: development, action: upsert}
+exporters:
+  elasticsearch/metrics:
+    endpoints: [http://elasticsearch:9200]
+    auth:
+      authenticator: basicauth/elastic
+    metrics_index: metrics-demo-platform
+  elasticsearch/traces:
+    endpoints: [http://elasticsearch:9200]
+    auth:
+      authenticator: basicauth/elastic
+    traces_index: traces-apm-demo
+service:
+  extensions: [health_check, basicauth/elastic]
+  pipelines:
+    traces:
+      receivers: [otlp]
+      processors: [resource/tenant, batch]
+      exporters: [elasticsearch/traces]
+    metrics:
+      receivers: [otlp, postgresql, kafkametrics, elasticsearch, docker_stats]
+      processors: [resource/tenant, batch]
+      exporters: [elasticsearch/metrics]

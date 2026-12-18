@@ -1,0 +1,102 @@
+"""Results model: redaction, counting and atomic JSON writing (schema: scripts/demo/schema/results.schema.json)."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import re
+import tempfile
+from pathlib import Path
+from typing import Any
+
+SCHEMA_VERSION = "dataobs-demo-results/1"
+_REDACT = [
+    (re.compile(r"(?i)bearer\s+[a-z0-9._~+/=-]+"), "Bearer [REDACTED]"),
+    (
+        re.compile(r"(?i)(authorization|password|passwd|secret|token|api[_-]?key)(\"?\s*[:=]\s*\"?)[^\s\",}]+"),
+        r"\1\2[REDACTED]",
+    ),
+    (re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}"), "[EMAIL]"),
+]
+MAX_EXCERPT = 2048
+KEYS = {"Captured": "captured", "Partial": "partial", "Not captured": "not_captured", "Skipped": "skipped"}
+
+
+def redact(text: str) -> str:
+    for pattern, repl in _REDACT:
+        text = pattern.sub(repl, text)
+    return text
+
+
+def evidence(kind: str, ref: str, body: str) -> dict[str, Any]:
+    clean = redact(body)
+    return {
+        "kind": kind,
+        "ref": redact(ref),
+        "excerpt": clean[:MAX_EXCERPT],
+        "sha256": hashlib.sha256(body.encode()).hexdigest(),
+    }
+
+
+def counts(items: list[dict[str, Any]]) -> dict[str, int]:
+    out = {"captured": 0, "partial": 0, "not_captured": 0, "skipped": 0}
+    for item in items:
+        out[KEYS[item["classification"]]] += 1
+    return out
+
+
+def validate_entry(entry: dict[str, Any], unsupported: bool = False) -> None:
+    if entry["classification"] == "Skipped" and not entry.get("skipped_reason"):
+        raise ValueError(f"{entry['id']}: Skipped requires skipped_reason")
+    if entry["classification"] in ("Partial", "Not captured") and not entry.get("owner_team") and not unsupported:
+        raise ValueError(f"{entry['id']}: owner_team required for {entry['classification']}")
+
+
+def build(
+    run: dict[str, Any],
+    signals: list[dict[str, Any]],
+    faults: list[dict[str, Any]],
+    isolation: dict[str, Any],
+    artifacts: dict[str, str],
+) -> dict[str, Any]:
+    run = {**run, "auth_mode": "dev-unauthenticated", "release_authorization": False, "independent_verification": False}
+    for s in signals:
+        validate_entry(s, s.get("unsupported_per_ledger", False))
+    for f in faults:
+        validate_entry(f)
+    gaps = []
+    for s in signals:
+        if s["classification"] in ("Partial", "Not captured") and not s.get("unsupported_per_ledger"):
+            gaps.append(
+                {
+                    "id": s["id"],
+                    "title": s["name"],
+                    "owner_team": s["owner_team"],
+                    "smallest_fix": s.get("smallest_fix") or "see reason",
+                    "impact": "high" if s["group"] == "pipeline" else "medium",
+                    "signal_ids": [s["id"]],
+                }
+            )
+    order = {"high": 0, "medium": 1, "low": 2}
+    gaps.sort(key=lambda g: (order[g["impact"]], g["id"]))
+    for rank, gap in enumerate(gaps, 1):
+        gap["rank"] = rank
+    return {
+        "schema_version": SCHEMA_VERSION,
+        "run": run,
+        "summary": {"signals": counts(signals), "faults": counts(faults)},
+        "signals": signals,
+        "faults": faults,
+        "isolation": isolation,
+        "gaps": gaps,
+        "artifacts": artifacts,
+    }
+
+
+def write_atomic(path: Path, document: dict[str, Any]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=path.parent, suffix=".tmp")
+    with os.fdopen(fd, "w") as handle:
+        json.dump(document, handle, indent=2, sort_keys=True)
+    os.replace(tmp, path)

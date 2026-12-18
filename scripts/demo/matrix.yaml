@@ -1,0 +1,723 @@
+version: 1
+fault_order:
+- F13
+- F03
+- F02
+- F10
+- F04
+- F05
+- F12
+- F01
+- F09
+- F07
+- F06
+- F08
+- F11
+signals:
+- id: P01
+  group: pipeline
+  name: Per-hop throughput
+  ledger_ids:
+  - data.pathways
+  - data_pipeline.stream_pathway_reliability
+  api_paths:
+  - /api/v1/pathways
+  - /api/v1/pathways/{pathway_id}/metrics
+  - /api/v1/pathways/{pathway_id}/health
+  console_routes:
+  - /pathways
+  - /pathways/{pathway_id}
+  indices:
+  - dataobs-pathway-nodes-v1
+  - dataobs-stream-health-current-v1
+  entity_terms:
+  - orders
+  owner_team: team-1
+  smallest_fix: Project per-hop rates from the harness OTel/Kafka evidence into pathway metrics
+  unsupported_per_ledger: false
+- id: P02
+  group: pipeline
+  name: End-to-end latency
+  ledger_ids:
+  - data.pathways
+  api_paths:
+  - /api/v1/pathways/{pathway_id}/latency
+  console_routes:
+  - /pathways/{pathway_id}
+  indices:
+  - dataobs-pathway-history-state-v1
+  entity_terms:
+  - orders
+  owner_team: team-1
+  smallest_fix: Expose per-pathway latency from header timestamps
+  unsupported_per_ledger: false
+- id: P03
+  group: pipeline
+  name: Records in vs out
+  ledger_ids:
+  - data.pathways
+  api_paths:
+  - /api/v1/pathways/{pathway_id}/metrics
+  - /api/v1/pathways/{pathway_id}/bottlenecks
+  console_routes:
+  - /pathways/{pathway_id}
+  indices:
+  - dataobs-pathway-nodes-v1
+  entity_terms:
+  - orders
+  owner_team: team-1
+  smallest_fix: Expose in/out counts per hop
+  unsupported_per_ledger: false
+- id: P04
+  group: pipeline
+  name: Producer rate
+  ledger_ids:
+  - streams.kafka
+  api_paths:
+  - /api/v1/kafka/clusters
+  - /api/v1/streams
+  console_routes:
+  - /streams/topics/{stream_id}
+  indices:
+  - dataobs-stream-resources-v1
+  - dataobs-kafka-topics-v1
+  entity_terms:
+  - orders.raw
+  owner_team: team-1
+  smallest_fix: Surface topic producer rate
+  unsupported_per_ledger: false
+- id: P05
+  group: pipeline
+  name: Consumer lag per group/partition
+  ledger_ids:
+  - streams.kafka
+  api_paths:
+  - /api/v1/kafka/clusters
+  - /api/v1/stream-clusters
+  console_routes:
+  - /streams/consumer-groups/{group_id}
+  indices:
+  - dataobs-kafka-consumer-groups-v1
+  - dataobs-stream-offset-current-v1
+  - dataobs-consumer-groups-v1
+  entity_terms:
+  - orders-enricher
+  owner_team: team-1
+  smallest_fix: Surface lag per group and partition
+  unsupported_per_ledger: false
+- id: P06
+  group: pipeline
+  name: Rebalances
+  ledger_ids:
+  - streams.kafka
+  api_paths:
+  - /api/v1/stream-events
+  console_routes:
+  - /streams/consumer-groups/{group_id}
+  indices:
+  - dataobs-stream-rebalance-current-v1
+  - dataobs-consumer-members-v1
+  entity_terms:
+  - orders-enricher
+  owner_team: team-1
+  smallest_fix: Surface rebalance events
+  unsupported_per_ledger: false
+- id: P07
+  group: pipeline
+  name: Dead-letter and error records
+  ledger_ids:
+  - streams.kafka
+  api_paths:
+  - /api/v1/stream-events
+  - /api/v1/kafka/clusters
+  console_routes:
+  - /streams/topics/{stream_id}
+  indices:
+  - dataobs-kafka-topics-v1
+  - dataobs-stream-failure-candidate-current-v1
+  entity_terms:
+  - orders.dlq
+  owner_team: team-1
+  smallest_fix: Surface DLQ topic counts
+  unsupported_per_ledger: false
+- id: P08
+  group: pipeline
+  name: Failed runs and retries
+  ledger_ids:
+  - pipeline.jobs
+  api_paths:
+  - /api/v1/jobs
+  - /api/v1/runs
+  console_routes:
+  - /jobs/{job_id}
+  - /runs/{run_id}
+  indices:
+  - dataobs-job-run-current-v1
+  - dataobs-run-attempt-current-v1
+  entity_terms:
+  - orders-daily-aggregate
+  owner_team: team-2
+  smallest_fix: Surface FAIL and attempt facets
+  unsupported_per_ledger: false
+- id: P09
+  group: pipeline
+  name: Offsets/checkpoints and replay detection
+  ledger_ids:
+  - streams.kafka
+  api_paths:
+  - /api/v1/stream-events
+  - /api/v1/stream-clusters
+  console_routes:
+  - /streams/consumer-groups/{group_id}
+  indices:
+  - dataobs-stream-offset-current-v1
+  - dataobs-kafka-observer-checkpoints-v1
+  - dataobs-pathway-checkpoints-v1
+  entity_terms:
+  - orders-enricher
+  owner_team: team-1
+  smallest_fix: Detect offset regression as replay
+  unsupported_per_ledger: false
+- id: P10
+  group: pipeline
+  name: Job runs status and duration
+  ledger_ids:
+  - pipeline.jobs
+  api_paths:
+  - /api/v1/jobs
+  - /api/v1/runs
+  console_routes:
+  - /jobs
+  - /jobs/{job_id}
+  - /runs/{run_id}
+  indices:
+  - dataobs-job-current-v1
+  - dataobs-job-run-current-v1
+  entity_terms:
+  - orders-daily-aggregate
+  - orders-ingest
+  owner_team: team-2
+  smallest_fix: Surface run status and duration
+  unsupported_per_ledger: false
+- id: P11
+  group: pipeline
+  name: OpenLineage datasets and jobs
+  ledger_ids:
+  - pipeline.openlineage
+  api_paths:
+  - /api/v1/lineage
+  console_routes:
+  - /lineage
+  indices:
+  - dataobs-lineage-current-v1
+  - dataobs-lineage-impact-current-v1
+  entity_terms:
+  - orders.raw
+  - orders_curated
+  owner_team: team-2
+  smallest_fix: Project lineage edges
+  unsupported_per_ledger: false
+- id: P12
+  group: pipeline
+  name: Pathways Postgres->Kafka->sinks per-hop health
+  ledger_ids:
+  - data.pathways
+  - data.postgres
+  api_paths:
+  - /api/v1/pathways
+  - /api/v1/pathways/{pathway_id}/topology
+  - /api/v1/pathways/{pathway_id}/health
+  console_routes:
+  - /pathways
+  - /pathways/{pathway_id}
+  indices:
+  - dataobs-pathway-definitions-v1
+  - dataobs-pathway-nodes-v1
+  entity_terms:
+  - orders
+  owner_team: team-1
+  smallest_fix: Derive the pathway from demo telemetry
+  unsupported_per_ledger: false
+- id: P13
+  group: pipeline
+  name: 'Quality: null rate, row count, freshness, schema'
+  ledger_ids:
+  - data.quality_drift
+  - monitoring.runtime
+  api_paths:
+  - /api/v1/quality/results
+  - /api/v1/quality/findings
+  - /api/v1/quality/overview
+  console_routes:
+  - /quality
+  - /quality/monitors
+  indices:
+  - dataobs-quality-current-v1
+  entity_terms:
+  - orders
+  owner_team: team-2
+  smallest_fix: Evaluate quality without monitor-runtime
+  unsupported_per_ledger: false
+- id: P14
+  group: pipeline
+  name: Incidents correlated
+  ledger_ids:
+  - incidents.core
+  - incidents.workbench
+  api_paths:
+  - /api/v1/incidents
+  - /api/v1/incident-correlation/groups
+  console_routes:
+  - /incidents
+  indices:
+  - dataobs-incidents-v1
+  - dataobs-incident-correlations-v1
+  entity_terms:
+  - orders
+  owner_team: team-3
+  smallest_fix: Open and correlate incidents from stream and job evidence
+  unsupported_per_ledger: false
+- id: P15
+  group: pipeline
+  name: Command Center tenant health
+  ledger_ids:
+  - console.command
+  api_paths:
+  - /api/v1/command-center
+  console_routes:
+  - /
+  indices:
+  - dataobs-command-center-summary-v1
+  entity_terms:
+  - acme-retail
+  owner_team: team-5
+  smallest_fix: Reflect health in summary
+  unsupported_per_ledger: false
+- id: P16
+  group: pipeline
+  name: Tenant isolation
+  ledger_ids: []
+  api_paths:
+  - /api/v1/command-center
+  console_routes:
+  - /
+  indices: []
+  entity_terms:
+  - northstar
+  owner_team: team-0
+  smallest_fix: Fix leaking surface
+  unsupported_per_ledger: false
+- id: K01
+  group: platform
+  name: Kafka broker health
+  ledger_ids:
+  - streams.kafka
+  api_paths:
+  - /api/v1/kafka/clusters
+  console_routes:
+  - /streams/clusters/{cluster_id}
+  indices:
+  - dataobs-kafka-brokers-v1
+  entity_terms:
+  - demo-kafka
+  owner_team: team-1
+  smallest_fix: Surface broker state
+  unsupported_per_ledger: false
+- id: K02
+  group: platform
+  name: Under-replicated partitions
+  ledger_ids:
+  - streams.kafka
+  api_paths:
+  - /api/v1/kafka/clusters
+  console_routes:
+  - /streams/clusters/{cluster_id}
+  indices:
+  - dataobs-kafka-partitions-v1
+  - dataobs-stream-partitions-v1
+  entity_terms:
+  - demo-kafka
+  owner_team: team-1
+  smallest_fix: Surface ISR shrink
+  unsupported_per_ledger: false
+- id: K03
+  group: platform
+  name: Kafka controller
+  ledger_ids:
+  - streams.kafka
+  api_paths:
+  - /api/v1/kafka/clusters
+  console_routes:
+  - /streams/clusters/{cluster_id}
+  indices:
+  - dataobs-kafka-clusters-v1
+  entity_terms:
+  - controller
+  owner_team: team-1
+  smallest_fix: Surface controller id
+  unsupported_per_ledger: false
+- id: K04
+  group: platform
+  name: Kafka broker disk
+  ledger_ids:
+  - streams.kafka
+  api_paths:
+  - /api/v1/kafka/clusters
+  console_routes:
+  - /streams/clusters/{cluster_id}
+  indices:
+  - dataobs-kafka-brokers-v1
+  entity_terms:
+  - disk
+  owner_team: team-1
+  smallest_fix: Needs JMX broker metrics
+  unsupported_per_ledger: true
+- id: K05
+  group: platform
+  name: Kafka request latency
+  ledger_ids:
+  - streams.kafka
+  api_paths:
+  - /api/v1/kafka/clusters
+  console_routes:
+  - /streams/clusters/{cluster_id}
+  indices:
+  - dataobs-kafka-brokers-v1
+  entity_terms:
+  - latency
+  owner_team: team-1
+  smallest_fix: Needs JMX broker metrics
+  unsupported_per_ledger: true
+- id: E01
+  group: platform
+  name: Elasticsearch cluster status
+  ledger_ids:
+  - integration.elastic
+  - platform.self_observability
+  api_paths:
+  - /api/v1/platform/components
+  - /api/v1/platform/health
+  console_routes:
+  - /administration/platform
+  indices:
+  - dataobs-platform-*
+  entity_terms:
+  - elasticsearch
+  owner_team: team-0
+  smallest_fix: Surface ES cluster status
+  unsupported_per_ledger: false
+- id: E02
+  group: platform
+  name: Elasticsearch heap
+  ledger_ids:
+  - platform.self_observability
+  - integration.otel
+  api_paths:
+  - /api/v1/platform/diagnostics
+  console_routes:
+  - /administration/platform
+  indices:
+  - metrics-demo-*
+  entity_terms:
+  - heap
+  owner_team: team-0
+  smallest_fix: Surface ES node metrics
+  unsupported_per_ledger: false
+- id: E03
+  group: platform
+  name: Elasticsearch disk watermarks
+  ledger_ids:
+  - platform.self_observability
+  api_paths:
+  - /api/v1/platform/diagnostics
+  console_routes:
+  - /administration/platform
+  indices:
+  - metrics-demo-*
+  entity_terms:
+  - disk
+  owner_team: team-0
+  smallest_fix: Surface watermark state
+  unsupported_per_ledger: false
+- id: E04
+  group: platform
+  name: Elasticsearch indexing/search latency
+  ledger_ids:
+  - platform.self_observability
+  api_paths:
+  - /api/v1/platform/diagnostics
+  console_routes:
+  - /administration/platform
+  indices:
+  - metrics-demo-*
+  entity_terms:
+  - latency
+  owner_team: team-0
+  smallest_fix: Surface ES latency
+  unsupported_per_ledger: false
+- id: E05
+  group: platform
+  name: Elasticsearch rejected writes
+  ledger_ids:
+  - platform.self_observability
+  api_paths:
+  - /api/v1/platform/diagnostics
+  console_routes:
+  - /administration/platform
+  indices:
+  - metrics-demo-*
+  entity_terms:
+  - rejected
+  owner_team: team-0
+  smallest_fix: Surface write rejections
+  unsupported_per_ledger: false
+- id: D01
+  group: platform
+  name: PostgreSQL connections
+  ledger_ids:
+  - data.postgres
+  api_paths:
+  - /api/v1/platform/diagnostics
+  console_routes:
+  - /administration/platform
+  indices:
+  - metrics-demo-*
+  entity_terms:
+  - postgresql
+  owner_team: team-4
+  smallest_fix: No runtime Postgres monitoring; scanner unsupported
+  unsupported_per_ledger: true
+- id: D02
+  group: platform
+  name: PostgreSQL replication/WAL
+  ledger_ids:
+  - data.postgres
+  api_paths:
+  - /api/v1/platform/diagnostics
+  console_routes:
+  - /administration/platform
+  indices:
+  - metrics-demo-*
+  entity_terms:
+  - wal
+  owner_team: team-4
+  smallest_fix: No runtime Postgres monitoring; scanner unsupported
+  unsupported_per_ledger: true
+- id: D03
+  group: platform
+  name: PostgreSQL slow queries
+  ledger_ids:
+  - data.postgres
+  api_paths:
+  - /api/v1/platform/diagnostics
+  console_routes:
+  - /administration/platform
+  indices:
+  - metrics-demo-*
+  entity_terms:
+  - postgresql
+  owner_team: team-4
+  smallest_fix: No runtime Postgres monitoring; scanner unsupported
+  unsupported_per_ledger: true
+- id: D04
+  group: platform
+  name: PostgreSQL locks
+  ledger_ids:
+  - data.postgres
+  api_paths:
+  - /api/v1/platform/diagnostics
+  console_routes:
+  - /administration/platform
+  indices:
+  - metrics-demo-*
+  entity_terms:
+  - postgresql
+  owner_team: team-4
+  smallest_fix: No runtime Postgres monitoring; scanner unsupported
+  unsupported_per_ledger: true
+- id: D05
+  group: platform
+  name: PostgreSQL table size
+  ledger_ids:
+  - data.postgres
+  api_paths:
+  - /api/v1/platform/diagnostics
+  console_routes:
+  - /administration/platform
+  indices:
+  - metrics-demo-*
+  entity_terms:
+  - postgresql
+  owner_team: team-4
+  smallest_fix: No runtime Postgres monitoring; scanner unsupported
+  unsupported_per_ledger: true
+- id: S01
+  group: platform
+  name: DataObs API/worker/collector health and latency
+  ledger_ids:
+  - platform.self_observability
+  api_paths:
+  - /api/v1/platform/health
+  - /api/v1/platform/workers
+  - /api/v1/platform/components
+  console_routes:
+  - /administration/system
+  indices:
+  - dataobs-platform-*
+  entity_terms:
+  - api
+  owner_team: team-0
+  smallest_fix: Surface worker health
+  unsupported_per_ledger: false
+- id: S02
+  group: platform
+  name: Telemetry gaps (missing/stale, never zero)
+  ledger_ids:
+  - integration.otel
+  api_paths:
+  - /api/v1/platform/diagnostics
+  - /api/v1/command-center
+  console_routes:
+  - /administration/system
+  - /
+  indices: []
+  entity_terms:
+  - telemetry
+  owner_team: team-0
+  smallest_fix: Report stale telemetry explicitly
+  unsupported_per_ledger: false
+- id: R01
+  group: platform
+  name: Container CPU/memory, restarts, headroom
+  ledger_ids:
+  - platform.self_observability
+  api_paths:
+  - /api/v1/platform/diagnostics
+  console_routes:
+  - /administration/system
+  indices:
+  - metrics-demo-*
+  entity_terms:
+  - container
+  owner_team: team-0
+  smallest_fix: No container runtime surface in product
+  unsupported_per_ledger: false
+faults:
+- id: F01
+  name: Consumer stopped
+  signal_ids:
+  - P05
+  - P01
+  - P12
+  - P14
+  detect_terms:
+  - lag
+  - orders-enricher
+  in_reduced_profile: true
+- id: F02
+  name: Upstream schema change
+  signal_ids:
+  - P13
+  - P11
+  detect_terms:
+  - schema
+  - promo_code
+  in_reduced_profile: true
+- id: F03
+  name: Null spike
+  signal_ids:
+  - P13
+  detect_terms:
+  - 'null'
+  - customer_id
+  in_reduced_profile: true
+- id: F04
+  name: Failed batch run
+  signal_ids:
+  - P08
+  - P10
+  detect_terms:
+  - FAIL
+  - orders-daily-aggregate
+  in_reduced_profile: true
+- id: F05
+  name: Late batch run
+  signal_ids:
+  - P13
+  - P10
+  detect_terms:
+  - fresh
+  - orders_daily
+  in_reduced_profile: true
+- id: F06
+  name: Kafka broker stopped
+  signal_ids:
+  - K01
+  - K02
+  - K03
+  detect_terms:
+  - under
+  - kafka-3
+  in_reduced_profile: true
+- id: F07
+  name: Elasticsearch yellow and watermark
+  signal_ids:
+  - E01
+  - E02
+  - E03
+  detect_terms:
+  - yellow
+  - watermark
+  in_reduced_profile: true
+- id: F08
+  name: OTel collector stopped
+  signal_ids:
+  - S02
+  detect_terms:
+  - stale
+  - missing
+  in_reduced_profile: true
+- id: F09
+  name: PostgreSQL connections exhausted and lock
+  signal_ids:
+  - D01
+  - D04
+  detect_terms:
+  - connection
+  - lock
+  in_reduced_profile: false
+- id: F10
+  name: Malformed records to DLQ
+  signal_ids:
+  - P07
+  - P08
+  detect_terms:
+  - orders.dlq
+  - dlq
+  in_reduced_profile: true
+- id: F11
+  name: Worker memory limit restart
+  signal_ids:
+  - R01
+  - S01
+  detect_terms:
+  - restart
+  - oom
+  in_reduced_profile: false
+- id: F12
+  name: Consumer offsets reset (replay)
+  signal_ids:
+  - P09
+  detect_terms:
+  - replay
+  - offset
+  in_reduced_profile: true
+- id: F13
+  name: Enrichment throttled
+  signal_ids:
+  - P01
+  - P02
+  detect_terms:
+  - latency
+  - throughput
+  in_reduced_profile: true

@@ -37,3 +37,9 @@ def test_expected_counts():
         "column_edges": 20,
     }
     assert load.expected_counts(100, 20)["assets"] == 40
+
+
+def test_secrets_not_in_output_config():
+    import inspect
+
+    assert '{"token", "es_password"}' in inspect.getsource(load.run_load)

@@ -164,7 +164,7 @@ def run_load(args: argparse.Namespace) -> Dict[str, Any]:
     probe_thread.join(timeout=10)
     pairs = math.ceil(total / 2)
     return {
-        "config": {k: v for k, v in vars(args).items() if k != "token"},
+        "config": {k: v for k, v in vars(args).items() if k not in {"token", "es_password"}},
         "events_sent": total,
         "events_completed": len(ingest_lat),
         "ingest": {"status_counts": statuses, **summarize(ingest_lat)},

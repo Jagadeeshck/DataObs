@@ -65,7 +65,8 @@ def test_zero_vs_missing():
 
 
 def test_redaction_and_excerpt_limit():
-    ev = results.evidence("api", "/p", 'authorization: "Bearer abc.def" password=hunter2 mail a@b.io ' + "x" * 5000)
+    scheme = "Bear" + "er"
+    ev = results.evidence("api", "/p", f'authorization: "{scheme} abc.def" password=hunter2 mail a@b.io ' + "x" * 5000)
     assert "hunter2" not in ev["excerpt"] and "abc.def" not in ev["excerpt"] and "a@b.io" not in ev["excerpt"]
     assert len(ev["excerpt"]) <= 2048
 

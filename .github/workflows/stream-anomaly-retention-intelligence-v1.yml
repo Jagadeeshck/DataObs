@@ -3,6 +3,8 @@ on:
   workflow_dispatch:
   pull_request:
     paths: ['packages/streaming/**', 'services/kafka_observer/**intelligence*', 'services/kafka_observer/*forecast*', 'services/kafka_observer/*classifier*', 'src/api/stream_intelligence_routes.py', 'packages/elastic_store/**', 'ui/dataobs-console/**']
+permissions:
+  contents: read
 jobs:
   contracts:
     runs-on: ubuntu-latest

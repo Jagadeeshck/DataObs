@@ -1,5 +1,7 @@
 name: Team 1 stream capacity saturation runtime v1
 on: [pull_request]
+permissions:
+  contents: read
 jobs:
   capacity:
     runs-on: ubuntu-latest

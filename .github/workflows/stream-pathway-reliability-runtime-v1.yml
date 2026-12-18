@@ -2,6 +2,8 @@ name: Stream and Pathway Reliability Runtime v1
 on:
   pull_request:
   workflow_dispatch:
+permissions:
+  contents: read
 jobs:
   exact-commit-evidence:
     runs-on: ubuntu-24.04

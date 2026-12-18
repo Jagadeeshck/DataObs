@@ -2,6 +2,8 @@ name: Team 1 stream capacity planning experience v1
 on:
   pull_request:
   workflow_dispatch:
+permissions:
+  contents: read
 jobs:
   capacity-planning:
     runs-on: ubuntu-latest

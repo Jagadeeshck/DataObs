@@ -6,6 +6,8 @@ on:
       run_postgres_live:
         type: boolean
         default: false
+permissions:
+  contents: read
 jobs:
   contract:
     runs-on: ubuntu-latest

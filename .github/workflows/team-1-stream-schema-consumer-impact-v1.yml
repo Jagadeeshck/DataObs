@@ -8,6 +8,8 @@ on:
       - 'tests/stream_360/test_schema_intelligence_v1.py'
       - 'docs/**/team-1-stream-schema*'
       - '.github/workflows/team-1-stream-schema-consumer-impact-v1.yml'
+permissions:
+  contents: read
 jobs:
   backend:
     runs-on: ubuntu-latest

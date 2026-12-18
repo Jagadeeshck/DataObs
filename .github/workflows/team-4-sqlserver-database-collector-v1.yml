@@ -3,6 +3,8 @@ on:
   pull_request:
     paths: ["integrations/database/**", "integrations/databases/sqlserver/**", "tests/unit/sqlserver_provider/**", "requirements-sqlserver.txt", "docs/**", "config/integrations/sqlserver-database.example.yaml"]
   workflow_dispatch:
+permissions:
+  contents: read
 jobs:
   validate:
     runs-on: ubuntu-latest

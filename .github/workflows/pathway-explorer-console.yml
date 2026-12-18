@@ -4,6 +4,8 @@ on:
     paths: ["packages/pathways/**", "services/pathway_worker/**", "src/api/pathway_routes.py", "ui/dataobs-console/src/features/pathways/**", "ui/dataobs-console/src/api/pathways.ts", "tests/pathways/**", "docs/**", ".github/workflows/pathway-explorer-console.yml"]
   push: {branches: [main]}
   workflow_dispatch:
+permissions:
+  contents: read
 jobs:
   exact-commit-evidence:
     runs-on: ubuntu-24.04

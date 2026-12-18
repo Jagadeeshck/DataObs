@@ -91,9 +91,6 @@ export function Schema360() {
   const item = overview?.item;
   return (
     <section className="page-card" aria-labelledby="schema-title">
-      <nav aria-label="Breadcrumb">
-        <Link to="/streams">Streams</Link> / Schemas
-      </nav>
       <h1 id="schema-title">Schema 360</h1>
       <p className="wrap-anywhere">
         <strong>{item?.subject ?? subjectId}</strong>

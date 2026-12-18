@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Link, useParams, useSearchParams } from "react-router-dom";
+import { useParams, useSearchParams } from "react-router-dom";
 import { api, type StreamResponse } from "../../api/client";
 import { useProductContext } from "../../state/context";
 import type { LagCell, MetricSample, Partition } from "../../api/client";
@@ -146,9 +146,6 @@ export function Stream360({ kind }: { kind: keyof typeof tabs }) {
     : [];
   return (
     <section aria-labelledby="stream-title" className="page-card">
-      <nav aria-label="Breadcrumb">
-        <Link to="/streams">Streams</Link> / {kind}
-      </nav>
       <h1 id="stream-title">
         {kind === "group"
           ? "Consumer Group"

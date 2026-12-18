@@ -21,7 +21,7 @@ x-pipeline: &pipeline
   security_opt: ["no-new-privileges:true"]
   restart: "no"
 x-kafka: &kafka
-  image: bitnami/kafka:3.9
+  image: bitnamilegacy/kafka:3.9
   profiles: [core, full]
   environment: &kafka-env
     KAFKA_ENABLE_KRAFT: "yes"
@@ -109,6 +109,7 @@ services:
     restart: "no"
   api:
     image: dataobs-demo-api:local
+    pull_policy: never
     profiles: [core, full]
     environment: *dataobs-env
     ports: ["127.0.0.1:8080:8080"]
@@ -118,6 +119,7 @@ services:
     restart: unless-stopped
   api-northstar:
     image: dataobs-demo-api:local
+    pull_policy: never
     profiles: [full]
     environment: {<<: *dataobs-env, DATAOBS_DEVELOPMENT_TENANT_ID: northstar}
     ports: ["127.0.0.1:8081:8080"]
@@ -127,6 +129,7 @@ services:
     restart: unless-stopped
   command-center-projector:
     image: dataobs-demo-api:local
+    pull_policy: never
     profiles: [core, full]
     command: ["python", "-m", "services.command_center.cli", "run", "--interval", "30"]
     environment: *dataobs-env

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import time
 from datetime import datetime, timezone
@@ -128,4 +129,11 @@ def run_fault(
         }
     )
     entry["evidence"] = [evidence("api", k, after[k]) for k in verdict.get("surfaces", [])[:3]]
+    if not entry["evidence"]:
+        # No surface moved: record what was probed, so a probe failure can be told from a real capture gap.
+        for key in list(after)[:8]:
+            was, now = before.get(key, ""), after[key]
+            kind = "es_query" if key.startswith("es:") else "api"
+            body = f"unchanged={was == now} before_sha256={hashlib.sha256(was.encode()).hexdigest()[:16]} after={now}"
+            entry["evidence"].append(evidence(kind, f"probe {key}", body))
     return entry

@@ -8,9 +8,11 @@
     "run": {
       "type": "object",
       "required": ["run_id", "profile", "mode", "commit_sha", "branch", "started_at", "finished_at", "tenants",
-        "auth_mode", "release_authorization", "independent_verification"],
+        "auth_mode", "release_authorization", "independent_verification", "ingest_profile"],
       "properties": {
         "profile": {"enum": ["reduced", "full"]},
+        "ingest_profile": {"enum": ["normal", "reduced"]},
+        "known_findings": {"type": "array", "items": {"type": "object", "required": ["id", "owner_teams", "statement"]}},
         "mode": {"enum": ["local", "hosted"]},
         "commit_sha": {"type": "string", "pattern": "^[0-9a-f]{40}$"},
         "tenants": {"type": "array", "items": {"type": "string"}},

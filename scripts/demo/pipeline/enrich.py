@@ -57,12 +57,15 @@ def main() -> None:
     inputs = [dataset(KAFKA_NS, TOPIC_RAW)]
     outputs = [dataset(KAFKA_NS, TOPIC_ENRICHED), dataset(ES_NS, ES_SINK_INDEX), dataset(PG_NS, "orders_curated")]
     throttle_ms, last_ctl, handled, bad = 0, 0.0, 0, 0
+    run_seconds = float(env("ENRICH_RUN_SECONDS", "60"))
     run_id, run_start = new_run_id(), time.monotonic()
     post_lineage(lineage_event("START", JOB, run_id, inputs, outputs))
     while True:
         if time.monotonic() - last_ctl > 5:
             throttle_ms, last_ctl = int(control(conn, "enrich_throttle_ms", "0")), time.monotonic()
-        if time.monotonic() - run_start > 60 and handled:  # a run per minute so the job has a visible run history
+        if (
+            time.monotonic() - run_start > run_seconds and handled
+        ):  # a run per minute so the job has a visible run history
             post_lineage(lineage_event("COMPLETE", JOB, run_id, inputs, outputs))
             run_id, run_start, handled, bad = new_run_id(), time.monotonic(), 0, 0
             post_lineage(lineage_event("START", JOB, run_id, inputs, outputs))

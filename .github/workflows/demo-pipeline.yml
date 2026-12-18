@@ -9,6 +9,11 @@ on:
         type: choice
         options: [full, reduced]
         default: full
+      ingest_profile:
+        description: "Pipeline ingest rate. reduced lowers order and OpenLineage rates so the API stays responsive; the report then flags finding F-API-INGEST (API stops responding at the normal rate)."
+        type: choice
+        options: [normal, reduced]
+        default: normal
 permissions:
   contents: read
 concurrency:
@@ -20,6 +25,7 @@ jobs:
     timeout-minutes: 75
     env:
       DEMO_PROFILE: ${{ inputs.profile }}
+      DEMO_INGEST_PROFILE: ${{ inputs.ingest_profile || 'normal' }}
       DEMO_RUN_DIR: ${{ github.workspace }}/scripts/demo/run-output
     steps:
       - uses: actions/checkout@v4

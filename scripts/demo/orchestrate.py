@@ -82,12 +82,53 @@ def main(argv: list[str] | None = None) -> int:
     )
     console = load_console_results(args.console_dir)
 
+    run_id = str(uuid.uuid4())
+
+    def write(sigs: list[dict[str, Any]], fl: list[dict[str, Any]], iso: dict[str, Any]) -> dict[str, Any]:
+        sha = git("rev-parse", "HEAD")
+        run = {
+            "run_id": run_id,
+            "profile": args.profile,
+            "mode": "hosted" if os.environ.get("GITHUB_ACTIONS") else "local",
+            "commit_sha": sha if len(sha) == 40 else "0" * 40,
+            "branch": git("rev-parse", "--abbrev-ref", "HEAD"),
+            "workflow_run_id": os.environ.get("GITHUB_RUN_ID"),
+            "run_attempt": os.environ.get("GITHUB_RUN_ATTEMPT"),
+            "dataobs_version": os.environ.get("DATAOBS_VERSION", "1.0.1"),
+            "elasticsearch_version": os.environ.get("ELASTICSEARCH_VERSION", "9.5.7"),
+            "terminal_migration": "unknown",
+            "started_at": started,
+            "finished_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+            "tenants": ["acme-retail", "northstar"],
+        }
+        doc = results.build(
+            run,
+            sigs,
+            fl,
+            iso,
+            {"screenshots_dir": str(args.console_dir), "logs_dir": str(args.out.parent / "logs")},
+        )
+        results.write_atomic(args.out, doc)
+        return doc
+
     if args.dry_run:
         signals = [skipped_signal(s, "dry_run") for s in matrix["signals"]]
         faults = [skipped_fault(f, "dry_run") for f in matrix["faults"]]
         isolation = {"checked_surfaces": 0, "northstar_leaks": 0, "result": "skipped"}
     else:
         env = make_env(es_url, es_auth, args.env_file)
+
+        def progress(message: str) -> None:
+            print(f"[{datetime.now(timezone.utc).isoformat(timespec='seconds')}] {message}", flush=True)
+
+        def checkpoint(done_faults: list[dict[str, Any]]) -> None:
+            # Interim results: every fault not yet run is listed as Skipped/not_reached, so a job timeout still leaves
+            # a results.json that shows exactly how far the run got. The final write replaces it.
+            seen = {f["id"] for f in done_faults}
+            pending = [skipped_fault(by_fault[i], "not_reached") for i in matrix["fault_order"] if i not in seen]
+            write(signals, done_faults + pending, {"checked_surfaces": 0, "northstar_leaks": 0, "result": "skipped"})
+
+        progress("signals: start")
         signals = [
             (
                 verify_responsiveness(client, s, states)
@@ -97,6 +138,7 @@ def main(argv: list[str] | None = None) -> int:
             for s in matrix["signals"]
         ]
         by_fault = {f["id"]: f for f in matrix["faults"]}
+        progress(f"signals: done ({len(signals)})")
 
         def sink_count() -> int:
             return int(
@@ -109,8 +151,10 @@ def main(argv: list[str] | None = None) -> int:
             return ok
 
         faults, healthy = [], True
+        checkpoint([])
         for fid in matrix["fault_order"]:
             spec = by_fault[fid]
+            t0 = datetime.now(timezone.utc)
             if args.profile == "reduced" and not spec["in_reduced_profile"]:
                 faults.append(skipped_fault(spec, REDUCED_SKIPS.get(fid, "reduced_profile")))
             elif not healthy:
@@ -119,32 +163,12 @@ def main(argv: list[str] | None = None) -> int:
                 entry = run_fault(spec, env, client, matrix, recovered, args.detect_deadline)
                 faults.append(entry)
                 healthy = entry["recovered"]
+            secs = (datetime.now(timezone.utc) - t0).total_seconds()
+            progress(f"fault {fid}: {faults[-1]['classification']} recovered={faults[-1]['recovered']} in {secs:.0f}s")
+            checkpoint(faults)
         isolation = verify_isolation(client, decoy, console)
 
-    sha = git("rev-parse", "HEAD")
-    run = {
-        "run_id": str(uuid.uuid4()),
-        "profile": args.profile,
-        "mode": "hosted" if os.environ.get("GITHUB_ACTIONS") else "local",
-        "commit_sha": sha if len(sha) == 40 else "0" * 40,
-        "branch": git("rev-parse", "--abbrev-ref", "HEAD"),
-        "workflow_run_id": os.environ.get("GITHUB_RUN_ID"),
-        "run_attempt": os.environ.get("GITHUB_RUN_ATTEMPT"),
-        "dataobs_version": os.environ.get("DATAOBS_VERSION", "1.0.1"),
-        "elasticsearch_version": os.environ.get("ELASTICSEARCH_VERSION", "9.5.7"),
-        "terminal_migration": "unknown",
-        "started_at": started,
-        "finished_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
-        "tenants": ["acme-retail", "northstar"],
-    }
-    doc = results.build(
-        run,
-        signals,
-        faults,
-        isolation,
-        {"screenshots_dir": str(args.console_dir), "logs_dir": str(args.out.parent / "logs")},
-    )
-    results.write_atomic(args.out, doc)
+    doc = write(signals, faults, isolation)
     print(f"wrote {args.out}: signals={doc['summary']['signals']} faults={doc['summary']['faults']}")
     return 0
 

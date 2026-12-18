@@ -92,6 +92,15 @@ def fault_table(faults: list[dict[str, Any]]) -> list[str]:
     return rows
 
 
+def ingest_banner(run: dict[str, Any]) -> list[str]:
+    if run.get("ingest_profile") != "reduced":
+        return []
+    lines = ["> [!WARNING]", "> **REDUCED INGEST PROFILE.** Pipeline and OpenLineage rates were lowered for this run."]
+    for finding in run.get("known_findings", []):
+        lines.append(f"> {finding['statement']}")
+    return [*lines, ""]
+
+
 def build_report(doc: dict[str, Any]) -> str:
     run, summary = doc["run"], doc["summary"]
     lines = [
@@ -100,9 +109,11 @@ def build_report(doc: dict[str, Any]) -> str:
         "> Dev-auth demo evidence. Not a release authorization, not independent verification, and not evidence for the",
         "> OIDC tenant-isolation claim. No capability is labelled supported by this report.",
         "",
+        *ingest_banner(run),
         "## Run",
         "",
-        f"- Run id: `{run['run_id']}` ({run['mode']}, profile `{run['profile']}`)",
+        f"- Run id: `{run['run_id']}` ({run['mode']}, profile `{run['profile']}`, "
+        f"ingest profile `{run.get('ingest_profile', 'normal')}`)",
         f"- Commit `{run['commit_sha']}` on `{run['branch']}`",
         f"- Workflow run: {run.get('workflow_run_id') or 'n/a'} attempt {run.get('run_attempt') or 'n/a'}",
         f"- DataObs {run.get('dataobs_version', 'unknown')}, Elasticsearch {run.get('elasticsearch_version', 'unknown')}",

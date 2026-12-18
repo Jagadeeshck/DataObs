@@ -45,16 +45,31 @@ class Client:
     api_url: str
     es_url: str
     es_auth: tuple[str, str] | None = None
-    timeout: float = 30.0
+    timeout: float = 15.0
+    # Circuit breaker: after `trip_after` consecutive failed API requests, skip API calls for `cooldown_s` and record
+    # them as unavailable. An unresponsive API is still reported (state=unavailable); it just no longer costs a full
+    # timeout per probe, which otherwise exhausted the hosted job budget (run 50341105301).
+    trip_after: int = 3
+    cooldown_s: float = 60.0
+    _failures: int = 0
+    _open_until: float = 0.0
     context: dict[str, str] = field(default_factory=lambda: dict(DEFAULT_CONTEXT))
     seen_text: list[tuple[str, str]] = field(default_factory=list)  # (ref, text) for the isolation scan
     session: Any = field(default_factory=requests.Session)
 
     def get_api(self, path: str) -> Probe:
+        if time.monotonic() < self._open_until:
+            return Probe(
+                "api", path, False, text="request skipped: API unresponsive (circuit open)", state="unavailable"
+            )
         try:
             resp = self.session.get(self.api_url + path, timeout=self.timeout)
         except requests.RequestException as exc:
+            self._failures += 1
+            if self._failures >= self.trip_after:
+                self._open_until, self._failures = time.monotonic() + self.cooldown_s, 0
             return Probe("api", path, False, text=f"request failed: {type(exc).__name__}", state="error")
+        self._failures = 0
         if resp.status_code // 100 != 2:
             return Probe("api", path, False, text=f"http {resp.status_code}", state="unavailable")
         try:

@@ -196,7 +196,16 @@ def verify(args: argparse.Namespace, expected: Dict[str, int]) -> Dict[str, Any]
         "lineage_edges": f"dataobs-lineage-edges-v1-{tenant}",
         "column_edges": "dataobs-column-lineage-edges-v1",
     }
-    actual = {name: es("POST", f"/{index}/_count", flt)["count"] for name, index in targets.items()}
+
+    def count(index: str) -> int:
+        try:
+            return int(es("POST", f"/{index}/_count", flt)["count"])
+        except urllib.error.HTTPError as exc:
+            if exc.code == 404:  # index never created: nothing landed
+                return 0
+            raise
+
+    actual = {name: count(index) for name, index in targets.items()}
     return {"actual": actual, "expected": expected, "match": actual == expected}
 
 
@@ -219,6 +228,9 @@ def main() -> int:
     ap.add_argument("--es-password", default=os.environ.get("ELASTICSEARCH_PASSWORD", ""))
     args = ap.parse_args()
     result = run_load(args)
+    if args.out:
+        with open(args.out, "w", encoding="utf-8") as fh:
+            json.dump(result, fh, indent=2, default=str)
     if args.verify and result["expected"]:
         time.sleep(1)
         result["verify"] = verify(args, result["expected"])

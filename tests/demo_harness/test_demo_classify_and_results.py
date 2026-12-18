@@ -20,12 +20,16 @@ from scripts.demo.lib.classify import (
 SCHEMA = json.loads((Path(__file__).parents[2] / "scripts/demo/schema/results.schema.json").read_text())
 
 
-def api(text: str, ok: bool = True, state: str = "measured") -> Probe:
-    return Probe("api", "/x", ok, text=text, state=state)
+def api(text: str, ok: bool = True, state: str = "measured", payload=None) -> Probe:
+    return Probe("api", "/x", ok, text=text, state=state, payload=payload)
+
+
+def rec(**kw):
+    return {"items": [kw]}
 
 
 def test_captured_requires_measured_payload_naming_entity():
-    obs = Observation(api=[api('{"group":"orders-enricher","lag":12}')])
+    obs = Observation(api=[api("x", payload=rec(group="orders-enricher", lag=12))])
     assert classify_signal(obs, ["orders-enricher"])["classification"] == CAPTURED
 
 
@@ -49,7 +53,7 @@ def test_nothing_found_is_not_captured_and_labels_expected_gap():
 
 
 def test_console_empty_downgrades_captured():
-    obs = Observation(api=[api("orders")], console_ok=False)
+    obs = Observation(api=[api("orders", payload=rec(name="orders", rate=3))], console_ok=False)
     assert classify_signal(obs, ["orders"])["classification"] == PARTIAL
 
 
@@ -134,3 +138,50 @@ def test_owner_required_for_gap_unless_ledger_unsupported():
 def test_skipped_requires_reason():
     with pytest.raises(ValueError):
         results.validate_entry(_signal("Skipped"))
+
+
+def test_echoed_term_without_entity_record_is_not_captured():
+    obs = Observation(api=[api("x", payload={"items": [], "query": "orders"})])
+    assert classify_signal(obs, ["orders"])["classification"] == PARTIAL
+
+
+def test_other_tenant_record_does_not_match():
+    obs = Observation(api=[api("x", payload=rec(name="orders", tenant_id="northstar", rate=3))])
+    assert classify_signal(obs, ["orders"], tenant="acme")["classification"] == PARTIAL
+
+
+def test_all_zero_entity_record_is_partial():
+    obs = Observation(api=[api("x", payload=rec(name="orders", lag=0))])
+    out = classify_signal(obs, ["orders"])
+    assert out["classification"] == PARTIAL and "zero" in out["reason"]
+
+
+def test_matched_snippet_recorded():
+    p = api("x", payload=rec(name="orders", rate=3))
+    classify_signal(Observation(api=[p]), ["orders"])
+    assert "orders" in p.matched
+
+
+def test_nested_stale_state_downgrades():
+    assert payload_state({"items": [{"state": "ok"}, {"freshness_state": "stale"}]}) == "stale"
+    assert payload_state({"a": {"b": [{"status": "unknown"}, {"status": "stale"}]}}) == "unknown"
+
+
+def test_fault_ignores_time_only_and_unscoped_changes():
+    before = {"a": '{"orders": 1, "updated_at": "1"}'}
+    assert (
+        classify_fault(before, {"a": '{"orders": 1, "updated_at": "2"}'}, ["lag"], True)["classification"]
+        == NOT_CAPTURED
+    )
+    after = {"a": '{"x": "lag"}'}
+    assert classify_fault({"a": "{}"}, after, ["lag"], True)["classification"] == PARTIAL
+
+
+def test_gap_fault_showing_zero_is_partial():
+    before = {"a": '{"orders": "rate", "events": 50}'}
+    after = {"a": '{"orders": "rate stale", "events": 0}'}
+    out = classify_fault(before, after, ["stale"], True, expects_gap=True)
+    assert out["measured_zero_vs_missing"] == "conflated" and out["classification"] == PARTIAL
+    after = {"a": '{"orders": "rate stale", "events": null}'}
+    out = classify_fault(before, after, ["stale"], True, expects_gap=True)
+    assert out["measured_zero_vs_missing"] == "distinct" and out["classification"] == CAPTURED

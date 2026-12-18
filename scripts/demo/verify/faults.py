@@ -76,7 +76,10 @@ def run_fault(
         injector.inject(env)
         after, hit = poll(
             lambda: snapshot(client, matrix, spec["signal_ids"]),
-            lambda snap: classify_fault(before, snap, spec["detect_terms"], True)["classification"] == "Captured",
+            lambda snap: classify_fault(
+                before, snap, spec["detect_terms"], True, expects_gap=spec.get("expects_gap", False)
+            )["classification"]
+            == "Captured",
             detect_deadline,
             interval,
             sleep,
@@ -101,7 +104,9 @@ def run_fault(
     if failure:
         verdict: dict[str, Any] = {"classification": "Not captured", "reason": failure, "surfaces": []}
     else:
-        verdict = classify_fault(before, after, spec["detect_terms"], entry["recovered"])
+        verdict = classify_fault(
+            before, after, spec["detect_terms"], entry["recovered"], expects_gap=spec.get("expects_gap", False)
+        )
     if restore_error is not None:
         verdict["reason"] += f"; RESTORE FAILED: {type(restore_error).__name__}"
     captured = verdict["classification"] == "Captured"
@@ -109,6 +114,7 @@ def run_fault(
         {
             "classification": verdict["classification"],
             "reason": verdict["reason"],
+            "measured_zero_vs_missing": verdict.get("measured_zero_vs_missing", "n/a"),
             "owner_team": None if captured else "team-0",
             "smallest_fix": None if captured else "see the findings for the affected signal ids",
         }

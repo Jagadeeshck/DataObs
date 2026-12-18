@@ -44,18 +44,22 @@ def verify_signal(
     client: Client, spec: dict[str, Any], states: dict[str, str], console: dict[str, Any] | None = None
 ) -> dict[str, Any]:
     obs = observe(client, spec, console)
-    result = classify_signal(obs, spec["entity_terms"], spec["unsupported_per_ledger"])
+    result = classify_signal(obs, spec["entity_terms"], spec["unsupported_per_ledger"], TENANT)
     found_api = [p.ref for p in obs.api if p.ok]
     found_idx = [p.ref for p in obs.es if p.ok and p.doc_count > 0]
-    ev = [evidence("api", p.ref, p.text) for p in obs.api[:2]] + [
-        evidence("es_query", p.ref, f"docs={p.doc_count} {p.text}") for p in obs.es[:2]
-    ]
+    matched = [evidence("api", p.ref, p.matched) for p in obs.api if p.matched]
+    zero_only = result["classification"] == "Partial" and "zero values" in result["reason"]
+    ev = (
+        matched
+        + [evidence("api", p.ref, p.text) for p in obs.api[:2] if not p.matched]
+        + [evidence("es_query", p.ref, f"docs={p.doc_count} {p.text}") for p in obs.es[:2]]
+    )
     return {
         "id": spec["id"],
         "group": spec["group"],
         "name": spec["name"],
         **result,
-        "measured_zero_vs_missing": "n/a",
+        "measured_zero_vs_missing": "conflated" if zero_only else "n/a",
         "unsupported_per_ledger": spec["unsupported_per_ledger"],
         "ledger_ids": spec["ledger_ids"],
         "ledger_states": [states.get(i, "unknown") for i in spec["ledger_ids"]],

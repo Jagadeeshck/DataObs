@@ -671,6 +671,7 @@ faults:
   in_reduced_profile: true
 - id: F08
   name: OTel collector stopped
+  expects_gap: true
   signal_ids:
   - S02
   detect_terms:

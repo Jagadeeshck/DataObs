@@ -63,7 +63,7 @@ class Client:
             body = resp.text
         text = json.dumps(body, sort_keys=True, default=str).lower() if not isinstance(body, str) else body.lower()
         self.seen_text.append((path, text))
-        return Probe("api", path, True, text=text, state=payload_state(body))
+        return Probe("api", path, True, text=text, state=payload_state(body), payload=body)
 
     def es_probe(self, index: str, tenant: str = TENANT) -> Probe:
         body = {"size": 3, "query": {"bool": {"filter": [{"term": {"tenant_id": tenant}}]}}, "track_total_hits": True}

@@ -27,7 +27,8 @@ cmd_config() { gen_env "${PROFILE}"; compose --profile "${COMPOSE_PROFILE}" conf
 cmd_up() {
   preflight "${PROFILE}" "${HEAVY}"
   gen_env "${PROFILE}"
-  compose --profile "${COMPOSE_PROFILE}" up -d --build
+  compose --profile "${COMPOSE_PROFILE}" build
+  compose --profile "${COMPOSE_PROFILE}" up -d
   load_env
   wait_url "${DATAOBS_API_URL}/healthz" 300
   wait_url "${ELASTICSEARCH_URL}/_cluster/health" 300 -u "elastic:${ELASTIC_PASSWORD}"

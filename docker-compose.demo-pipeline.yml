@@ -113,6 +113,7 @@ services:
     profiles: [core, full]
     environment: *dataobs-env
     ports: ["127.0.0.1:8080:8080"]
+    healthcheck: {test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8080/health')"], interval: 10s, timeout: 5s, retries: 30, start_period: 60s}
     depends_on:
       migrations: {condition: service_completed_successfully}
     <<: *hardened
@@ -123,6 +124,7 @@ services:
     profiles: [full]
     environment: {<<: *dataobs-env, DATAOBS_DEVELOPMENT_TENANT_ID: northstar}
     ports: ["127.0.0.1:8081:8080"]
+    healthcheck: {test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8080/health')"], interval: 10s, timeout: 5s, retries: 30, start_period: 60s}
     depends_on:
       migrations: {condition: service_completed_successfully}
     <<: *hardened
@@ -132,6 +134,7 @@ services:
     pull_policy: never
     profiles: [core, full]
     command: ["python", "-m", "services.command_center.cli", "run", "--interval", "30"]
+    healthcheck: {disable: true}
     environment: *dataobs-env
     depends_on:
       migrations: {condition: service_completed_successfully}

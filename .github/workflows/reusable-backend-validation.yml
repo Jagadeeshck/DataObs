@@ -35,7 +35,7 @@ jobs:
       - uses: actions/checkout@v4
         with: {fetch-depth: 0, ref: '${{ inputs.checkout-ref }}'}
       - uses: actions/setup-python@v5
-        with: {python-version: '${{ inputs.python-version }}', cache: pip}
+        with: {python-version: '${{ inputs.python-version }}', cache: "${{ inputs.checkout-ref == '' && 'pip' || '' }}"}
       - name: Install canonical backend CI dependencies
         run: python -m pip install -r requirements.txt -r requirements-ci.txt
       - name: Verify declared Elasticsearch client resolves

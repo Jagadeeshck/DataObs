@@ -232,7 +232,7 @@ jobs:
       - uses: pnpm/action-setup@v4
         with: {version: 10.28.1}
       - uses: actions/setup-node@v4
-        with: {node-version: '22', cache: pnpm, cache-dependency-path: ui/dataobs-console/pnpm-lock.yaml}
+        with: {node-version: '22'}
       - name: Console dependencies and Chromium for the live journey
         run: |
           pnpm --dir ui/dataobs-console install --frozen-lockfile

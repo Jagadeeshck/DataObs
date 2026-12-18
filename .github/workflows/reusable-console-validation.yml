@@ -21,7 +21,7 @@ jobs:
       - uses: pnpm/action-setup@v4
         with: {version: 10.28.1}
       - uses: actions/setup-node@v4
-        with: {node-version: '22', cache: pnpm, cache-dependency-path: ui/dataobs-console/pnpm-lock.yaml}
+        with: {node-version: '22', cache: "${{ inputs.checkout-ref == '' && 'pnpm' || '' }}", cache-dependency-path: ui/dataobs-console/pnpm-lock.yaml}
       - run: pnpm install --frozen-lockfile
       - run: pnpm api:generate && git diff --exit-code src/api/generated/schema.ts
       - run: pnpm navigation:validate && pnpm visualization:check

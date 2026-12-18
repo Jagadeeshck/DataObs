@@ -43,7 +43,7 @@ def test_matrix_references_known_ledger_ids_faults_and_signals():
         assert set(s["ledger_ids"]) <= set(states), s["id"]
         assert s["owner_team"] and s["entity_terms"]
     for f in m["faults"]:
-        assert f["id"] in REGISTRY and f["detect_terms"]
+        assert f["id"] in REGISTRY and f["detect"]
         assert set(f["signal_ids"]) <= SIGNAL_IDS
 
 
@@ -98,3 +98,11 @@ def test_core_profile_budget():
     core = [n for n, s in c["services"].items() if "core" in s.get("profiles", [])]
     assert len(core) <= 20
     assert "api-northstar" not in core and "decoy" not in core
+
+
+def test_every_signal_names_metric_fields_and_every_fault_names_signal_fields():
+    m = load_matrix()
+    assert all(s["metric_fields"] for s in m["signals"])
+    assert all(
+        r["field"] and r["direction"] in ("up", "down", "change", "to") for f in m["faults"] for r in f["detect"]
+    )

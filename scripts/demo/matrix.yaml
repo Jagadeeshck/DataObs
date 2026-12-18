@@ -32,8 +32,15 @@ signals:
   - dataobs-stream-health-current-v1
   entity_terms:
   - orders
+  metric_fields:
+  - throughput
+  - rate
+  - records_per
+  - messages_per
+  - events_per
   owner_team: team-1
-  smallest_fix: Project per-hop rates from the harness OTel/Kafka evidence into pathway metrics
+  smallest_fix: Project per-hop rates from the harness OTel/Kafka evidence into pathway
+    metrics
   unsupported_per_ledger: false
 - id: P02
   group: pipeline
@@ -48,6 +55,9 @@ signals:
   - dataobs-pathway-history-state-v1
   entity_terms:
   - orders
+  metric_fields:
+  - latency
+  - duration
   owner_team: team-1
   smallest_fix: Expose per-pathway latency from header timestamps
   unsupported_per_ledger: false
@@ -65,6 +75,14 @@ signals:
   - dataobs-pathway-nodes-v1
   entity_terms:
   - orders
+  metric_fields:
+  - records_in
+  - records_out
+  - in_count
+  - out_count
+  - count
+  - records
+  - messages
   owner_team: team-1
   smallest_fix: Expose in/out counts per hop
   unsupported_per_ledger: false
@@ -83,6 +101,12 @@ signals:
   - dataobs-kafka-topics-v1
   entity_terms:
   - orders.raw
+  metric_fields:
+  - rate
+  - produced
+  - messages_per
+  - bytes_per
+  - end_offset
   owner_team: team-1
   smallest_fix: Surface topic producer rate
   unsupported_per_ledger: false
@@ -102,6 +126,8 @@ signals:
   - dataobs-consumer-groups-v1
   entity_terms:
   - orders-enricher
+  metric_fields:
+  - lag
   owner_team: team-1
   smallest_fix: Surface lag per group and partition
   unsupported_per_ledger: false
@@ -119,6 +145,8 @@ signals:
   - dataobs-consumer-members-v1
   entity_terms:
   - orders-enricher
+  metric_fields:
+  - rebalance
   owner_team: team-1
   smallest_fix: Surface rebalance events
   unsupported_per_ledger: false
@@ -137,6 +165,11 @@ signals:
   - dataobs-stream-failure-candidate-current-v1
   entity_terms:
   - orders.dlq
+  metric_fields:
+  - dlq
+  - dead_letter
+  - error
+  - failed
   owner_team: team-1
   smallest_fix: Surface DLQ topic counts
   unsupported_per_ledger: false
@@ -156,6 +189,12 @@ signals:
   - dataobs-run-attempt-current-v1
   entity_terms:
   - orders-daily-aggregate
+  metric_fields:
+  - failed
+  - failure
+  - retry
+  - retries
+  - attempt
   owner_team: team-2
   smallest_fix: Surface FAIL and attempt facets
   unsupported_per_ledger: false
@@ -175,6 +214,10 @@ signals:
   - dataobs-pathway-checkpoints-v1
   entity_terms:
   - orders-enricher
+  metric_fields:
+  - offset
+  - checkpoint
+  - replay
   owner_team: team-1
   smallest_fix: Detect offset regression as replay
   unsupported_per_ledger: false
@@ -196,6 +239,10 @@ signals:
   entity_terms:
   - orders-daily-aggregate
   - orders-ingest
+  metric_fields:
+  - status
+  - duration
+  - state
   owner_team: team-2
   smallest_fix: Surface run status and duration
   unsupported_per_ledger: false
@@ -214,6 +261,14 @@ signals:
   entity_terms:
   - orders.raw
   - orders_curated
+  metric_fields:
+  - inputs
+  - outputs
+  - edges
+  - datasets
+  - jobs
+  - count
+  - nodes
   owner_team: team-2
   smallest_fix: Project lineage edges
   unsupported_per_ledger: false
@@ -235,6 +290,12 @@ signals:
   - dataobs-pathway-nodes-v1
   entity_terms:
   - orders
+  metric_fields:
+  - health
+  - status
+  - state
+  - throughput
+  - lag
   owner_team: team-1
   smallest_fix: Derive the pathway from demo telemetry
   unsupported_per_ledger: false
@@ -255,6 +316,11 @@ signals:
   - dataobs-quality-current-v1
   entity_terms:
   - orders
+  metric_fields:
+  - 'null'
+  - row
+  - fresh
+  - schema
   owner_team: team-2
   smallest_fix: Evaluate quality without monitor-runtime
   unsupported_per_ledger: false
@@ -274,6 +340,13 @@ signals:
   - dataobs-incident-correlations-v1
   entity_terms:
   - orders
+  metric_fields:
+  - severity
+  - status
+  - count
+  - correlat
+  - alerts
+  - signals
   owner_team: team-3
   smallest_fix: Open and correlate incidents from stream and job evidence
   unsupported_per_ledger: false
@@ -290,6 +363,12 @@ signals:
   - dataobs-command-center-summary-v1
   entity_terms:
   - acme-retail
+  metric_fields:
+  - health
+  - status
+  - score
+  - count
+  - state
   owner_team: team-5
   smallest_fix: Reflect health in summary
   unsupported_per_ledger: false
@@ -304,6 +383,8 @@ signals:
   indices: []
   entity_terms:
   - northstar
+  metric_fields:
+  - tenant
   owner_team: team-0
   smallest_fix: Fix leaking surface
   unsupported_per_ledger: false
@@ -320,6 +401,13 @@ signals:
   - dataobs-kafka-brokers-v1
   entity_terms:
   - demo-kafka
+  metric_fields:
+  - broker
+  - online
+  - health
+  - status
+  - state
+  - count
   owner_team: team-1
   smallest_fix: Surface broker state
   unsupported_per_ledger: false
@@ -337,6 +425,11 @@ signals:
   - dataobs-stream-partitions-v1
   entity_terms:
   - demo-kafka
+  metric_fields:
+  - under_replicated
+  - underreplicated
+  - urp
+  - under
   owner_team: team-1
   smallest_fix: Surface ISR shrink
   unsupported_per_ledger: false
@@ -353,6 +446,9 @@ signals:
   - dataobs-kafka-clusters-v1
   entity_terms:
   - controller
+  metric_fields:
+  - controller
+  - active
   owner_team: team-1
   smallest_fix: Surface controller id
   unsupported_per_ledger: false
@@ -369,6 +465,11 @@ signals:
   - dataobs-kafka-brokers-v1
   entity_terms:
   - disk
+  metric_fields:
+  - disk
+  - log_dir
+  - bytes
+  - usage
   owner_team: team-1
   smallest_fix: Needs JMX broker metrics
   unsupported_per_ledger: true
@@ -385,6 +486,9 @@ signals:
   - dataobs-kafka-brokers-v1
   entity_terms:
   - latency
+  metric_fields:
+  - latency
+  - request
   owner_team: team-1
   smallest_fix: Needs JMX broker metrics
   unsupported_per_ledger: true
@@ -403,6 +507,11 @@ signals:
   - dataobs-platform-*
   entity_terms:
   - elasticsearch
+  metric_fields:
+  - status
+  - health
+  - color
+  - unassigned
   owner_team: team-0
   smallest_fix: Surface ES cluster status
   unsupported_per_ledger: false
@@ -420,6 +529,8 @@ signals:
   - metrics-demo-*
   entity_terms:
   - heap
+  metric_fields:
+  - heap
   owner_team: team-0
   smallest_fix: Surface ES node metrics
   unsupported_per_ledger: false
@@ -436,6 +547,11 @@ signals:
   - metrics-demo-*
   entity_terms:
   - disk
+  metric_fields:
+  - disk
+  - watermark
+  - used_percent
+  - available
   owner_team: team-0
   smallest_fix: Surface watermark state
   unsupported_per_ledger: false
@@ -452,6 +568,11 @@ signals:
   - metrics-demo-*
   entity_terms:
   - latency
+  metric_fields:
+  - latency
+  - indexing
+  - search
+  - time_in_millis
   owner_team: team-0
   smallest_fix: Surface ES latency
   unsupported_per_ledger: false
@@ -468,6 +589,8 @@ signals:
   - metrics-demo-*
   entity_terms:
   - rejected
+  metric_fields:
+  - reject
   owner_team: team-0
   smallest_fix: Surface write rejections
   unsupported_per_ledger: false
@@ -484,6 +607,8 @@ signals:
   - metrics-demo-*
   entity_terms:
   - postgresql
+  metric_fields:
+  - connection
   owner_team: team-4
   smallest_fix: No runtime Postgres monitoring; scanner unsupported
   unsupported_per_ledger: true
@@ -500,6 +625,10 @@ signals:
   - metrics-demo-*
   entity_terms:
   - wal
+  metric_fields:
+  - wal
+  - replication
+  - lag
   owner_team: team-4
   smallest_fix: No runtime Postgres monitoring; scanner unsupported
   unsupported_per_ledger: true
@@ -516,6 +645,11 @@ signals:
   - metrics-demo-*
   entity_terms:
   - postgresql
+  metric_fields:
+  - slow
+  - query
+  - duration
+  - mean_time
   owner_team: team-4
   smallest_fix: No runtime Postgres monitoring; scanner unsupported
   unsupported_per_ledger: true
@@ -532,6 +666,10 @@ signals:
   - metrics-demo-*
   entity_terms:
   - postgresql
+  metric_fields:
+  - lock
+  - wait
+  - blocked
   owner_team: team-4
   smallest_fix: No runtime Postgres monitoring; scanner unsupported
   unsupported_per_ledger: true
@@ -548,6 +686,9 @@ signals:
   - metrics-demo-*
   entity_terms:
   - postgresql
+  metric_fields:
+  - size
+  - bytes
   owner_team: team-4
   smallest_fix: No runtime Postgres monitoring; scanner unsupported
   unsupported_per_ledger: true
@@ -566,6 +707,12 @@ signals:
   - dataobs-platform-*
   entity_terms:
   - api
+  metric_fields:
+  - latency
+  - health
+  - status
+  - up
+  - ms
   owner_team: team-0
   smallest_fix: Surface worker health
   unsupported_per_ledger: false
@@ -583,6 +730,15 @@ signals:
   indices: []
   entity_terms:
   - telemetry
+  metric_fields:
+  - stale
+  - missing
+  - gap
+  - age
+  - status
+  - state
+  - last_seen
+  - events
   owner_team: team-0
   smallest_fix: Report stale telemetry explicitly
   unsupported_per_ledger: false
@@ -599,6 +755,12 @@ signals:
   - metrics-demo-*
   entity_terms:
   - container
+  metric_fields:
+  - cpu
+  - memory
+  - restart
+  - headroom
+  - mem
   owner_team: team-0
   smallest_fix: No container runtime surface in product
   unsupported_per_ledger: false
@@ -610,44 +772,58 @@ faults:
   - P01
   - P12
   - P14
-  detect_terms:
-  - lag
-  - orders-enricher
+  detect:
+  - field: lag
+    direction: up
   in_reduced_profile: true
 - id: F02
   name: Upstream schema change
   signal_ids:
   - P13
   - P11
-  detect_terms:
-  - schema
-  - promo_code
+  detect:
+  - field: schema
+    direction: change
+  - field: drift
+    direction: change
   in_reduced_profile: true
 - id: F03
   name: Null spike
   signal_ids:
   - P13
-  detect_terms:
-  - 'null'
-  - customer_id
+  detect:
+  - field: 'null'
+    direction: up
   in_reduced_profile: true
 - id: F04
   name: Failed batch run
   signal_ids:
   - P08
   - P10
-  detect_terms:
-  - FAIL
-  - orders-daily-aggregate
+  detect:
+  - field: status
+    direction: to
+    values:
+    - fail
+  - field: failed
+    direction: up
+  - field: failure
+    direction: up
   in_reduced_profile: true
 - id: F05
   name: Late batch run
   signal_ids:
   - P13
   - P10
-  detect_terms:
-  - fresh
-  - orders_daily
+  detect:
+  - field: fresh
+    direction: to
+    values:
+    - stale
+    - breach
+    - late
+  - field: fresh
+    direction: up
   in_reduced_profile: true
 - id: F06
   name: Kafka broker stopped
@@ -655,9 +831,15 @@ faults:
   - K01
   - K02
   - K03
-  detect_terms:
-  - under
-  - kafka-3
+  detect:
+  - field: under_replicated
+    direction: up
+  - field: urp
+    direction: up
+  - field: offline
+    direction: up
+  entity_terms:
+  - kafka
   in_reduced_profile: true
 - id: F07
   name: Elasticsearch yellow and watermark
@@ -665,60 +847,116 @@ faults:
   - E01
   - E02
   - E03
-  detect_terms:
-  - yellow
-  - watermark
+  detect:
+  - field: status
+    direction: to
+    values:
+    - yellow
+  - field: unassigned
+    direction: up
+  - field: watermark
+    direction: change
+  entity_terms:
+  - elasticsearch
   in_reduced_profile: true
 - id: F08
   name: OTel collector stopped
   expects_gap: true
   signal_ids:
   - S02
-  detect_terms:
-  - stale
-  - missing
+  detect:
+  - field: state
+    direction: to
+    values:
+    - stale
+    - missing
+    - unavailable
+    - unknown
+  - field: status
+    direction: to
+    values:
+    - stale
+    - missing
+    - unavailable
+    - unknown
+  entity_terms:
+  - telemetry
+  - collector
+  - otel
+  - orders
   in_reduced_profile: true
 - id: F09
   name: PostgreSQL connections exhausted and lock
   signal_ids:
   - D01
   - D04
-  detect_terms:
-  - connection
-  - lock
+  detect:
+  - field: connection
+    direction: up
+  - field: lock
+    direction: up
+  - field: blocked
+    direction: up
+  - field: wait
+    direction: up
+  entity_terms:
+  - postgres
   in_reduced_profile: false
 - id: F10
   name: Malformed records to DLQ
   signal_ids:
   - P07
   - P08
-  detect_terms:
-  - orders.dlq
-  - dlq
+  detect:
+  - field: dlq
+    direction: up
+  - field: dead_letter
+    direction: up
+  - field: error
+    direction: up
   in_reduced_profile: true
 - id: F11
   name: Worker memory limit restart
   signal_ids:
   - R01
   - S01
-  detect_terms:
-  - restart
-  - oom
+  detect:
+  - field: restart
+    direction: up
+  - field: oom
+    direction: up
+  entity_terms:
+  - worker
+  - container
+  - dataobs
   in_reduced_profile: false
 - id: F12
   name: Consumer offsets reset (replay)
   signal_ids:
   - P09
-  detect_terms:
-  - replay
-  - offset
+  detect:
+  - field: replay
+    direction: up
+  - field: replay
+    direction: to
+    values:
+    - detected
+    - 'true'
+  - field: duplicate
+    direction: up
+  - field: offset
+    direction: down
   in_reduced_profile: true
 - id: F13
   name: Enrichment throttled
   signal_ids:
   - P01
   - P02
-  detect_terms:
-  - latency
-  - throughput
+  detect:
+  - field: throughput
+    direction: down
+  - field: rate
+    direction: down
+  - field: latency
+    direction: up
   in_reduced_profile: true

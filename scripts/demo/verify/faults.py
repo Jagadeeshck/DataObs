@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import time
 from datetime import datetime, timezone
 from typing import Any, Callable
@@ -29,7 +30,7 @@ def snapshot(client: Client, matrix: dict[str, Any], signal_ids: list[str]) -> d
             out[f"api:{template}"] = client.get_api(path).text if path else "unresolved"
         for index in spec["indices"]:
             probe = client.es_probe(index)
-            out[f"es:{index}"] = f"docs={probe.doc_count} {probe.text}"
+            out[f"es:{index}"] = json.dumps({"docs": probe.doc_count, "text": probe.text})
     return out
 
 
@@ -67,6 +68,7 @@ def run_fault(
     before = snapshot(client, matrix, spec["signal_ids"])
     entry = skipped_fault(spec, "")
     entry.pop("skipped_reason")
+    entities = spec.get("entity_terms", ["orders"])
     entry["injected_at"] = _now()
     started = clock()
     failure = ""
@@ -76,9 +78,9 @@ def run_fault(
         injector.inject(env)
         after, hit = poll(
             lambda: snapshot(client, matrix, spec["signal_ids"]),
-            lambda snap: classify_fault(
-                before, snap, spec["detect_terms"], True, expects_gap=spec.get("expects_gap", False)
-            )["classification"]
+            lambda snap: classify_fault(before, snap, spec["detect"], True, entities, spec.get("expects_gap", False))[
+                "classification"
+            ]
             == "Captured",
             detect_deadline,
             interval,
@@ -102,21 +104,27 @@ def run_fault(
         entry["restored_at"] = _now() if restore_error is None else None
     entry["recovered"] = restore_error is None and recovered()
     if failure:
-        verdict: dict[str, Any] = {"classification": "Not captured", "reason": failure, "surfaces": []}
+        # The fault never took effect: a harness problem, not a product miss.
+        verdict: dict[str, Any] = {"classification": SKIPPED, "reason": "harness_error: " + failure, "surfaces": []}
+        entry["skipped_reason"] = verdict["reason"]
     else:
         verdict = classify_fault(
-            before, after, spec["detect_terms"], entry["recovered"], expects_gap=spec.get("expects_gap", False)
+            before, after, spec["detect"], entry["recovered"], entities, spec.get("expects_gap", False)
         )
     if restore_error is not None:
         verdict["reason"] += f"; RESTORE FAILED: {type(restore_error).__name__}"
-    captured = verdict["classification"] == "Captured"
+    gap = verdict["classification"] in ("Partial", "Not captured")
+    by_id = {x["id"]: x for x in matrix["signals"]}
+    affected = [by_id[i] for i in spec["signal_ids"] if i in by_id]
+    owners = sorted({a["owner_team"] for a in affected})
+    fixes = list(dict.fromkeys(a["smallest_fix"] for a in affected))
     entry.update(
         {
             "classification": verdict["classification"],
             "reason": verdict["reason"],
             "measured_zero_vs_missing": verdict.get("measured_zero_vs_missing", "n/a"),
-            "owner_team": None if captured else "team-0",
-            "smallest_fix": None if captured else "see the findings for the affected signal ids",
+            "owner_team": ", ".join(owners) if gap and owners else None,
+            "smallest_fix": "; ".join(fixes) if gap and fixes else None,
         }
     )
     entry["evidence"] = [evidence("api", k, after[k]) for k in verdict.get("surfaces", [])[:3]]

@@ -72,7 +72,8 @@ def test_restore_runs_when_injection_raises_and_failure_is_reported():
         SPEC["F01"], make_env(log, fail_inject=True), client, MATRIX, lambda: True, 1, 0, sleep=lambda s: None
     )
     assert "compose start enrich" in log
-    assert entry["classification"] == "Not captured" and "injection failed" in entry["reason"] and entry["restored_at"]
+    assert entry["classification"] == "Skipped" and entry["reason"].startswith("harness_error: injection failed")
+    assert entry["skipped_reason"] and entry["restored_at"] and entry["owner_team"] is None
 
 
 def test_restore_failure_is_reported_and_retried():
@@ -126,6 +127,10 @@ def test_undetected_fault_is_not_captured_and_polls_until_deadline():
     )
     assert entry["classification"] == "Not captured" and entry["detected_at"] is None
     assert "compose start kafka-3" in log
+    # owner and fix derive from the affected signals K01..K03, not a fixed team
+    by_id = {s["id"]: s for s in MATRIX["signals"]}
+    assert entry["owner_team"] == ", ".join(sorted({by_id[i]["owner_team"] for i in SPEC["F06"]["signal_ids"]}))
+    assert by_id["K02"]["smallest_fix"] in entry["smallest_fix"]
 
 
 def test_verify_signal_unavailable_platform_payload_is_partial_never_captured():

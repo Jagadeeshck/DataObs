@@ -30,7 +30,7 @@ def rec(**kw):
 
 def test_captured_requires_measured_payload_naming_entity():
     obs = Observation(api=[api("x", payload=rec(group="orders-enricher", lag=12))])
-    assert classify_signal(obs, ["orders-enricher"])["classification"] == CAPTURED
+    assert classify_signal(obs, ["orders-enricher"], metric_fields=["lag"])["classification"] == CAPTURED
 
 
 def test_unknown_state_is_partial_not_zero():
@@ -54,7 +54,7 @@ def test_nothing_found_is_not_captured_and_labels_expected_gap():
 
 def test_console_empty_downgrades_captured():
     obs = Observation(api=[api("orders", payload=rec(name="orders", rate=3))], console_ok=False)
-    assert classify_signal(obs, ["orders"])["classification"] == PARTIAL
+    assert classify_signal(obs, ["orders"], metric_fields=["rate"])["classification"] == PARTIAL
 
 
 def test_zero_vs_missing():
@@ -62,16 +62,6 @@ def test_zero_vs_missing():
     assert zero_vs_missing(5, "stale") == "distinct"
     assert zero_vs_missing(5, 0) == "conflated"
     assert zero_vs_missing(0, 0) == "n/a"
-
-
-def test_classify_fault_needs_new_expected_term():
-    before = {"a": "lag 0"}
-    assert (
-        classify_fault(before, {"a": "lag 900 orders-enricher"}, ["orders-enricher"], True)["classification"]
-        == CAPTURED
-    )
-    assert classify_fault(before, {"a": "lag 1"}, ["orders-enricher"], True)["classification"] == PARTIAL
-    assert classify_fault(before, dict(before), ["orders-enricher"], True)["classification"] == NOT_CAPTURED
 
 
 def test_redaction_and_excerpt_limit():
@@ -142,23 +132,23 @@ def test_skipped_requires_reason():
 
 def test_echoed_term_without_entity_record_is_not_captured():
     obs = Observation(api=[api("x", payload={"items": [], "query": "orders"})])
-    assert classify_signal(obs, ["orders"])["classification"] == PARTIAL
+    assert classify_signal(obs, ["orders"], metric_fields=["rate"])["classification"] == PARTIAL
 
 
 def test_other_tenant_record_does_not_match():
     obs = Observation(api=[api("x", payload=rec(name="orders", tenant_id="northstar", rate=3))])
-    assert classify_signal(obs, ["orders"], tenant="acme")["classification"] == PARTIAL
+    assert classify_signal(obs, ["orders"], tenant="acme", metric_fields=["rate"])["classification"] == PARTIAL
 
 
 def test_all_zero_entity_record_is_partial():
     obs = Observation(api=[api("x", payload=rec(name="orders", lag=0))])
-    out = classify_signal(obs, ["orders"])
+    out = classify_signal(obs, ["orders"], metric_fields=["lag"])
     assert out["classification"] == PARTIAL and "zero" in out["reason"]
 
 
 def test_matched_snippet_recorded():
     p = api("x", payload=rec(name="orders", rate=3))
-    classify_signal(Observation(api=[p]), ["orders"])
+    classify_signal(Observation(api=[p]), ["orders"], metric_fields=["rate"])
     assert "orders" in p.matched
 
 
@@ -167,21 +157,52 @@ def test_nested_stale_state_downgrades():
     assert payload_state({"a": {"b": [{"status": "unknown"}, {"status": "stale"}]}}) == "unknown"
 
 
-def test_fault_ignores_time_only_and_unscoped_changes():
-    before = {"a": '{"orders": 1, "updated_at": "1"}'}
+def test_null_metric_record_is_partial_missing_not_captured():
+    obs = Observation(api=[api("x", payload=rec(name="orders-pathway", throughput=None, version=3))])
+    out = classify_signal(obs, ["orders"], metric_fields=["throughput"])
     assert (
-        classify_fault(before, {"a": '{"orders": 1, "updated_at": "2"}'}, ["lag"], True)["classification"]
+        out["classification"] == PARTIAL and out["state_observed"] == "missing" and "missing, not zero" in out["reason"]
+    )
+
+
+def test_unrelated_nonzero_number_does_not_capture():
+    obs = Observation(api=[api("x", payload=rec(name="orders", partitions=6, throughput=0))])
+    out = classify_signal(obs, ["orders"], metric_fields=["throughput"])
+    assert out["classification"] == PARTIAL and "zero" in out["reason"]
+
+
+def test_fault_needs_named_field_to_move_on_entity_surface():
+    before = {"a": '{"orders": 1, "lag": 5, "updated_at": "1"}'}
+    up = [{"field": "lag", "direction": "up"}]
+    assert classify_fault(before, {"a": '{"orders": 1, "lag": 900}'}, up, True)["classification"] == CAPTURED
+    assert (
+        classify_fault(before, {"a": '{"orders": 1, "lag": 5, "updated_at": "2"}'}, up, True)["classification"]
         == NOT_CAPTURED
     )
-    after = {"a": '{"x": "lag"}'}
-    assert classify_fault({"a": "{}"}, after, ["lag"], True)["classification"] == PARTIAL
+    # unrelated field changed, lag did not move
+    assert classify_fault(before, {"a": '{"orders": 1, "lag": 5, "x": 9}'}, up, True)["classification"] == PARTIAL
+    # not entity scoped
+    assert classify_fault({"a": '{"lag": 1}'}, {"a": '{"lag": 9}'}, up, True)["classification"] == PARTIAL
+
+
+def test_fault_down_and_to_directions_work_when_baseline_already_has_the_field():
+    down = [{"field": "throughput", "direction": "down"}]
+    out = classify_fault({"a": '{"orders": 1, "throughput": 50}'}, {"a": '{"orders": 1, "throughput": 10}'}, down, True)
+    assert out["classification"] == CAPTURED
+    to = [{"field": "status", "direction": "to", "values": ["fail"]}]
+    out = classify_fault({"a": '{"orders": 1, "status": "ok"}'}, {"a": '{"orders": 1, "status": "failed"}'}, to, True)
+    assert out["classification"] == CAPTURED
 
 
 def test_gap_fault_showing_zero_is_partial():
     before = {"a": '{"orders": "rate", "events": 50}'}
     after = {"a": '{"orders": "rate stale", "events": 0}'}
-    out = classify_fault(before, after, ["stale"], True, expects_gap=True)
+    out = classify_fault(
+        before, after, [{"field": "orders", "direction": "to", "values": ["stale"]}], True, expects_gap=True
+    )
     assert out["measured_zero_vs_missing"] == "conflated" and out["classification"] == PARTIAL
     after = {"a": '{"orders": "rate stale", "events": null}'}
-    out = classify_fault(before, after, ["stale"], True, expects_gap=True)
+    out = classify_fault(
+        before, after, [{"field": "orders", "direction": "to", "values": ["stale"]}], True, expects_gap=True
+    )
     assert out["measured_zero_vs_missing"] == "distinct" and out["classification"] == CAPTURED

@@ -29,6 +29,7 @@ class Probe:
     state: str = "measured"  # state label reported by the product, see payload_state()
     payload: Any = None  # parsed JSON body, used for entity-record and nested-state checks
     matched: str = ""  # snippet of the matched entity record (evidence)
+    matched_node: Any = None  # the matched entity record itself, used for metric checks
 
 
 @dataclass
@@ -97,8 +98,8 @@ def _numeric_leaves(node: Any, prefix: str = "") -> dict[str, float]:
     return out
 
 
-def entity_record(payload: Any, terms: Iterable[str], tenant: str | None = None) -> str:
-    """Snippet of the first non-empty record whose id/name-like field contains a demo entity term, else ''.
+def entity_node(payload: Any, terms: Iterable[str], tenant: str | None = None) -> Any:
+    """First non-empty record whose id/name-like field contains a demo entity term, else None.
     A record carrying another tenant_id never matches. Echoed query/filter keys are not entity fields."""
     wanted = [t.lower() for t in terms]
     for node in _walk(payload):
@@ -110,40 +111,74 @@ def entity_record(payload: Any, terms: Iterable[str], tenant: str | None = None)
         for key in _ENTITY_KEYS:
             value = node.get(key)
             if isinstance(value, str) and any(t in value.lower() for t in wanted):
-                return json.dumps(node, sort_keys=True, default=str)[:300]
-    return ""
+                return node
+    return None
+
+
+def entity_record(payload: Any, terms: Iterable[str], tenant: str | None = None) -> str:
+    node = entity_node(payload, terms, tenant)
+    return "" if node is None else json.dumps(node, sort_keys=True, default=str)[:300]
+
+
+def metric_leaves(node: Any, fields: Iterable[str]) -> dict[str, Any]:
+    """Non-null scalar leaves whose own key contains one of `fields`. Null/absent values are not measurements."""
+    wanted = [f.lower() for f in fields]
+    out: dict[str, Any] = {}
+
+    def visit(value: Any, path: str) -> None:
+        if isinstance(value, Mapping):
+            for k, v in value.items():
+                visit(v, f"{path}.{k}")
+        elif isinstance(value, list):
+            for i, v in enumerate(value):
+                visit(v, f"{path}[{i}]")
+        elif value is not None and value != "":
+            key = path.rsplit(".", 1)[-1].split("[")[0].lower()
+            if any(w in key for w in wanted):
+                out[path] = value
+
+    visit(node, "")
+    return out
+
+
+def _is_zero(value: Any) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and value == 0
 
 
 def _matches(probe: Probe, terms: Iterable[str], tenant: str | None = None) -> bool:
     if not (probe.ok and probe.state == "measured"):
         return False
+    probe.matched_node = entity_node(probe.payload, terms, tenant)
     probe.matched = entity_record(probe.payload, terms, tenant)
-    return bool(probe.matched)
-
-
-def _all_zero(snippet: str) -> bool:
-    try:
-        leaves = [v for k, v in _numeric_leaves(json.loads(snippet)).items() if not _is_time_key(k)]
-    except ValueError:
-        return False
-    return bool(leaves) and all(v == 0 for v in leaves)
+    return probe.matched_node is not None
 
 
 def classify_signal(
-    obs: Observation, terms: list[str], unsupported_per_ledger: bool = False, tenant: str | None = None
+    obs: Observation,
+    terms: list[str],
+    unsupported_per_ledger: bool = False,
+    tenant: str | None = None,
+    metric_fields: list[str] | None = None,
 ) -> dict[str, Any]:
-    """Captured: an API surface returns a measured payload that names the demo entity.
-    Partial: raw evidence exists (ES doc, non-measured API state, API 2xx without the entity).
-    Not captured: nothing found anywhere checked."""
+    """Captured: an API surface returns a measured payload whose demo-entity record holds a measured, non-zero
+    value in one of the signal's metric fields. Partial: raw evidence exists, or the entity record has only
+    null/absent (missing) or zero metric values. Not captured: nothing found anywhere checked."""
     api_hits = [p for p in obs.api if _matches(p, terms, tenant)]
     es_hits = [p for p in obs.es if p.ok and p.doc_count > 0]
     api_ok = [p for p in obs.api if p.ok]
     states = {p.state for p in obs.api if p.ok} - {"measured"}
-    if api_hits and all(_all_zero(p.matched) for p in api_hits):
+    fields = metric_fields or []
+    leaves = [metric_leaves(p.matched_node, fields) for p in api_hits]
+    measured = [lv for lv in leaves if any(not _is_zero(v) for v in lv.values())]
+    if api_hits and not measured and any(leaves):
         cls, state = PARTIAL, "partial"
         reason = "Entity record has only zero values; a measured zero cannot be told from a missing measurement"
+    elif api_hits and not measured:
+        cls, state = PARTIAL, "missing"
+        reason = f"Entity record has no measured value for {fields}; null/absent is missing, not zero"
     elif api_hits:
-        cls, state, reason = CAPTURED, "measured", "API payload holds a non-empty record for the demo entity"
+        cls, state = CAPTURED, "measured"
+        reason = "API payload holds an entity record with a measured value in " + ", ".join(sorted(measured[0])[:3])
         if obs.console_ok is False:
             cls, reason = PARTIAL, "API captured, Console route empty or errored"
     elif es_hits or states or api_ok:
@@ -216,31 +251,58 @@ def fault_zero_vs_missing(before: Mapping[str, str], after: Mapping[str, str]) -
     return verdict
 
 
+def _field_values(text: str, field: str) -> dict[str, Any]:
+    try:
+        data = json.loads(text)
+    except ValueError:
+        return {}
+    return metric_leaves(data, [field])
+
+
+def _moved(before: str, after: str, rule: Mapping[str, Any]) -> bool:
+    """True when the signal field named by `rule` moved the expected way. direction: up | down (numeric sum),
+    change (any value differs), to (a string value from rule['values'] newly present in the field)."""
+    old, new = _field_values(before, rule["field"]), _field_values(after, rule["field"])
+    kind = rule.get("direction", "change")
+    if kind == "to":
+        wanted = [v.lower() for v in rule.get("values", [])]
+        seen = {str(v).lower() for v in old.values()}
+        return any(
+            isinstance(v, str) and any(w in v.lower() and w not in " ".join(seen) for w in wanted) for v in new.values()
+        )
+    nums_old = [v for v in old.values() if isinstance(v, (int, float)) and not isinstance(v, bool)]
+    nums_new = [v for v in new.values() if isinstance(v, (int, float)) and not isinstance(v, bool)]
+    if kind == "up":
+        return bool(nums_new) and sum(nums_new) > sum(nums_old)
+    if kind == "down":
+        return bool(nums_old) and sum(nums_new) < sum(nums_old)
+    return old != new and bool(new)
+
+
 def classify_fault(
     before: Mapping[str, str],
     after: Mapping[str, str],
-    terms: list[str],
+    detect: list[Mapping[str, Any]],
     recovered: bool,
     entity_terms: Iterable[str] = ("orders",),
     expects_gap: bool = False,
 ) -> dict[str, Any]:
-    """Detected = a surface changed in a non-time value AND newly carries an expected term AND is tied to the
-    demo entity. A gap fault (expects_gap) that shows numeric 0 is Partial: the gap must read missing/stale."""
+    """Detected = on an entity-scoped surface, a named signal field moved in the expected direction (rules in
+    `detect`). A gap fault (expects_gap) that shows numeric 0 is Partial: the gap must read missing/stale."""
     entities = [e.lower() for e in entity_terms]
     changed = [k for k in after if _leaves(after[k]) != _leaves(before.get(k, ""))]
     hit = [
         k
         for k in changed
-        if any(e in after[k].lower() for e in entities)
-        and any(t.lower() in after[k].lower() and t.lower() not in before.get(k, "").lower() for t in terms)
+        if any(e in after[k].lower() for e in entities) and any(_moved(before.get(k, ""), after[k], r) for r in detect)
     ]
     zv = fault_zero_vs_missing(before, after)
     if hit and expects_gap and zv == "conflated":
         cls, reason = PARTIAL, "gap reported as numeric 0, not missing/stale"
     elif hit:
-        cls, reason = CAPTURED, f"expected term appeared on {len(hit)} entity-scoped surface(s) with changed values"
+        cls, reason = CAPTURED, f"expected signal field moved on {len(hit)} entity-scoped surface(s)"
     elif changed:
-        cls, reason = PARTIAL, f"{len(changed)} surface(s) changed, none entity-scoped with an expected term"
+        cls, reason = PARTIAL, f"{len(changed)} surface(s) changed, no expected signal field moved"
     else:
         cls, reason = NOT_CAPTURED, "no surface changed after injection"
     if not recovered:

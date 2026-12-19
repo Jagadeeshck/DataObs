@@ -33,7 +33,7 @@ In v1.0.0 and v1.0.1, deployments where several tenants ingest OpenLineage event
 - Multi-tenant installs: data ingested before the fix cannot be safely re-attributed to a tenant. Treat it as untrusted and re-ingest. After the fix, a non-deployment tenant sees its lineage again only after its producers re-send events.
 - Single-tenant installs keep reading their existing data. A replayed pre-fix event is projected once more.
 - D4 remains a known limitation: asset, column and column-lineage-edge ids do not include the environment, so environments of one tenant that ingest the same dataset name merge. The fix needs a reindex or read-through plan and is deferred.
-- Open follow-up, outside OpenLineage: the legacy graph routes `/lineage/nodes`, `/lineage/edges` and `/lineage/impact/{node_id}` still read the deployment tenant's legacy lineage index for every tenant. OpenLineage ingestion does not write to that index.
+- Fixed: the legacy graph routes `/lineage/nodes`, `/lineage/edges` and `/lineage/impact/{node_id}` now read the request-tenant store, so other tenants get an empty result instead of the deployment tenant's legacy graph.
 
 The repository file is authoritative for the full description.
 

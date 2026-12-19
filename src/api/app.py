@@ -1576,6 +1576,7 @@ def create_app(*, settings: AppSettings | None = None, store_bundle: StoreBundle
 
     @app.get("/lineage/nodes", response_model=LineageNodesResponse, dependencies=[Depends(require_auth)])
     async def get_lineage_nodes(
+        request: Request,
         stores: StoreBundle = Depends(get_stores),
         limit: int = Query(100, ge=1, le=1000),
         offset: int = Query(0, ge=0),
@@ -1583,12 +1584,13 @@ def create_app(*, settings: AppSettings | None = None, store_bundle: StoreBundle
         type: str | None = None,
         dataset: str | None = None,
     ) -> Dict[str, Any]:
-        nodes = stores.store.get_all_nodes(limit=1000, offset=0, node_type=node_type or type, dataset=dataset)
+        nodes = dataobs_store_for_tenant(request.state.tenant_id, stores).get_all_nodes(limit=1000, offset=0, node_type=node_type or type, dataset=dataset)
         page = _paginate(nodes, limit, offset)
         return {"nodes": page["items"], "count": len(page["items"]), "pagination": page["pagination"]}
 
     @app.get("/lineage/edges", response_model=LineageEdgesResponse, dependencies=[Depends(require_auth)])
     async def get_lineage_edges(
+        request: Request,
         stores: StoreBundle = Depends(get_stores),
         limit: int = Query(100, ge=1, le=1000),
         offset: int = Query(0, ge=0),
@@ -1597,7 +1599,7 @@ def create_app(*, settings: AppSettings | None = None, store_bundle: StoreBundle
         relation: str | None = None,
         relation_type: str | None = None,
     ) -> Dict[str, Any]:
-        edges = stores.store.get_all_edges(
+        edges = dataobs_store_for_tenant(request.state.tenant_id, stores).get_all_edges(
             limit=1000, offset=0, source=source, target=target, relation=relation or relation_type
         )
         page = _paginate(edges, limit, offset)
@@ -1631,8 +1633,10 @@ def create_app(*, settings: AppSettings | None = None, store_bundle: StoreBundle
     @app.get(
         "/lineage/impact/{node_id:path}", response_model=LineageImpactResponse, dependencies=[Depends(require_auth)]
     )
-    async def get_lineage_impact(node_id: str, stores: StoreBundle = Depends(get_stores)) -> Dict[str, Any]:
-        affected = stores.store.get_downstream_impact(node_id)
+    async def get_lineage_impact(
+        node_id: str, request: Request, stores: StoreBundle = Depends(get_stores)
+    ) -> Dict[str, Any]:
+        affected = dataobs_store_for_tenant(request.state.tenant_id, stores).get_downstream_impact(node_id)
         return {"root_node": node_id, "affected": affected, "count": len(affected)}
 
     @app.post(

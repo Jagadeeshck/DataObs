@@ -176,3 +176,16 @@ def test_console_and_run_job_routes_scoped(app_and_bundle):
         theirs = get(client, "token-b", path)
         assert theirs.status_code in (200, 404), (path, theirs.status_code)
         assert "build_orders" not in theirs.text and OUT_ID not in theirs.text, path
+def test_legacy_graph_routes_scoped_to_request_tenant(app_and_bundle):
+    client, bundle = app_and_bundle
+    bundle.store.save_lineage_node({"node_id": "legacy-src", "node_type": "table"})
+    bundle.store.save_lineage_node({"node_id": "legacy-dst", "node_type": "table"})
+    bundle.store.save_lineage_edge({"source_node_id": "legacy-src", "target_node_id": "legacy-dst"})
+    owner = get(client, "token-default", "/lineage/nodes").json()
+    assert owner["count"] == 2
+    assert get(client, "token-default", "/lineage/edges").json()["count"] == 1
+    assert get(client, "token-default", "/lineage/impact/legacy-src").json()["count"] >= 1
+    for token in ("token-a", "token-b"):
+        assert get(client, token, "/lineage/nodes").json()["count"] == 0
+        assert get(client, token, "/lineage/edges").json()["count"] == 0
+        assert get(client, token, "/lineage/impact/legacy-src").json()["count"] == 0

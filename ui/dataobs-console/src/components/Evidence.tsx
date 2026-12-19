@@ -21,12 +21,14 @@ export function HealthBadge({ state }: { state: EvidenceState }) {
 export function MetricCard({
   label,
   value,
+  className,
 }: {
   label: string;
   value: ReactNode | null | undefined;
+  className?: string;
 }) {
   return (
-    <div className="metric-card">
+    <div className={className ? `metric-card ${className}` : "metric-card"}>
       <strong>{value ?? "Unknown"}</strong>
       <span>{label}</span>
     </div>
@@ -89,5 +91,35 @@ export function EmptyState({
       <h2>{title}</h2>
       {children}
     </section>
+  );
+}
+/** Relative wording for an ISO instant; the caller keeps the full ISO value in `title`. */
+export function formatRelativeTime(value: string, now: number = Date.now()) {
+  const time = Date.parse(value);
+  if (Number.isNaN(time)) return undefined;
+  const seconds = Math.round((now - time) / 1000);
+  const abs = Math.abs(seconds);
+  const unit =
+    abs < 45
+      ? "just now"
+      : abs < 3600
+        ? `${Math.round(abs / 60)}m`
+        : abs < 86400
+          ? `${Math.round(abs / 3600)}h`
+          : abs < 30 * 86400
+            ? `${Math.round(abs / 86400)}d`
+            : undefined;
+  if (unit === undefined) return new Date(time).toLocaleDateString();
+  if (unit === "just now") return unit;
+  return seconds >= 0 ? `${unit} ago` : `in ${unit}`;
+}
+/** Renders an ISO timestamp as relative time with the full ISO value in the title. Non-ISO text is shown unchanged. */
+export function RelativeTime({ value }: { value: string }) {
+  const relative = formatRelativeTime(value);
+  if (relative === undefined) return <time>{value}</time>;
+  return (
+    <time dateTime={value} title={value}>
+      {relative}
+    </time>
   );
 }

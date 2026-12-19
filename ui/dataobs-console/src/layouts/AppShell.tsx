@@ -439,7 +439,9 @@ export function AppShell() {
         <Breadcrumbs />
         <InvestigateCurrentEntity />
         <ConnectivityBanner />
-        <Outlet />
+        <div className="shell-content">
+          <Outlet />
+        </div>
       </main>
     </div>
   );

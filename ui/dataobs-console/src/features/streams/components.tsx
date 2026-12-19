@@ -5,11 +5,11 @@ import type {
   Partition,
 } from "../../api/client";
 
-export const display = (
-  value: string | number | null | undefined,
-  fallback = "Unknown",
-) =>
-  value === null || value === undefined || value === ""
+export const display = (value: unknown, fallback = "Unknown") =>
+  value === null ||
+  value === undefined ||
+  value === "" ||
+  (typeof value !== "string" && typeof value !== "number")
     ? fallback
     : String(value);
 export const MetricCard = ({
@@ -58,7 +58,12 @@ export function DataStatusBanner({
     <div role="status" className={`data-state status-${status ?? "unknown"}`}>
       <strong>{display(status)}</strong>
       {observedAt ? ` — observed ${new Date(observedAt).toLocaleString()}` : ""}
-      {warnings.length ? <span> — {warnings.join("; ")}</span> : null}
+      {warnings.some((w) => typeof w === "string") ? (
+        <span>
+          {" "}
+          — {warnings.filter((w) => typeof w === "string").join("; ")}
+        </span>
+      ) : null}
     </div>
   );
 }

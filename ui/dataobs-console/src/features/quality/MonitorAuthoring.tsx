@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { useNavigate } from "react-router-dom";
 import { qualityApi, type MonitorCapability } from "../../api/quality";
 import { useProductContext } from "../../state/context";
 export function MonitorAuthoring() {
@@ -130,10 +130,6 @@ export function MonitorAuthoring() {
   };
   return (
     <section className="quality-page">
-      <nav aria-label="Breadcrumb">
-        <Link to="/quality">Quality</Link> /{" "}
-        <Link to="/quality/monitors">Monitors</Link> / New
-      </nav>
       <h1>Create draft monitor</h1>
       <p>
         Capabilities determine every executable type. Connection references are

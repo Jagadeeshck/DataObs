@@ -15,6 +15,8 @@ from typing import Any, Dict, List, Optional, Protocol
 
 from elasticsearch import Elasticsearch, NotFoundError
 
+from packages.elastic_store.idempotent_create import create_index_idempotent
+
 logger = logging.getLogger(__name__)
 
 RULES_INDEX = "dataobs-rules"
@@ -308,8 +310,9 @@ class RuleStore:
 
     def _ensure_index(self) -> None:
         if not self.es.indices.exists(index=RULES_INDEX):
-            self.es.indices.create(
-                index=RULES_INDEX,
+            create_index_idempotent(
+                self.es,
+                RULES_INDEX,
                 settings={"number_of_shards": 1, "number_of_replicas": 1},
                 mappings={
                     "properties": {

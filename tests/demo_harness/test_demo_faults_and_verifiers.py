@@ -271,3 +271,15 @@ def test_decoy_collision_probe_reuses_event_id_and_flags_dedup(monkeypatch):
     assert decoy.post_collision_probe("http://acme", "http://north") is False
     replies["http://north"] = None
     assert decoy.post_collision_probe("http://acme", "http://north") is False
+
+
+def test_isolation_gates_collision_probe_on_both_tenants():
+    from scripts.demo.verify.signals import COLLISION_PROBE_JOB_PATH
+
+    job = {COLLISION_PROBE_JOB_PATH: {"name": "tenant-collision-probe"}}
+    acme, north = FakeClient(dict(job)), FakeClient(dict(job))
+    out = verify_isolation(acme, north)
+    assert out["result"] == "pass" and out["collision_probe"] == "pass"
+    out = verify_isolation(FakeClient(dict(job)), FakeClient({}))  # northstar deduplicated against acme
+    assert out["result"] == "fail" and out["collision_probe_missing"] == ["collision_probe:northstar"]
+    assert "collision_probe" not in verify_isolation(FakeClient(dict(job)), None)

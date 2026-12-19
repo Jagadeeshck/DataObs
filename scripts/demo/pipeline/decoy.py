@@ -10,6 +10,8 @@ from common import PG_NS, dataset, env, lineage_event, log, new_run_id, post_lin
 # Tenant-collision probe (D3). Both tenants' API processes write to the shared raw-event index, so one explicit
 # eventId and dataset name posted for both must be accepted for both. Dev-auth pins one tenant per API process, so this
 # does not exercise D1 (request-tenant store); that is covered by the platform certification tenant phase.
+# The log line is informational; the gate is scripts/demo/verify/signals.verify_isolation, which fails isolation when
+# the probe job is not readable from both tenants' APIs.
 COLLISION_EVENT_ID = "demo-tenant-collision-probe-0001"
 COLLISION_JOB = "tenant-collision-probe"
 COLLISION_DATASET = "shared_collision_probe"

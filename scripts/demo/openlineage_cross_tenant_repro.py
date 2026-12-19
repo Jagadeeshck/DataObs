@@ -6,14 +6,17 @@ tenant is resolved server-side from the principal, as in production. The deploym
 
 Flow: A ingests OpenLineage; B reads assets, columns, job runs, lineage edges, column edges and the lineage
 graph and the script counts tenant-A documents visible to B; then B ingests the same dataset name and
-eventId (different content, then identical content) and the dedup/409/overwrite outcome is recorded.
+eventId with different content, a third tenant C ingests A's identical event, and the dedup/409/overwrite
+outcome is recorded. Lineage responses echo the requested asset id in their envelope; only nested results
+are counted for those endpoints.
 
 Use a FRESH Elasticsearch (the event id is durable, so a second run against the same data is deduplicated).
 
 Usage:
     ES_URL=http://127.0.0.1:19200 python scripts/demo/openlineage_cross_tenant_repro.py
 Exit code 0 when no tenant-A document is visible to B and B's ingest is neither deduplicated nor
-rejected; 1 when any leak or dedup/409 is observed (the expected result BEFORE the fix); 2 on setup errors.
+rejected; 1 when any leak, dedup/409 or errored read is observed (the expected result BEFORE the fix); 2 on
+setup errors.
 """
 
 from __future__ import annotations
@@ -46,7 +49,7 @@ from src.api.app import create_app  # noqa: E402
 from src.security.models import Principal, TenantAccess  # noqa: E402
 from src.security.roles import permissions_for_roles  # noqa: E402
 
-TENANT_A, TENANT_B, ENVIRONMENT = "tenant-a", "tenant-b", "development"
+TENANT_A, TENANT_B, TENANT_C, ENVIRONMENT = "tenant-a", "tenant-b", "tenant-c", "development"
 MARK = "tenant_a"  # every tenant-A-only identifier contains this marker
 EVENT_ID = "repro-shared-event-0001"
 SHARED_DATASET = ("warehouse", "shared.orders")
@@ -58,7 +61,7 @@ class _TokenAuthenticator:
     """Maps a bearer token to a principal authorised for exactly one tenant."""
 
     def authenticate(self, token: str | None) -> Principal:
-        tenant = {"token-a": TENANT_A, "token-b": TENANT_B}.get(token or "")
+        tenant = {"token-a": TENANT_A, "token-b": TENANT_B, "token-c": TENANT_C}.get(token or "")
         if tenant is None:
             from src.security.errors import SecurityError
 
@@ -129,6 +132,13 @@ def _count_marked(node: Any) -> int:
     return 0
 
 
+def _count_marked_excluding_echo(body: Any) -> int:
+    """Like _count_marked, but ignore the top-level envelope's own fields, which echo the id B asked for."""
+    if isinstance(body, dict):
+        return sum(_count_marked(v) for v in body.values())
+    return _count_marked(body)
+
+
 def _quote(value: str) -> str:
     return urllib.parse.quote(value, safe=":/.")
 
@@ -167,21 +177,29 @@ def main() -> int:
             resp.json() if resp.headers.get("content-type", "").startswith("application/json") else None
         )
 
+    # (path, echoes_requested_id): lineage responses wrap results in an envelope that repeats the requested
+    # asset id/column, which B itself supplied; only the nested results can carry tenant-A data.
     reads = {
-        "assets (list)": "/api/data-observability/assets?limit=1000",
-        "assets (get A output by id)": f"/api/data-observability/assets/{_quote(out_id)}",
-        "job runs": "/api/data-observability/job-runs?limit=1000",
-        "lineage edges": f"/api/data-observability/assets/{_quote(out_id)}/lineage",
-        "column edges": f"/api/v1/lineage/{_quote(out_id)}/columns/{COLUMN}/upstream",
-        "lineage graph (upstream)": f"/api/v1/lineage/{_quote(out_id)}/upstream",
-        "lineage graph (downstream of A input)": f"/api/v1/lineage/{_quote(in_id)}/downstream",
+        "assets (list)": ("/api/data-observability/assets?limit=1000", False),
+        "assets (get A output by id)": (f"/api/data-observability/assets/{_quote(out_id)}", False),
+        "job runs": ("/api/data-observability/job-runs?limit=1000", False),
+        "lineage edges": (f"/api/data-observability/assets/{_quote(out_id)}/lineage", True),
+        "column edges": (f"/api/v1/lineage/{_quote(out_id)}/columns/{COLUMN}/upstream", True),
+        "lineage graph (upstream)": (f"/api/v1/lineage/{_quote(out_id)}/upstream", True),
+        "lineage graph (downstream of A input)": (f"/api/v1/lineage/{_quote(in_id)}/downstream", True),
     }
     counts: dict[str, int] = {}
     print("\nTenant B reads (count of tenant-A documents in the response):")
-    for label, path in reads.items():
+    errored = False
+    for label, (path, echoes) in reads.items():
         status, body = get(path)
-        counts[label] = _count_marked(body) if status == 200 else 0
-        note = "" if status == 200 else "  (not a measured zero: endpoint errored, see D2)"
+        counter = _count_marked_excluding_echo if echoes else _count_marked
+        counts[label] = counter(body) if status == 200 else 0
+        if status in (200, 404):
+            note = "  (404 not found for B: measured zero)" if status == 404 else ""
+        else:
+            errored = True
+            note = "  (not a measured zero: endpoint errored, see D2)"
         print(f"  {label:42s} HTTP {status}  tenant-A docs visible to B: {counts[label]}{note}")
 
     # Columns have no read endpoint: inspect Elasticsearch for tenant-A column documents that are not
@@ -215,10 +233,12 @@ def main() -> int:
         )
     counts["columns (ES, not isolated to A)"] = es_counts["columns"]
 
-    # 3. Tenant B ingests the same eventId: different content, then identical content.
+    # 3. Tenant B ingests A's eventId with different content; tenant C (which has sent nothing) ingests A's
+    # identical event. A separate tenant is used for the identical-content case so that the result is not
+    # B's legitimate same-tenant deduplication against its own previous post.
     b_diff = _event("tenant_b_job", "tenant-b-run-1", [], [_dataset(SHARED_DATASET, "b_only_col")])
     r_diff = client.post("/api/v1/openlineage/events", json=b_diff, headers=_headers(TENANT_B))
-    r_same = client.post("/api/v1/openlineage/events", json=a_event, headers=_headers(TENANT_B))
+    r_same = client.post("/api/v1/openlineage/events", json=a_event, headers=_headers(TENANT_C))
     same_body = r_same.json() if r_same.status_code < 300 else {}
     deduplicated = bool(same_body.get("deduplicated"))
     print("\nTenant B ingest with A's eventId:")
@@ -227,7 +247,7 @@ def main() -> int:
         f"  different content: HTTP {r_diff.status_code} deduplicated={diff_dedup}"
         + (" (409 = existence oracle against A)" if r_diff.status_code == 409 else "")
     )
-    print(f"  identical content: HTTP {r_same.status_code} deduplicated={deduplicated}")
+    print(f"  identical content (tenant C): HTTP {r_same.status_code} deduplicated={deduplicated}")
     es.indices.refresh(index="*dataobs*,logs-dataobs*", ignore_unavailable=True, allow_no_indices=True)
     shared_id = f"{SHARED_DATASET[0]}:{SHARED_DATASET[1]}"
     sa = client.get(f"/api/data-observability/assets/{_quote(shared_id)}", headers=_headers(TENANT_A))
@@ -246,6 +266,9 @@ def main() -> int:
         print(f"  {label:42s} {n}")
     print(f"  total tenant-A docs visible to B            {total}")
     print(f"  B ingest deduplicated or 409 against A      {dedup_or_409}")
+    if errored:
+        print("RESULT: INCONCLUSIVE (a tenant-B read errored)")
+        return 1
     print("RESULT:", "LEAK/DEDUP PRESENT" if total or dedup_or_409 else "ISOLATED")
     return 1 if total or dedup_or_409 else 0
 

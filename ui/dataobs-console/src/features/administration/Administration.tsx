@@ -10,6 +10,7 @@ import {
 } from "../../api/administration";
 import { useProductContext } from "../../state/context";
 import { presentPermission } from "./catalogue";
+import { preferenceKey, writeStoredPreferences } from "../../theme/preferences";
 
 export function AdminPageHeader({
   title,
@@ -571,7 +572,6 @@ export function SystemInformation() {
     </section>
   );
 }
-const preferenceKey = "dataobs.console.preferences.v1";
 export function Preferences() {
   const defaults = {
     density: "comfortable",
@@ -597,10 +597,7 @@ export function Preferences() {
     }
   };
   const [value, setValue] = useState(read);
-  useEffect(
-    () => localStorage.setItem(preferenceKey, JSON.stringify(value)),
-    [value],
-  );
+  useEffect(() => writeStoredPreferences(value), [value]);
   return (
     <section className="admin-page">
       <AdminPageHeader title="Console preferences" />
@@ -644,6 +641,7 @@ export function Preferences() {
           onClick={() => {
             localStorage.removeItem(preferenceKey);
             setValue(defaults);
+            writeStoredPreferences({});
           }}
         >
           Reset to defaults

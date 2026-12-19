@@ -54,7 +54,6 @@ export function QualityOverview() {
   );
   return (
     <section className="quality-page">
-      <nav aria-label="Breadcrumb">Home / Quality</nav>
       <div className="quality-heading">
         <div>
           <h1>Data Quality</h1>

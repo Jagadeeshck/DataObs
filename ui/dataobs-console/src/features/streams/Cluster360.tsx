@@ -145,9 +145,6 @@ export function Cluster360() {
     tab === "Overview" ? cluster : tab === "Health" ? health : list;
   return (
     <section aria-labelledby="cluster-title" className="page-card cluster-360">
-      <nav aria-label="Breadcrumb">
-        <Link to="/streams">Streams</Link> / Clusters
-      </nav>
       <div className="cluster-heading">
         <div>
           <h1 id="cluster-title">Kafka Cluster 360</h1>

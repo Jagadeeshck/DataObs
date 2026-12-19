@@ -176,6 +176,8 @@ def test_console_and_run_job_routes_scoped(app_and_bundle):
         theirs = get(client, "token-b", path)
         assert theirs.status_code in (200, 404), (path, theirs.status_code)
         assert "build_orders" not in theirs.text and OUT_ID not in theirs.text, path
+
+
 def test_legacy_graph_routes_scoped_to_request_tenant(app_and_bundle):
     client, bundle = app_and_bundle
     bundle.store.save_lineage_node({"node_id": "legacy-src", "node_type": "table"})

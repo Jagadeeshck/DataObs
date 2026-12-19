@@ -1584,7 +1584,9 @@ def create_app(*, settings: AppSettings | None = None, store_bundle: StoreBundle
         type: str | None = None,
         dataset: str | None = None,
     ) -> Dict[str, Any]:
-        nodes = dataobs_store_for_tenant(request.state.tenant_id, stores).get_all_nodes(limit=1000, offset=0, node_type=node_type or type, dataset=dataset)
+        nodes = dataobs_store_for_tenant(request.state.tenant_id, stores).get_all_nodes(
+            limit=1000, offset=0, node_type=node_type or type, dataset=dataset
+        )
         page = _paginate(nodes, limit, offset)
         return {"nodes": page["items"], "count": len(page["items"]), "pagination": page["pagination"]}
 

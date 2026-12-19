@@ -25,6 +25,8 @@ from typing import Any, Dict, List, Optional
 
 from elasticsearch import Elasticsearch, NotFoundError
 
+from packages.elastic_store.idempotent_create import create_index_idempotent
+
 logger = logging.getLogger(__name__)
 
 # ---------------------------------------------------------------------------
@@ -111,8 +113,9 @@ class ElasticsearchStore:
 
     def _ensure_index(self, index: str, mapping: Dict[str, Any]) -> None:
         if not self._es.indices.exists(index=index):
-            self._es.indices.create(
-                index=index,
+            created = create_index_idempotent(
+                self._es,
+                index,
                 settings={
                     "number_of_shards": 1,
                     "number_of_replicas": 1,
@@ -120,7 +123,8 @@ class ElasticsearchStore:
                 },
                 mappings=mapping,
             )
-            logger.info("Created index: %s", index)
+            if created:
+                logger.info("Created index: %s", index)
 
     # ── Quality results ──────────────────────────────────────────────────
 

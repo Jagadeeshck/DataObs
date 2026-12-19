@@ -251,8 +251,18 @@ def test_orchestrate_checkpoints_results_after_each_fault(tmp_path, monkeypatch)
 
 def test_decoy_collision_probe_reuses_event_id_and_flags_dedup(monkeypatch):
     import sys
+    import types
     from pathlib import Path
 
+    # The demo pipeline's common module imports psycopg, which unit CI does not install;
+    # the collision probe never opens a database connection.
+    if "psycopg" not in sys.modules:
+        try:
+            import psycopg  # noqa: F401
+        except ModuleNotFoundError:
+            stub = types.ModuleType("psycopg")
+            stub.Connection = object  # type: ignore[attr-defined]
+            monkeypatch.setitem(sys.modules, "psycopg", stub)
     sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts" / "demo" / "pipeline"))
     try:
         import decoy

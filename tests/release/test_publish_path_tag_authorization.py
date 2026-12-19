@@ -7,11 +7,13 @@ SHA and tag, and reject every wrong binding. No registry, secret or network is t
 
 from __future__ import annotations
 
+import io
 import json
 import os
 import re
 import subprocess
 import sys
+import tarfile
 from pathlib import Path
 
 import pytest
@@ -147,6 +149,13 @@ class Registry:
         self.commands.append(cmd)
         if cmd[:3] == ["git", "ls-remote", "--tags"]:
             return f"{'0' * 40}\trefs/tags/{TAG}\n"
+        if cmd[:2] == ["helm", "pull"]:
+            body = b"name: dataobs\nversion: 1.0.0\nappVersion: 1.0.0\n"  # staged chart carries the final metadata
+            info = tarfile.TarInfo("dataobs/Chart.yaml")
+            info.size = len(body)
+            with tarfile.open(Path(cmd[cmd.index("--destination") + 1]) / "dataobs.tgz", "w:gz") as tar:
+                tar.addfile(info, io.BytesIO(body))
+            return ""
         if cmd[:2] == ["cosign", "verify"]:
             component = cmd[2].split("@")[0].split("/")[-1].removeprefix("dataobs-")
             if component in self.unsigned:

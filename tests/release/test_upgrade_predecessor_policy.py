@@ -145,6 +145,17 @@ def test_pinned_source_file_exists_for_the_future_claim() -> None:
     assert (ROOT / "docs/release/upgrade-sources/v1.0.0.json").is_file()
 
 
+def test_v1_0_0_keeps_its_recorded_candidate_chart_metadata_and_final_metadata_validates() -> None:
+    from scripts.release import upgrade_source
+
+    source = upgrade_source.load(ROOT / "docs/release/upgrade-sources/v1.0.0.json")
+    assert source["chart"]["package_version"] == "1.0.0-rc.1-run49811688762"
+    assert source["chart"]["package_app_version"] == "1.0.0-rc.1"
+    final = copy.deepcopy(source)
+    final["chart"].update(package_version="1.0.0", package_app_version="1.0.0")
+    assert upgrade_source.validate(final)["chart"]["package_version"] == "1.0.0"
+
+
 # --- the validator rejects hand-written claims -------------------------------------------------------------------
 def _claimed(repo: Path) -> None:
     epath, vpath = _write(repo, _evidence(repo))

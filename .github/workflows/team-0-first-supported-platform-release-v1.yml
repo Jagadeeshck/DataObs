@@ -180,15 +180,26 @@ jobs:
               --sbom "${dir}/${component}.sbom.json" --trivy-report "${dir}/trivy-report.json" \
               --signature-verified "$sig" --attestations-verified "$att" --output "supply-chain-records/${component}.json"
           done
-          version="${CANDIDATE_VERSION}-run${GITHUB_RUN_ID}"
-          helm package helm/dataobs --version "$version" --app-version "$CANDIDATE_VERSION" --destination /tmp
+          # The staged, signed package already carries the final X.Y.Z metadata; release promotes this exact digest.
+          version="$(python -m scripts.platform_certification.supply_chain final-version --candidate-version "$CANDIDATE_VERSION")"
+          helm package helm/dataobs --version "$version" --app-version "$version" --destination /tmp
           output="$(helm push "/tmp/dataobs-${version}.tgz" "oci://${STAGING_REGISTRY}/charts" 2>&1)"; printf '%s\n' "$output"
           chart_digest="$(python -c 'import sys; from scripts.platform_certification.supply_chain import parse_digest as p; print(p(sys.stdin.read()))' <<<"$output")"
           chart_ref="${STAGING_REGISTRY}/charts/dataobs@${chart_digest}"
+          # The chart tag X.Y.Z is shared by every run of this release; the run-scoped tag keeps this run addressable.
+          docker buildx imagetools create --prefer-index=false --tag "${STAGING_REGISTRY}/charts/dataobs:${RUN_TAG}" "$chart_ref"
+          run_tag_digest="$(docker buildx imagetools inspect "${STAGING_REGISTRY}/charts/dataobs:${RUN_TAG}" --format '{{json .Manifest.Digest}}' | tr -d '"')"
+          test "$run_tag_digest" = "$chart_digest"
+          rm -rf /tmp/pulled-chart && mkdir -p /tmp/pulled-chart
+          helm pull "oci://${STAGING_REGISTRY}/charts/dataobs@${chart_digest}" --destination /tmp/pulled-chart
+          python -m scripts.platform_certification.supply_chain check-chart --package /tmp/pulled-chart/*.tgz \
+            --candidate-version "$CANDIDATE_VERSION"
           cosign sign --yes "$chart_ref"
-          chart_sig=failed
-          if cosign verify "$chart_ref" --certificate-identity "$identity" --certificate-oidc-issuer "$issuer" >/dev/null; then chart_sig=verified; fi
-          printf '{"image":"%s","digest":"%s","signature_verification":"%s"}\n' "$chart_ref" "$chart_digest" "$chart_sig" > supply-chain-records/chart.json
+          chart_sig=false
+          if cosign verify "$chart_ref" --certificate-identity "$identity" --certificate-oidc-issuer "$issuer" >/dev/null; then chart_sig=true; fi
+          python -m scripts.platform_certification.supply_chain chart-record --image "$chart_ref" --digest "$chart_digest" \
+            --staging-tag "$RUN_TAG" --candidate-version "$CANDIDATE_VERSION" --signature-verified "$chart_sig" \
+            --output supply-chain-records/chart.json
           python -m scripts.platform_certification.supply_chain assemble --records-dir supply-chain-records \
             --sha "$TARGET_SHA" --candidate-version "$CANDIDATE_VERSION" --run-id "$GITHUB_RUN_ID" --run-attempt "$GITHUB_RUN_ATTEMPT" \
             --certificate-identity "$identity" --output supply-chain.json

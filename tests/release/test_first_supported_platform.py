@@ -202,7 +202,14 @@ def make_inputs(tmp_path: Path, *, phase_overrides=None, skip_phase=None):
         sc.build_record(c, f"r/{c}@{DIGEST}", DIGEST, b"sbom", {"Results": []}, True, True)
         for c in sc.REQUIRED_COMPONENTS
     ]
-    chart = {"image": f"r/charts/dataobs@{DIGEST}", "digest": DIGEST, "signature_verification": "verified"}
+    chart = {
+        "image": f"r/charts/dataobs@{DIGEST}",
+        "digest": DIGEST,
+        "version": "1.0.0",
+        "app_version": "1.0.0",
+        "staging_tag": "run-1-1",
+        "signature_verification": "verified",
+    }
     supply = sc.build_document(
         records,
         sha=SHA,

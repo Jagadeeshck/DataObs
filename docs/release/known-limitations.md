@@ -55,12 +55,17 @@ The v1.0.0 chart's migration hook Job sets no `imagePullSecrets`. With a private
 kubectl -n <namespace> patch serviceaccount default --type merge -p '{"imagePullSecrets":[{"name":"<pull-secret>"}]}'
 ```
 v1.0.1 sets `imagePullSecrets` on the migration Job and the OpenTelemetry collector. The hosted v1.0.0 to v1.0.1 upgrade certification applies this workaround when it installs v1.0.0.
-## Released chart metadata carries the candidate version
+## Released chart metadata carries the candidate version (v1.0.0 and v1.0.1 only)
 The published chart is the staged, signed package promoted by digest, so its `Chart.yaml` keeps the metadata it was
 packaged with during certification. The v1.0.0 chart (`ghcr.io/jagadeeshck/charts/dataobs:1.0.0`, digest
 `sha256:9bccb103…`) reports `version: 1.0.0-rc.1-run49811688762` and `appVersion: 1.0.0-rc.1`, so `helm list` shows
-those values. The images, digests and behavior are the released ones. v1.0.1 has the same property
-(`1.0.1-rc.1-run<platform run>`). Release packaging with the final version in the chart metadata is planned for v1.0.2.
+those values. v1.0.1 has the same property (`1.0.1-rc.1-run<platform run>`). Both keep their recorded metadata: the
+digests are immutable and are not rebuilt or re-signed. The images, digests and behavior are the released ones.
+From v1.0.2 the staging workflow packages the chart with `version` and `appVersion` set to the final `X.Y.Z`. That
+signed, certified package is promoted unchanged, so `helm list` shows `X.Y.Z`. In staging the chart tag `X.Y.Z` is
+shared by every run of one release, so each run also gets a run-scoped tag `run-<run_id>-<attempt>`. Evidence and
+release authorization reference the chart by digest only. Release refuses to promote a staged chart whose `Chart.yaml`
+is not final metadata.
 ## Credential and recovery actions have no API surface
 v1.0.0 exposes no API endpoint that performs credential or recovery actions, and the hosted audit-coverage evidence asserts their absence from the OpenAPI document. These actions are operator procedures (see `docs/operations/credential-rotation.md`, `docs/operations/backup-and-restore.md` and `docs/operations/disaster-recovery.md`). They are not claimed as API features and are not audited through API events.
 ## monitor-runtime is not part of the v1.0.0 supported platform

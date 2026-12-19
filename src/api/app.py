@@ -1669,7 +1669,7 @@ def create_app(*, settings: AppSettings | None = None, store_bundle: StoreBundle
                 if resolved_settings.store_backend.lower() == "elasticsearch":
                     from src.api.es_store import ElasticsearchStore
 
-                    bound = ElasticsearchStore(stores.store._es, tenant_id=tenant_id)
+                    bound = ElasticsearchStore(stores.store._es, tenant_id=tenant_id)  # type: ignore[attr-defined]
                 else:
                     from src.api.store import InMemoryStore
 

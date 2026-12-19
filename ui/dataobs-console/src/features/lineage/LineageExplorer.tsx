@@ -16,6 +16,7 @@ import {
   impactPaths,
   LINEAGE_LIMITS,
   lineageStates,
+  staleEdgeCount,
   type LineageDirection,
   type LineageGraphData,
   type LineageMode,
@@ -305,6 +306,16 @@ export function LineageExplorer() {
                 ? "No lineage evidence has been observed for this root. This is not a measured zero."
                 : lineageStates[state].description}
         </StateNotice>
+      )}
+      {data && state !== "stale" && staleEdgeCount(data) > 0 && (
+        <p
+          className="lin-warning"
+          role="status"
+          data-testid="lineage-stale-count"
+        >
+          ◷ Stale evidence: {staleEdgeCount(data)} of {data.edges.length} edges
+          were not observed recently (dotted in the graph).
+        </p>
       )}
       {data?.warnings.map((w) => (
         <p key={w} className="lin-warning">

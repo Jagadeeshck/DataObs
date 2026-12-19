@@ -130,18 +130,24 @@ export function parseLineage(raw: unknown): LineageGraphData {
         provider: str(e.source_provider),
       };
     });
-  const clippedNodes = nodes.slice(0, LINEAGE_LIMITS.nodes);
-  const clippedEdges = edges.slice(0, LINEAGE_LIMITS.edges);
-  const clipped =
-    clippedNodes.length < nodes.length || clippedEdges.length < edges.length;
+  // Keep the nearest nodes (stable by depth) so the root and its neighbourhood survive clipping.
+  const byDepth = [...nodes].sort((x, y) => x.depth - y.depth);
+  const clippedNodes = byDepth.slice(0, LINEAGE_LIMITS.nodes);
   const ids = new Set(clippedNodes.map((n) => n.id));
-  // Edges that reference an unlisted endpoint still need a node, otherwise the graph silently drops evidence.
-  for (const e of clippedEdges)
+  // Back-fill unlisted endpoints while there is room, then drop any edge whose endpoints are not both
+  // kept, so Cytoscape never receives a dangling edge.
+  for (const e of edges)
     for (const id of [e.source, e.target])
       if (!ids.has(id) && ids.size < LINEAGE_LIMITS.nodes) {
         ids.add(id);
         clippedNodes.push({ id, label: id, depth: 0 });
       }
+  const connected = edges.filter((e) => ids.has(e.source) && ids.has(e.target));
+  const clippedEdges = connected.slice(0, LINEAGE_LIMITS.edges);
+  const clipped =
+    nodes.length > LINEAGE_LIMITS.nodes ||
+    connected.length < edges.length ||
+    clippedEdges.length < connected.length;
   const truncation = obj(body.truncation);
   return {
     rootId: str(root.asset_id) ?? "",
@@ -184,6 +190,10 @@ export function classifyGraph(
     return data.edges.length === 0 ? "measured-zero" : "observed";
   return "unknown";
 }
+
+/** Number of stale edges, shown next to any other state so mixed evidence is never presented as plain observed. */
+export const staleEdgeCount = (data: Pick<LineageGraphData, "edges">) =>
+  data.edges.filter((e) => e.stale).length;
 
 export type EdgeVisual = "observed" | "inferred" | "unknown" | "stale";
 export function edgeVisual(edge: LineageEdge): EdgeVisual {

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   classifyGraph,
+  staleEdgeCount,
   computeRanks,
   edgeVisual,
   impactPaths,
@@ -119,9 +120,36 @@ describe("lineage model", () => {
     );
     const d = parseLineage(body(edges, { nodes }));
     expect(d.nodes.length).toBeLessThanOrEqual(LINEAGE_LIMITS.nodes);
-    expect(d.edges.length).toBe(LINEAGE_LIMITS.edges);
+    expect(d.edges.length).toBeLessThanOrEqual(LINEAGE_LIMITS.edges);
+    const kept = new Set(d.nodes.map((n) => n.id));
+    expect(d.edges.every((e) => kept.has(e.source) && kept.has(e.target))).toBe(
+      true,
+    );
     expect(d.truncated).toBe(true);
     expect(classifyGraph(d)).toBe("partial");
+  });
+
+  it("drops edges whose endpoints were clipped and flags truncation", () => {
+    const nodes = Array.from({ length: 205 }, (_, i) => ({
+      id: `n${i}`,
+      asset_id: `n${i}`,
+      depth: i === 0 ? 0 : 1,
+    }));
+    const d = parseLineage({
+      ...body([edge("in", "n0", "n1"), edge("out", "n0", "n204")], { nodes }),
+      root: { asset_id: "n0" },
+    });
+    expect(d.nodes).toHaveLength(LINEAGE_LIMITS.nodes);
+    expect(d.edges.map((e) => e.id)).toEqual(["in"]);
+    expect(d.truncated).toBe(true);
+  });
+
+  it("counts stale edges in a mixed graph", () => {
+    const d = parseLineage(
+      body([edge("f", "a", "b"), edge("s", "b", "c", { stale: true })]),
+    );
+    expect(staleEdgeCount(d)).toBe(1);
+    expect(classifyGraph(d)).toBe("observed");
   });
 
   it("keeps unsupplied confidence distinct from zero", () => {

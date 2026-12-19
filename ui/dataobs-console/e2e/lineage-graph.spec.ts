@@ -110,6 +110,9 @@ test.describe("Lineage graph explorer", () => {
     await expect(panel).toContainText("62%");
     await expect(panel).toContainText("openlineage:e2");
     await expect(panel).toContainText("run-orders-1");
+    await expect(page.getByTestId("lineage-stale-count")).toContainText(
+      "1 of 6 edges",
+    );
     await shot(page, "lineage-populated");
     expect(await seriousOrCritical(page)).toEqual([]);
   });
@@ -161,6 +164,31 @@ test.describe("Lineage graph explorer", () => {
     expect(await seriousOrCritical(page)).toEqual([]);
   });
 
+  test("renders a clipped >200 node graph with no dangling edges and a partial notice", async ({
+    page,
+  }) => {
+    const nodes = Array.from({ length: 230 }, (_, i) => ({
+      id: `n${i}`,
+      asset_id: `n${i}`,
+      depth: i === 0 ? 0 : 1,
+    }));
+    await mockLineage(page, {
+      ...populated,
+      root: { asset_id: "n0", column: null },
+      nodes,
+      edges: [edge("in", "n0", "n1"), edge("out", "n0", "n229")],
+    });
+    await open(page, "n0");
+    await expect(page.getByText("200 / 200 nodes")).toBeVisible();
+    await expect(page.getByText("1 / 500 edges")).toBeVisible();
+    await expect(
+      page
+        .getByRole("status")
+        .filter({ hasText: "does not represent the complete blast radius" }),
+    ).toBeVisible();
+    await expect(page.getByTestId("lineage-canvas")).toBeAttached();
+    expect(await seriousOrCritical(page)).toEqual([]);
+  });
   test("keeps missing, unavailable and error states distinct and accessible", async ({
     page,
   }) => {

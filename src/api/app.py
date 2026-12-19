@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import functools
 import logging
 import time
 import uuid
@@ -8,6 +9,8 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any, Dict, List, Literal, Optional
 
+import anyio
+import anyio.to_thread
 from elasticsearch import Elasticsearch
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, Response
 from fastapi.exceptions import RequestValidationError
@@ -1100,7 +1103,7 @@ def create_app(*, settings: AppSettings | None = None, store_bundle: StoreBundle
                 "security_audit": audit_state,
             }
         try:
-            st = elastic_migration_status(make_es_client(settings))
+            st = await anyio.to_thread.run_sync(lambda: elastic_migration_status(make_es_client(settings)))
         except Exception as exc:
             raise HTTPException(
                 status_code=503,
@@ -1858,9 +1861,17 @@ def create_app(*, settings: AppSettings | None = None, store_bundle: StoreBundle
         )
         return {"job_runs": runs, "count": len(runs)}
 
+    def _ingest_limiter() -> anyio.CapacityLimiter:
+        # Created lazily: an anyio limiter needs a running event loop. Bounds ingest threads so other routes stay free.
+        if getattr(app.state, "ingest_limiter", None) is None:
+            app.state.ingest_limiter = anyio.CapacityLimiter(8)
+        return app.state.ingest_limiter  # type: ignore[no-any-return]
+
     async def _ingest_openlineage(event: DataObservabilityRequest, service: DataObservabilityService) -> Dict[str, Any]:
         try:
-            return service.ingest_openlineage_event(_as_dict(event))
+            return await anyio.to_thread.run_sync(
+                functools.partial(service.ingest_openlineage_event, _as_dict(event)), limiter=_ingest_limiter()
+            )
         except OpenLineageValidationError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         except OpenLineageConflictError as exc:

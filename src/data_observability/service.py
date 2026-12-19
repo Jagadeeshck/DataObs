@@ -201,6 +201,7 @@ class DataObservabilityService:
     def update_asset_health(self, asset_id: Optional[str]) -> str:
         if not asset_id:
             return "unknown"
+        self.store.dataobs_flush_refresh()  # health reads via _search; make pending ingest writes visible
         asset = self.get_asset(asset_id) or {"asset_id": asset_id}
         health = calculate_asset_health(
             asset, self.search_quality_runs(asset_id=asset_id), self.search_job_runs(asset_id=asset_id)
@@ -289,6 +290,11 @@ class DataObservabilityService:
         return self.create_job_run(document)
 
     def ingest_openlineage_event(self, payload: Dict[str, Any]) -> Dict[str, Any]:
+        # One refresh per touched index at the end of the event instead of a wait_for per document.
+        with self.store.dataobs_refresh_scope():
+            return self._ingest_openlineage_event(payload)
+
+    def _ingest_openlineage_event(self, payload: Dict[str, Any]) -> Dict[str, Any]:
         parsed = parse_openlineage_event(payload, tenant_id=self.tenant_id, environment=self.environment)
         evidence = {
             "@timestamp": parsed["event_time"],

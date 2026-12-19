@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import functools
 import logging
+import threading
 import time
 import uuid
 from collections import deque
@@ -1575,6 +1576,7 @@ def create_app(*, settings: AppSettings | None = None, store_bundle: StoreBundle
 
     @app.get("/lineage/nodes", response_model=LineageNodesResponse, dependencies=[Depends(require_auth)])
     async def get_lineage_nodes(
+        request: Request,
         stores: StoreBundle = Depends(get_stores),
         limit: int = Query(100, ge=1, le=1000),
         offset: int = Query(0, ge=0),
@@ -1582,12 +1584,15 @@ def create_app(*, settings: AppSettings | None = None, store_bundle: StoreBundle
         type: str | None = None,
         dataset: str | None = None,
     ) -> Dict[str, Any]:
-        nodes = stores.store.get_all_nodes(limit=1000, offset=0, node_type=node_type or type, dataset=dataset)
+        nodes = dataobs_store_for_tenant(request.state.tenant_id, stores).get_all_nodes(
+            limit=1000, offset=0, node_type=node_type or type, dataset=dataset
+        )
         page = _paginate(nodes, limit, offset)
         return {"nodes": page["items"], "count": len(page["items"]), "pagination": page["pagination"]}
 
     @app.get("/lineage/edges", response_model=LineageEdgesResponse, dependencies=[Depends(require_auth)])
     async def get_lineage_edges(
+        request: Request,
         stores: StoreBundle = Depends(get_stores),
         limit: int = Query(100, ge=1, le=1000),
         offset: int = Query(0, ge=0),
@@ -1596,7 +1601,7 @@ def create_app(*, settings: AppSettings | None = None, store_bundle: StoreBundle
         relation: str | None = None,
         relation_type: str | None = None,
     ) -> Dict[str, Any]:
-        edges = stores.store.get_all_edges(
+        edges = dataobs_store_for_tenant(request.state.tenant_id, stores).get_all_edges(
             limit=1000, offset=0, source=source, target=target, relation=relation or relation_type
         )
         page = _paginate(edges, limit, offset)
@@ -1630,8 +1635,10 @@ def create_app(*, settings: AppSettings | None = None, store_bundle: StoreBundle
     @app.get(
         "/lineage/impact/{node_id:path}", response_model=LineageImpactResponse, dependencies=[Depends(require_auth)]
     )
-    async def get_lineage_impact(node_id: str, stores: StoreBundle = Depends(get_stores)) -> Dict[str, Any]:
-        affected = stores.store.get_downstream_impact(node_id)
+    async def get_lineage_impact(
+        node_id: str, request: Request, stores: StoreBundle = Depends(get_stores)
+    ) -> Dict[str, Any]:
+        affected = dataobs_store_for_tenant(request.state.tenant_id, stores).get_downstream_impact(node_id)
         return {"root_node": node_id, "affected": affected, "count": len(affected)}
 
     @app.post(
@@ -1652,10 +1659,35 @@ def create_app(*, settings: AppSettings | None = None, store_bundle: StoreBundle
         }
         return {"id": scoped_legacy_store(request, stores).save_quality_result(document), "status": "created"}
 
+    dataobs_tenant_stores: Dict[str, Any] = {}
+    dataobs_tenant_stores_lock = threading.Lock()
+
+    def dataobs_store_for_tenant(tenant_id: str, stores: StoreBundle) -> Any:
+        """Return the store bound to the authenticated request tenant (set server-side by require_auth).
+
+        The deployment tenant keeps the shared bundle store so single-tenant installs read their existing indices.
+        """
+        if tenant_id == resolved_settings.tenant_id:
+            return stores.store
+        with dataobs_tenant_stores_lock:
+            bound = dataobs_tenant_stores.get(tenant_id)
+            if bound is None:
+                if resolved_settings.store_backend.lower() == "elasticsearch":
+                    from src.api.es_store import ElasticsearchStore
+
+                    bound = ElasticsearchStore(stores.store._es, tenant_id=tenant_id)  # type: ignore[attr-defined]
+                else:
+                    from src.api.store import InMemoryStore
+
+                    bound = InMemoryStore()
+                dataobs_tenant_stores[tenant_id] = bound
+            return bound
+
     def dataobs_service(request: Request, stores: StoreBundle = Depends(get_stores)) -> DataObservabilityService:
+        tenant_id = getattr(request.state, "tenant_id", None) or "default"
         return DataObservabilityService(
-            stores.store,
-            getattr(request.state, "tenant_id", "default"),
+            dataobs_store_for_tenant(tenant_id, stores),
+            tenant_id,
             getattr(request.state, "environment", "default"),
         )
 

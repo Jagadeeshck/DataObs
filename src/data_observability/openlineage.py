@@ -151,18 +151,20 @@ def _datasets(value: Any, field: str) -> List[Dict[str, Any]]:
     return datasets
 
 
-def canonical_event_id(payload: Mapping[str, Any]) -> str:
+def canonical_event_id(payload: Mapping[str, Any], tenant_id: str, environment: str) -> str:
     supplied = payload.get("eventId")
     if supplied is not None:
         if not isinstance(supplied, str) or not supplied.strip():
             raise OpenLineageValidationError("eventId must be a non-empty string")
-        return stable_id("ol_evt", supplied.strip())
+        return stable_id("ol_evt", tenant_id, environment, supplied.strip())
     raw_run = payload.get("run")
     raw_job = payload.get("job")
     run: Mapping[str, Any] = raw_run if isinstance(raw_run, Mapping) else {}
     job: Mapping[str, Any] = raw_job if isinstance(raw_job, Mapping) else {}
     return stable_id(
         "ol_evt",
+        tenant_id,
+        environment,
         payload.get("eventType"),
         payload.get("eventTime"),
         run.get("runId"),
@@ -218,10 +220,15 @@ def parse_openlineage_event(
     job_id = stable_id("job", tenant_id, environment, platform, namespace, name)
     run_id = stable_id("run", tenant_id, environment, platform, namespace, name, source_run_id)
     fingerprint = hashlib.sha256(
-        json.dumps(redact(payload), sort_keys=True, separators=(",", ":"), default=str).encode()
+        json.dumps(
+            {"tenant_id": tenant_id, "environment": environment, "payload": redact(payload)},
+            sort_keys=True,
+            separators=(",", ":"),
+            default=str,
+        ).encode()
     ).hexdigest()
     return {
-        "event_id": canonical_event_id(payload),
+        "event_id": canonical_event_id(payload, tenant_id, environment),
         "content_fingerprint": fingerprint,
         "event_type": event_type,
         "event_time": event_time,

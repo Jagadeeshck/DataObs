@@ -139,11 +139,26 @@ def skipped_signal(spec: dict[str, Any], reason: str) -> dict[str, Any]:
     }
 
 
+# Job posted with one explicit eventId to both tenants by scripts/demo/pipeline/decoy.py (D3 collision probe).
+COLLISION_PROBE_JOB_PATH = "/api/v1/jobs/dataobs-demo/tenant-collision-probe"
+
+
 def verify_isolation(
     client: Client, decoy_client: Client | None, console: dict[str, Any] | None = None
 ) -> dict[str, Any]:
     """Every acme response must be free of the decoy tenant. Dev-auth pins one tenant per API process, so this is
-    not evidence for the OIDC isolation claim."""
+    not evidence for the OIDC isolation claim.
+
+    With the decoy API, the D3 collision probe is also gated: the probe job must be readable from both tenants. If
+    the second tenant's ingest were deduplicated against the first (shared event id), its job would be missing.
+    """
+    probe_missing: list[str] = []
+    if decoy_client is not None:
+        probe_missing = [
+            f"collision_probe:{tenant}"
+            for tenant, c in ((TENANT, client), (DECOY, decoy_client))
+            if not c.get_api(COLLISION_PROBE_JOB_PATH).ok
+        ]
     leaks = [ref for ref, text in client.seen_text if DECOY in text]
     checked = len(client.seen_text)
     for route, info in (console or {}).items():
@@ -153,15 +168,19 @@ def verify_isolation(
     if decoy_client is not None:
         leaks += [ref for ref, text in decoy_client.seen_text if TENANT in text]
         checked += len(decoy_client.seen_text)
-    result = "skipped" if checked == 0 else ("fail" if leaks else "pass")
+    result = "skipped" if checked == 0 else ("fail" if leaks or probe_missing else "pass")
     out: dict[str, Any] = {
         "checked_surfaces": checked,
         "northstar_leaks": len(leaks),
         "result": result,
         "decoy_api_checked": decoy_client is not None,
     }
+    if decoy_client is not None:
+        out["collision_probe"] = "fail" if probe_missing else "pass"
     if leaks:
         out["leaking_surfaces"] = leaks
+    if probe_missing:
+        out["collision_probe_missing"] = probe_missing
     return out
 
 

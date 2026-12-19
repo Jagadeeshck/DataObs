@@ -29,6 +29,7 @@ Some security controls rest on evidence of class `hosted_static` (contract tests
 ## OpenLineage cross-tenant isolation
 In v1.0.0 and v1.0.1, deployments where several tenants ingest OpenLineage events into one API instance could expose one tenant's lineage assets, columns, runs and edges to another tenant, and could drop or merge events of tenants that share an event id or dataset name (defects D1 to D3). These are fixed in the next release; the version is not yet assigned. Single-tenant installs are not exposed.
 
+- Until the fixed release, run one tenant per deployment, or block `/api/v1/openlineage/events` and `/api/data-observability/lineage/events` at the ingress. The certified release evidence did not exercise OpenLineage ingest as one tenant and reads as another. <!-- claim: .agents finding D1-D3; source src/api/app.py OpenLineage service wiring -->
 - Multi-tenant installs: data ingested before the fix cannot be safely re-attributed to a tenant. Treat it as untrusted and re-ingest. After the fix, a non-deployment tenant sees its lineage again only after its producers re-send events.
 - Single-tenant installs keep reading their existing data. A replayed pre-fix event is projected once more.
 - D4 remains a known limitation: asset, column and column-lineage-edge ids do not include the environment, so environments of one tenant that ingest the same dataset name merge. The fix needs a reindex or read-through plan and is deferred.
@@ -38,10 +39,6 @@ The repository file is authoritative for the full description.
 
 ## Known image vulnerabilities
 A scan of the v1.0.0 images found no HIGH or CRITICAL findings in `api`, `console` and `quality-worker`. `kafka-observer` and `pathway-worker` each had 11 HIGH findings in Debian OpenSSL packages. The release gate enforces CRITICAL findings only. Operators who require zero HIGH findings should not deploy `kafka-observer` or `pathway-worker` from this release. The repository file names the CVE identifiers and says a later patch release is intended. That release is not published, and this documentation does not describe it as released.
-
-## OpenLineage data is not isolated between tenants in one deployment
-!!! danger "Multi-tenant deployments"
-    OpenLineage data is not isolated between tenants hosted in one deployment (v1.0.0 and v1.0.1). The OpenLineage ingest service stores and reads every request under the deployment tenant (`settings.tenant_id`), not the tenant of the authenticated caller. In a deployment that serves more than one tenant, assets, columns, job runs and lineage edges from all tenants are written to the same indices and returned to any tenant, and the same dataset name from two tenants merges into one document. Event ids also omit the tenant, so one tenant's event can be deduplicated against another's. Single-tenant deployments (one tenant per installation) are not affected. Until a fixed release is available, run one tenant per deployment, or block the OpenLineage ingest endpoints `/api/v1/openlineage/events` and `/api/data-observability/lineage/events` at the ingress where several tenants are hosted. Assets and columns also merge across environments of one tenant; that is planned for a later release. The certified release evidence did not exercise OpenLineage ingest as one tenant and reads as another. <!-- claim: .agents finding D1-D3; source src/api/app.py OpenLineage service wiring -->
 
 ## No API surface for credential and recovery actions
 v1.0.0 has no API endpoint for credential or recovery actions. They are operator procedures: [Credential rotation](credential-rotation.md), [Backup and restore](backup-restore.md), [Disaster recovery](disaster-recovery.md).

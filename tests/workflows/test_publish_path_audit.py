@@ -153,6 +153,19 @@ def test_promotion_inputs_are_the_staged_registry_and_release_yml_needs_no_build
     assert any("sigstore/cosign-installer" in str(s.get("uses", "")) for s in promote["steps"])
     assert any("setup-buildx-action" in str(s.get("uses", "")) for s in promote["steps"])
     assert any("docker/login-action" in str(s.get("uses", "")) for s in promote["steps"])
+    assert any("azure/setup-helm" in str(s.get("uses", "")) for s in promote["steps"])
+    assert "build-push-action" not in text
+
+
+def test_staged_chart_is_packaged_with_final_metadata_and_a_run_scoped_tag() -> None:
+    text = (WORKFLOWS / "team-0-first-supported-platform-release-v1.yml").read_text()
+    assert "supply_chain final-version" in text or "supply_chain final-version --candidate-version" in text
+    assert '--version "$version" --app-version "$version"' in text
+    assert '--app-version "$CANDIDATE_VERSION"' not in text and "-run${GITHUB_RUN_ID}" not in text
+    assert 'imagetools create --prefer-index=false --tag "${STAGING_REGISTRY}/charts/dataobs:${RUN_TAG}"' in text
+    assert "supply_chain check-chart" in text and "supply_chain chart-record" in text
+    cleanup = load("team-0-first-supported-platform-release-v1.yml")["jobs"]["cleanup"]
+    assert "always()" in str(cleanup["if"])
 
 
 TOOLS = {"cosign": "sigstore/cosign-installer", "helm": "azure/setup-helm"}

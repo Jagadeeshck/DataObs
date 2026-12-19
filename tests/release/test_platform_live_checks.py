@@ -197,6 +197,10 @@ class FakeStack(BaseHTTPRequestHandler):
             )
         # Ingested OpenLineage data is visible only to its tenant; ``leaky`` shares it across tenants.
         visible = [raw for owner, bodies in self.ingested.items() for raw in bodies if self.leaky or owner == tenant]
+        if url.path.startswith("/api/data-observability/assets/") and not visible:
+            # Like the real API: another tenant's asset id is a 404 whose message echoes the requested id.
+            asset = urllib.parse.unquote(url.path.rsplit("/", 1)[-1])
+            return self._send(404, {"error": {"code": "not_found", "message": f"Asset '{asset}' not found"}})
         return self._send(200, {"items": visible})
 
     def api_post(self, url: urllib.parse.SplitResult, raw: str) -> None:
@@ -949,3 +953,52 @@ def test_privileged_access_phase_is_wired_into_runner_workflow_and_realm():
     for user in lc.PRIVILEGED_USERS:
         assert f'"username": "{user}"' in realm
     assert "oidc-acr-mapper" in realm and "conditional-level-of-authentication" in realm
+
+
+def _ol(path, status, text, by_id=True):
+    from scripts.platform_certification.live_checks import openlineage_cross_tenant_problem
+
+    return openlineage_cross_tenant_problem(
+        path=path,
+        status=status,
+        text=text,
+        requested_ids=("cert:certolabc.out",) if by_id else (),
+        marker="certolabc",
+        by_id=by_id,
+        must_be_absent=path.startswith("/assets/"),
+    )
+
+
+def test_openlineage_check_accepts_echo_of_the_requested_id():
+    """Regression for platform run 50500529385: a 404 or empty graph naming the requested asset is not a leak."""
+    assert _ol("/assets/x", 404, '{"detail":"asset cert:certolabc.out not found"}') is None
+    assert _ol("/lineage/x/upstream", 200, '{"asset_id":"cert:certolabc.out","upstream":[],"edges":[]}') is None
+    assert _ol("/lineage/x/upstream", 200, "") is None
+
+
+def test_openlineage_check_flags_real_cross_tenant_data():
+    # upstream node that only tenant A's event created
+    assert _ol("/lineage/x/upstream", 200, '{"asset_id":"cert:certolabc.out","upstream":[{"id":"cert:certolabc.raw"}]}')
+    # the asset document itself returned to another tenant
+    assert _ol("/assets/x", 200, '{"asset":{"id":"cert:certolabc.out","name":"certolabc.out","namespace":"cert"}}')
+    # a by-id 200 with any data, even without the marker
+    assert _ol("/lineage/x/upstream", 200, '{"asset_id":"cert:certolabc.out","upstream":[{"id":"other"}]}')
+    # job, run or event ids tenant B never sent
+    assert _ol("/api/v1/jobs", 200, '{"items":[{"name":"certolabc_job"}]}', by_id=False)
+    assert _ol("/api/v1/runs", 200, '{"items":[{"run_id":"certolabc-run"}]}', by_id=False)
+
+
+def test_openlineage_check_list_routes_get_no_echo_allowance():
+    assert _ol("/assets?limit=1000", 200, '{"items":[{"id":"cert:certolabc.out"}]}', by_id=False)
+    assert _ol("/assets?limit=1000", 200, '{"items":[]}', by_id=False) is None
+
+
+def test_openlineage_check_rejects_unexpected_status():
+    assert "returned 500" in _ol("/assets/x", 500, "boom")
+
+
+def test_openlineage_check_flags_the_other_tenants_asset_document():
+    """Negative control: tenant A's real asset body (as returned to A) shown to tenant B must fail."""
+    body = '{"asset_id":"cert:certolabc.out","namespace":"cert","name":"certolabc.out","columns":[]}'
+    assert _ol("/assets/x", 200, body)
+    assert _ol("/lineage/x/upstream", 200, body.replace("columns", "x"))  # bare name is not an allowed echo

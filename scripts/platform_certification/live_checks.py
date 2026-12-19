@@ -752,6 +752,50 @@ MALFORMED_SELECTORS = [
 ]
 
 
+def _has_nonempty_list(value: Any) -> bool:
+    if isinstance(value, list):
+        return bool(value) or False
+    if isinstance(value, dict):
+        return any(_has_nonempty_list(v) for v in value.values())
+    return False
+
+
+def openlineage_cross_tenant_problem(
+    *,
+    path: str,
+    status: int,
+    text: str,
+    requested_ids: tuple[str, ...],
+    marker: str,
+    by_id: bool,
+    must_be_absent: bool = False,
+) -> str | None:
+    """Why a reader's response exposes another tenant's OpenLineage data, or None when it is isolated.
+
+    The reader may echo identifiers it sent itself (for example a 404 detail or an empty graph naming the requested
+    asset), so those are removed before searching for the run marker; anything else carrying the marker came from
+    the other tenant. A by-id route must also return no data: 403/404, or 200 with no non-empty collections.
+    """
+    if status not in (200, 403, 404):
+        return f"{path} returned {status}"
+    if must_be_absent and status == 200:
+        return f"{path} returned another tenant's asset (status 200): {text[:300]}"
+    scrubbed = text
+    for value in sorted(set(requested_ids), key=len, reverse=True):
+        for form in (value, json.dumps(value)[1:-1], urllib.parse.quote(value, safe=":/.")):
+            scrubbed = scrubbed.replace(form, "")
+    if marker in scrubbed:
+        return f"{path} exposes tenant-a OpenLineage data (status {status}): {scrubbed[:300]}"
+    if by_id and status == 200:
+        try:
+            parsed = json.loads(text) if text.strip() else {}
+        except ValueError:
+            return f"{path} returned a non-JSON 200 for another tenant's asset id"
+        if _has_nonempty_list(parsed) or (isinstance(parsed, dict) and parsed.get("asset")):
+            return f"{path} returned data for another tenant's asset id (status 200): {scrubbed[:300]}"
+    return None
+
+
 def phase_tenant(env: dict[str, Any], api_url: str, rec: Recorder) -> None:
     tokens: dict[str, str] = {}
     if not rec.run(
@@ -922,6 +966,7 @@ def phase_tenant(env: dict[str, Any], api_url: str, rec: Recorder) -> None:
         "/api/v1/runs",
         "/api/v1/jobs",
     )
+    by_id_paths = set(read_paths[:2])
 
     def openlineage_ingest() -> str:
         status, _ = api(api_url, "/api/v1/openlineage/events", token_a, method="POST", tenant="tenant-a", body=event)
@@ -942,9 +987,20 @@ def phase_tenant(env: dict[str, Any], api_url: str, rec: Recorder) -> None:
 
             def openlineage_isolated(reader: str = reader, path: str = path) -> str:
                 status, text = api(api_url, path, by_tenant[reader], tenant=reader)
-                require(status in (200, 403, 404), f"{reader} {path} returned {status}")
-                require(run_marker not in text, f"{reader} {path} exposes tenant-a OpenLineage data")
-                return str(status)
+                # The reader asked for out_asset by id on the by-id routes, so an echo of that id is not a leak.
+                # Only the exact requested id may be echoed; the bare dataset name or any other marker is a leak.
+                requested = (out_asset,) if path in by_id_paths else ()
+                problem = openlineage_cross_tenant_problem(
+                    path=path,
+                    status=status,
+                    text=text,
+                    requested_ids=requested,
+                    marker=run_marker,
+                    by_id=path in by_id_paths,
+                    must_be_absent=path == read_paths[0],
+                )
+                require(problem is None, f"{reader} {problem}")
+                return f"{status} {text[:160]}"
 
             rec.run(f"{reader} cannot read tenant-a OpenLineage data via {path.split('?')[0]}", openlineage_isolated)
 

@@ -12,6 +12,7 @@ import {
   HealthBadge,
   LoadingSkeleton,
   MetricCard,
+  RelativeTime,
 } from "../../components/Evidence";
 import { timeRangeBounds, useProductContext } from "../../state/context";
 import { useAbortableRequest } from "../../hooks/useAbortableRequest";
@@ -157,11 +158,12 @@ export function CommandCenter() {
             }
           />
           <MetricCard
+            className="metric-card--compact"
             label="Last observed"
             value={
-              data.data_status.observed_at
-                ? new Date(data.data_status.observed_at).toLocaleString()
-                : null
+              data.data_status.observed_at ? (
+                <RelativeTime value={data.data_status.observed_at} />
+              ) : null
             }
           />
         </div>
@@ -202,9 +204,13 @@ export function CommandCenter() {
               <h3>{item.name}</h3>
               <strong>{item.metric ?? unknown}</strong>
               <p>
-                {item.observed_at
-                  ? `Observed ${new Date(item.observed_at).toLocaleString()}`
-                  : "Observation time unknown"}
+                {item.observed_at ? (
+                  <>
+                    Observed <RelativeTime value={item.observed_at} />
+                  </>
+                ) : (
+                  "Observation time unknown"
+                )}
               </p>
               <footer>
                 <span>{item.coverage ?? unknown}</span>
@@ -260,7 +266,13 @@ export function CommandCenter() {
                     </td>
                     <td>{item.entity}</td>
                     <td>{item.owner ?? unknown}</td>
-                    <td>{item.started ?? unknown}</td>
+                    <td>
+                      {item.started ? (
+                        <RelativeTime value={item.started} />
+                      ) : (
+                        unknown
+                      )}
+                    </td>
                     <td>{item.severity}</td>
                     <td>{item.impact ?? unknown}</td>
                     <td>{item.automation ?? "Not available"}</td>
@@ -282,7 +294,7 @@ export function CommandCenter() {
                 <b>{change.title}</b>
                 <p>{change.detail}</p>
               </div>
-              <time>{change.time}</time>
+              <RelativeTime value={change.time} />
             </article>
           ))}
         </section>

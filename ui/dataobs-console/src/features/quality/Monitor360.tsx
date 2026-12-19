@@ -201,10 +201,6 @@ export function Monitor360() {
   if (!monitor) return <p role="status">Loading Monitor 360…</p>;
   return (
     <section className="quality-page">
-      <nav aria-label="Breadcrumb">
-        <Link to="/quality">Quality</Link> /{" "}
-        <Link to="/quality/monitors">Monitors</Link> / {monitor.name}
-      </nav>
       <div className="quality-heading">
         <div>
           <h1>{monitor.name}</h1>

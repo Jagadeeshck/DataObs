@@ -91,9 +91,6 @@ export function Connector360() {
   const item = overview?.item;
   return (
     <section className="page-card" aria-labelledby="connector-title">
-      <nav aria-label="Breadcrumb">
-        <Link to="/streams">Streams</Link> / Connectors
-      </nav>
       <h1 id="connector-title">Connector 360</h1>
       <p className="wrap-anywhere">
         <strong>{item?.name ?? connectorId}</strong>

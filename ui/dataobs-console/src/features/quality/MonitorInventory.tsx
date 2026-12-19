@@ -32,9 +32,6 @@ export function MonitorInventory() {
   };
   return (
     <section className="quality-page">
-      <nav aria-label="Breadcrumb">
-        <Link to="/quality">Quality</Link> / Monitors
-      </nav>
       <div className="quality-heading">
         <div>
           <h1>Monitor inventory</h1>

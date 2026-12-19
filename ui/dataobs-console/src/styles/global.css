@@ -2669,3 +2669,213 @@ progress {
     min-width: 0;
   }
 }
+/* Team 5 console polish (phase 1): presentation only, no behaviour change. */
+:root {
+  color-scheme: dark;
+  --link: #5fd2e6;
+  --link-hover: #9be7f4;
+  --control-height: 36px;
+}
+/* 1.1 Links: 5fd2e6 on --bg #07101e is about 10:1 (AA needs 4.5:1). Class-level link styles still win. */
+a,
+a:visited {
+  color: var(--link);
+  text-decoration-color: rgb(95 210 230 / 0.45);
+  text-underline-offset: 2px;
+}
+a:hover {
+  color: var(--link-hover);
+  text-decoration-color: currentcolor;
+}
+a:focus-visible {
+  outline: 2px solid var(--shell-focus);
+  outline-offset: 2px;
+  border-radius: 2px;
+}
+/* 1.2 Breadcrumbs: the shell nav rules (.app-shell nav, .app-shell nav a) must not leak into the breadcrumb nav. */
+.app-shell nav.breadcrumbs {
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  padding: 14px 28px 0;
+  font-size: 12px;
+}
+.app-shell nav.breadcrumbs a {
+  display: inline;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  font-size: inherit;
+  color: var(--link);
+}
+.app-shell nav.breadcrumbs a.active {
+  background: none;
+  border: 0;
+}
+.app-shell nav.breadcrumbs .breadcrumb-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.app-shell nav.breadcrumbs [aria-current="page"] {
+  color: #dce7f4;
+}
+/* 1.3 Shell-level content padding so pages without a .page wrapper are padded. */
+.shell-content {
+  padding: 20px 28px 40px;
+  min-width: 0;
+}
+.shell-content > .page {
+  padding: 0;
+}
+/* 1.5 Native controls share one look. Class-based component styles keep priority. */
+button,
+select,
+input:not([type="checkbox"], [type="radio"], [type="range"]),
+textarea {
+  min-height: var(--control-height);
+  padding: 6px 10px;
+  border-radius: 6px;
+  background-color: var(--surface2);
+  border: 1px solid #2c4560;
+  color: #dce7f4;
+  font-size: 13px;
+}
+button:hover:not(:disabled),
+select:hover:not(:disabled) {
+  border-color: #3f6185;
+}
+button:disabled,
+select:disabled,
+input:disabled {
+  opacity: 1;
+  color: #8294aa;
+  border-style: dashed;
+  cursor: not-allowed;
+}
+input::placeholder {
+  color: #8294aa;
+}
+.shell-content form label,
+.shell-content section > label,
+.section-head label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 12px 8px 0;
+  color: #b4c3d4;
+  font-size: 13px;
+}
+.stream-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 4px;
+}
+/* 1.5 Top bar: one control height, no wrapping tenant label. */
+.activity-indicator,
+.context-selector summary,
+.context-selector summary,
+.context > label,
+.workspace-switcher select,
+.refresh-controls button,
+.refresh-controls select,
+.quick-find-trigger {
+  min-height: var(--control-height);
+  box-sizing: border-box;
+  font-size: 12px;
+}
+.activity-indicator,
+.refresh-controls button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: #0d1c2e;
+  border: 1px solid #2c4560;
+  border-radius: 6px;
+  padding: 0 12px;
+  color: #dce7f4;
+  text-decoration: none;
+}
+.context-selector summary {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  min-width: 0;
+  padding: 3px 12px;
+  white-space: nowrap;
+}
+.context-selector summary strong {
+  font-size: 12px;
+  white-space: nowrap;
+}
+.context-selector summary small {
+  font-size: 9px;
+  line-height: 1.1;
+}
+.context > label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 10px;
+  white-space: nowrap;
+}
+.context > label select,
+.refresh-controls select {
+  padding: 0 4px;
+  min-height: 0;
+  height: 100%;
+}
+.context .refresh-controls select {
+  padding: 0 10px;
+  height: var(--control-height);
+  border: 1px solid #2c4560;
+  border-radius: 6px;
+  background: #0d1c2e;
+}
+.refresh-controls label {
+  padding: 0;
+  border: 0;
+  background: none;
+}
+.workspace-switcher select {
+  padding: 0 12px;
+}
+/* 1.6 Timestamps and KPI sizing; pillar header chips wrap instead of colliding. */
+.hero-metrics .metric-card--compact strong,
+.metric-card--compact strong {
+  font-size: 15px;
+  font-weight: 600;
+}
+.pillar > div {
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 4px 8px;
+}
+.pillar em {
+  text-align: right;
+  line-height: 1.3;
+}
+time[title] {
+  cursor: help;
+  text-decoration: underline dotted rgb(130 148 170 / 0.6);
+  text-underline-offset: 3px;
+}
+.data-state.status-complete,
+.status-complete {
+  color: var(--green);
+}
+/* Page-level <header> elements must not inherit the fixed top-bar rule above
+   (`header { position: fixed }`). :where() keeps specificity equal to `header`,
+   so class-based page header styles still apply. */
+:where(.shell-content) header {
+  position: static;
+  z-index: auto;
+  height: auto;
+  display: block;
+  padding: 0;
+  background: none;
+  border-bottom: 0;
+}

@@ -78,6 +78,7 @@ class FakeStack(BaseHTTPRequestHandler):
 
     leaky = False
     codes: dict[str, dict[str, Any]] = {}
+    ingested: dict[str, list[str]] = {}
     server_version = "fake"
 
     def log_message(self, *_: Any) -> None:
@@ -194,15 +195,22 @@ class FakeStack(BaseHTTPRequestHandler):
                     "active_tenant": tenant,
                 },
             )
-        return self._send(200, {"items": []})
+        # Ingested OpenLineage data is visible only to its tenant; ``leaky`` shares it across tenants.
+        visible = [raw for owner, bodies in self.ingested.items() for raw in bodies if self.leaky or owner == tenant]
+        return self._send(200, {"items": visible})
 
     def api_post(self, url: urllib.parse.SplitResult, raw: str) -> None:
         claims = self._principal()
         if claims is None:
             return self._send(401, {"detail": {"code": "token_invalid"}})
-        status, body, _ = self._tenant(claims)
+        status, body, tenant = self._tenant(claims)
         if status != 200:
             return self._send(status, body)
+        if url.path == "/api/v1/openlineage/events":
+            if claims["preferred_username"] != "tenant-a-admin":
+                return self._send(403, {"detail": {"code": "permission_denied"}})
+            self.ingested.setdefault(tenant or "", []).append(raw)
+            return self._send(202, {"deduplicated": False})
         if (
             claims["preferred_username"] != "tenant-a-admin"
             or json.loads(raw or "{}").get("tenant_id") != "tenant-a"
@@ -217,7 +225,7 @@ def stack():
     started: list[ThreadingHTTPServer] = []
 
     def start(leaky: bool = False) -> str:
-        handler = type("H", (FakeStack,), {"leaky": leaky, "codes": {}})
+        handler = type("H", (FakeStack,), {"leaky": leaky, "codes": {}, "ingested": {}})
         server = ThreadingHTTPServer(("127.0.0.1", 0), handler)
         threading.Thread(target=server.serve_forever, daemon=True).start()
         started.append(server)
@@ -492,6 +500,9 @@ def test_tenant_phase_passes_when_isolation_holds(stack, tmp_path: Path, monkeyp
     assert names(rec, "fail") == [], rec.lines
     cross = [n for n in names(rec, "pass") if " cannot reach " in n]
     assert len(cross) == 3 * 2 * 3  # every ordered tenant pair on three routes
+    ol = [n for n in names(rec, "pass") if "OpenLineage" in n]
+    assert "tenant-a ingests an OpenLineage event" in ol
+    assert len([n for n in ol if " cannot read tenant-a OpenLineage data " in n]) == 2 * 6
 
 
 def test_tenant_phase_fails_when_cross_tenant_access_leaks(stack, tmp_path: Path, monkeypatch) -> None:
@@ -502,6 +513,7 @@ def test_tenant_phase_fails_when_cross_tenant_access_leaks(stack, tmp_path: Path
     lc.phase_tenant(env, base, rec)
     failed = names(rec, "fail")
     assert any(" cannot reach " in n for n in failed) and len([n for n in failed if " cannot reach " in n]) == 18
+    assert any(" cannot read tenant-a OpenLineage data " in n for n in failed)
 
 
 def test_tenant_phase_stops_when_tokens_cannot_be_obtained(tmp_path: Path, monkeypatch) -> None:

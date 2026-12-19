@@ -897,6 +897,57 @@ def phase_tenant(env: dict[str, Any], api_url: str, rec: Recorder) -> None:
 
     rec.run("tenant principals cannot provision tenants", platform_routes_denied)
 
+    # OpenLineage cross-tenant isolation (D1-D3). Tenant A (tenant_admin, may ingest) posts an event with a run-unique
+    # dataset and eventId; tenants B and C must not see any of its assets, runs or lineage. Tenant B's operator role
+    # cannot ingest (collection:ingest), so the same-eventId dedup case is covered by unit tests and the demo harness.
+    run_marker = "certol" + secrets.token_hex(5)
+    dataset_in, dataset_out = f"{run_marker}.raw", f"{run_marker}.out"
+    out_asset = f"cert:{dataset_out}"
+    quoted = urllib.parse.quote(out_asset, safe=":/.")
+    event = {
+        "eventId": f"{run_marker}-event",
+        "eventType": "COMPLETE",
+        "eventTime": "2026-07-08T00:05:00Z",
+        "producer": "https://dataobs.example/openlineage/platform-certification",
+        "run": {"runId": f"{run_marker}-run"},
+        "job": {"namespace": "cert", "name": f"{run_marker}_job"},
+        "inputs": [{"namespace": "cert", "name": dataset_in}],
+        "outputs": [{"namespace": "cert", "name": dataset_out}],
+    }
+    read_paths = (
+        f"/api/data-observability/assets/{quoted}",
+        f"/api/v1/lineage/{quoted}/upstream",
+        "/api/data-observability/assets?limit=1000",
+        "/api/data-observability/job-runs?limit=1000",
+        "/api/v1/runs",
+        "/api/v1/jobs",
+    )
+
+    def openlineage_ingest() -> str:
+        status, _ = api(api_url, "/api/v1/openlineage/events", token_a, method="POST", tenant="tenant-a", body=event)
+        require(status in (200, 201, 202), f"tenant-a OpenLineage ingest returned {status}")
+        return f"{status}"
+
+    ingested = rec.run("tenant-a ingests an OpenLineage event", openlineage_ingest)
+
+    def own_read() -> str:
+        status, text = api(api_url, read_paths[0], token_a, tenant="tenant-a")
+        require(status == 200 and run_marker in text, f"tenant-a cannot read its own ingested asset ({status})")
+        return "200"
+
+    if ingested:
+        rec.run("tenant-a reads back its own OpenLineage asset", own_read)
+    for reader in ("tenant-b", "tenant-c"):
+        for path in read_paths if ingested else ():
+
+            def openlineage_isolated(reader: str = reader, path: str = path) -> str:
+                status, text = api(api_url, path, by_tenant[reader], tenant=reader)
+                require(status in (200, 403, 404), f"{reader} {path} returned {status}")
+                require(run_marker not in text, f"{reader} {path} exposes tenant-a OpenLineage data")
+                return str(status)
+
+            rec.run(f"{reader} cannot read tenant-a OpenLineage data via {path.split('?')[0]}", openlineage_isolated)
+
 
 # --- phase: hosted-tls -------------------------------------------------------------------------------------------
 def served_fingerprint(host: str, port: int, context: ssl.SSLContext) -> tuple[str, str]:

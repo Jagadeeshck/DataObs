@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import functools
 import logging
+import threading
 import time
 import uuid
 from collections import deque
@@ -1652,10 +1653,35 @@ def create_app(*, settings: AppSettings | None = None, store_bundle: StoreBundle
         }
         return {"id": scoped_legacy_store(request, stores).save_quality_result(document), "status": "created"}
 
+    dataobs_tenant_stores: Dict[str, Any] = {}
+    dataobs_tenant_stores_lock = threading.Lock()
+
+    def dataobs_store_for_tenant(tenant_id: str, stores: StoreBundle) -> Any:
+        """Return the store bound to the authenticated request tenant (set server-side by require_auth).
+
+        The deployment tenant keeps the shared bundle store so single-tenant installs read their existing indices.
+        """
+        if tenant_id == resolved_settings.tenant_id:
+            return stores.store
+        with dataobs_tenant_stores_lock:
+            bound = dataobs_tenant_stores.get(tenant_id)
+            if bound is None:
+                if resolved_settings.store_backend.lower() == "elasticsearch":
+                    from src.api.es_store import ElasticsearchStore
+
+                    bound = ElasticsearchStore(stores.store._es, tenant_id=tenant_id)
+                else:
+                    from src.api.store import InMemoryStore
+
+                    bound = InMemoryStore()
+                dataobs_tenant_stores[tenant_id] = bound
+            return bound
+
     def dataobs_service(request: Request, stores: StoreBundle = Depends(get_stores)) -> DataObservabilityService:
+        tenant_id = getattr(request.state, "tenant_id", None) or "default"
         return DataObservabilityService(
-            stores.store,
-            getattr(request.state, "tenant_id", "default"),
+            dataobs_store_for_tenant(tenant_id, stores),
+            tenant_id,
             getattr(request.state, "environment", "default"),
         )
 

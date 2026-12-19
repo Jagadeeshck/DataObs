@@ -247,3 +247,27 @@ def test_orchestrate_checkpoints_results_after_each_fault(tmp_path, monkeypatch)
     assert seen[0].count("not_reached") == len(order) and seen[-1].count("not_reached") == 1
     final = json.loads(out.read_text())
     assert final["summary"]["faults"]["not_captured"] == len(order)
+
+
+def test_decoy_collision_probe_reuses_event_id_and_flags_dedup(monkeypatch):
+    import sys
+    from pathlib import Path
+
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts" / "demo" / "pipeline"))
+    try:
+        import decoy
+    finally:
+        sys.path.pop(0)
+    event = decoy.collision_probe_event()
+    assert event["eventId"] == decoy.COLLISION_EVENT_ID
+    assert event["outputs"][0]["name"].startswith(decoy.COLLISION_DATASET)
+    assert "northstar" not in json.dumps(event).lower()  # must not trip the acme isolation leak scan
+    assert event["eventTime"] == decoy.collision_probe_event()["eventTime"]
+
+    replies = {"http://acme": {"deduplicated": False}, "http://north": {"deduplicated": False}}
+    monkeypatch.setattr(decoy, "_post_probe", lambda e, url: replies[url])
+    assert decoy.post_collision_probe("http://acme", "http://north") is True
+    replies["http://north"] = {"deduplicated": True}
+    assert decoy.post_collision_probe("http://acme", "http://north") is False
+    replies["http://north"] = None
+    assert decoy.post_collision_probe("http://acme", "http://north") is False

@@ -19,6 +19,16 @@ Some security controls rest on evidence of class `hosted_static` (contract tests
 * Functional simulation cannot satisfy hosted HA, recovery, isolation or DR evidence.
 * The platform decision does not certify every Team 1 to Team 5 integration or capability. Capability states stay independently governed in `docs/product/capability-ledger.yaml`. Only the capabilities in `docs/release/beta-1-certification-manifest.yaml` were certified, and `team4.aws-collector` is optional and had no qualifying run.
 * Provider-specific and cloud/database connector support is not claimed (see `scanner-worker` below).
+## OpenLineage cross-tenant isolation (D1-D3 fixed in the next release; D4 open)
+Affects v1.0.0 and v1.0.1 in deployments where more than one tenant ingests OpenLineage events into one API instance. Single-tenant installs (request tenant equal to the deployment tenant, `DATAOBS_TENANT_ID`) are not exposed.
+* D1: the OpenLineage service used one store bound to the deployment tenant for every request. Assets, columns, job runs, lineage edges and column edges of all tenants shared the `*-v1-<deployment tenant>` indices and were read back without a request-tenant filter. Same-named datasets of two tenants overwrote each other.
+* D2: some lineage lookups resolved to unsuffixed indices (`dataobs-lineage-edges-v1`, `dataobs-job-run-current-v1`) that nothing writes to, and id lookups did not check the tenant.
+* D3: the OpenLineage event id and content fingerprint did not include tenant or environment, so tenant B's event could be deduplicated or rejected (409) against tenant A's event.
+* Fixed in the next release (version not yet assigned): the store is resolved from the authenticated tenant, job-run and lineage-edge lookups use the tenant-suffixed indices the writers use, id lookups reject documents of another tenant, and the event id and fingerprint include tenant and environment.
+* Upgrade impact, multi-tenant installs: documents already merged into `*-v1-<deployment tenant>` and the shared job-definition, column-lineage-edge and event indices cannot be safely re-attributed, because asset and column ids carry no tenant and `tenant_id` was overwritten at write time. After the fix a non-deployment tenant does not see its pre-fix lineage until its producers re-send events, and the deployment tenant still sees the merged set, which can include other tenants' data. Treat pre-fix OpenLineage data in such installs as untrusted and re-ingest. There is no automatic fallback read, because it would reopen the leak.
+* Upgrade impact, single-tenant installs: existing data keeps reading from the same indices. A producer that replays a pre-fix event after the upgrade is projected once more (its event id changed), which increments the run `event_count` once.
+* D4 (known limitation, not fixed): asset, column and column-lineage-edge ids do not include the environment, so two environments of one tenant that ingest the same dataset name merge into one asset. Fixing it needs a reindex or read-through plan and is deferred to a later release.
+
 ## Known vulnerabilities (HIGH, no CRITICAL at v1.0.0)
 ### v1.0.0 findings (fixed in v1.0.1)
 The v1.0.0 image policy enforced CRITICAL findings only; HIGH findings were recorded in each image's `trivy-report.json`

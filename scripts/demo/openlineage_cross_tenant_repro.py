@@ -108,14 +108,19 @@ def _event(job: str, run: str, inputs: list[dict], outputs: list[dict]) -> dict[
 
 
 def _headers(tenant: str) -> dict[str, str]:
-    return {"Authorization": f"Bearer token-{tenant[-1]}", "X-DataObs-Tenant": tenant, "X-DataObs-Environment": ENVIRONMENT}
+    return {
+        "Authorization": f"Bearer token-{tenant[-1]}",
+        "X-DataObs-Tenant": tenant,
+        "X-DataObs-Environment": ENVIRONMENT,
+    }
 
 
 def _count_marked(node: Any) -> int:
     """Count JSON objects that carry a tenant-A marker in any of their own string/list-of-string values."""
     if isinstance(node, dict):
         own = any(
-            (isinstance(v, str) and MARK in v) or (isinstance(v, list) and any(isinstance(i, str) and MARK in i for i in v))
+            (isinstance(v, str) and MARK in v)
+            or (isinstance(v, list) and any(isinstance(i, str) and MARK in i for i in v))
             for v in node.values()
         )
         return int(own) + sum(_count_marked(v) for v in node.values())
@@ -158,7 +163,9 @@ def main() -> int:
     # 2. Tenant B reads; count tenant-A documents visible to B.
     def get(path: str) -> Any:
         resp = client.get(path, headers=_headers(TENANT_B))
-        return resp.status_code, (resp.json() if resp.headers.get("content-type", "").startswith("application/json") else None)
+        return resp.status_code, (
+            resp.json() if resp.headers.get("content-type", "").startswith("application/json") else None
+        )
 
     reads = {
         "assets (list)": "/api/data-observability/assets?limit=1000",
@@ -197,9 +204,15 @@ def main() -> int:
         "events": "logs-dataobs.openlineage*",
     }.items():
         docs = es_docs(index)
-        shared = [d for d in docs if d["tenant_id"] != TENANT_A or not (d["_index"].endswith(f"-{TENANT_A}") or label == "events")]
+        shared = [
+            d
+            for d in docs
+            if d["tenant_id"] != TENANT_A or not (d["_index"].endswith(f"-{TENANT_A}") or label == "events")
+        ]
         es_counts[label] = len(shared)
-        print(f"  {label:14s} total={len(docs)} not-isolated-to-A={len(shared)} placement={sorted({(d['_index'], d['tenant_id']) for d in docs})}")
+        print(
+            f"  {label:14s} total={len(docs)} not-isolated-to-A={len(shared)} placement={sorted({(d['_index'], d['tenant_id']) for d in docs})}"
+        )
     counts["columns (ES, not isolated to A)"] = es_counts["columns"]
 
     # 3. Tenant B ingests the same eventId: different content, then identical content.
@@ -210,7 +223,10 @@ def main() -> int:
     deduplicated = bool(same_body.get("deduplicated"))
     print("\nTenant B ingest with A's eventId:")
     diff_dedup = bool(r_diff.json().get("deduplicated")) if r_diff.status_code < 300 else False
-    print(f"  different content: HTTP {r_diff.status_code} deduplicated={diff_dedup}" + (" (409 = existence oracle against A)" if r_diff.status_code == 409 else ""))
+    print(
+        f"  different content: HTTP {r_diff.status_code} deduplicated={diff_dedup}"
+        + (" (409 = existence oracle against A)" if r_diff.status_code == 409 else "")
+    )
     print(f"  identical content: HTTP {r_same.status_code} deduplicated={deduplicated}")
     es.indices.refresh(index="*dataobs*,logs-dataobs*", ignore_unavailable=True, allow_no_indices=True)
     shared_id = f"{SHARED_DATASET[0]}:{SHARED_DATASET[1]}"
@@ -219,7 +235,9 @@ def main() -> int:
     print(f"  shared dataset after B ingest: A sees HTTP {sa.status_code}, B sees HTTP {sb.status_code}")
     print(f"  shared asset docs: A={json.dumps(sa.json())[:200] if sa.status_code == 200 else None}")
     print(f"                     B={json.dumps(sb.json())[:200] if sb.status_code == 200 else None}")
-    print(f"  shared asset documents identical for A and B (overwrite/merge): {sa.status_code == 200 and sa.json() == sb.json()}")
+    print(
+        f"  shared asset documents identical for A and B (overwrite/merge): {sa.status_code == 200 and sa.json() == sb.json()}"
+    )
 
     total = sum(counts.values())
     dedup_or_409 = r_diff.status_code == 409 or diff_dedup or deduplicated

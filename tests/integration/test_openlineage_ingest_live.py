@@ -108,3 +108,107 @@ def test_ingest_read_after_write_counts_dedup_and_isolation(monkeypatch):
         not es.indices.exists(index=f"dataobs-assets-v1-{other}")
         or _count(es, f"dataobs-assets-v1-{other}", other) == 0
     )
+
+
+def test_two_tenants_one_app_are_isolated_live(monkeypatch):
+    """Deployment tenant 'default'; tenants A and B are request tenants resolved from their principals."""
+    import urllib.parse
+
+    from elasticsearch import Elasticsearch
+    from fastapi.testclient import TestClient
+
+    from packages.elastic_store.registry import apply
+    from src.api.app import create_app
+    from src.security.errors import SecurityError
+    from src.security.models import Principal, TenantAccess
+    from src.security.roles import permissions_for_roles
+
+    url = os.environ["DATAOBS_OL_ES_URL"]
+    password = os.getenv("DATAOBS_OL_ES_PASSWORD")
+    es = Elasticsearch(url, basic_auth=(os.getenv("DATAOBS_OL_ES_USER", "elastic"), password) if password else None)
+    apply(es)
+    suffix = uuid.uuid4().hex[:8]
+    tenants = {"token-a": f"olive-a-{suffix}", "token-b": f"olive-b-{suffix}"}
+    for key, value in {
+        "DATAOBS_ENV": "development",
+        "DATAOBS_STORE_BACKEND": "elasticsearch",
+        "ELASTICSEARCH_URL": url,
+        "ELASTICSEARCH_USER": os.getenv("DATAOBS_OL_ES_USER", "elastic"),
+        "ELASTICSEARCH_PASSWORD": password or "",
+        "ELASTICSEARCH_VERIFY_TLS": "false",
+        "DATAOBS_TENANT_ID": "default",
+    }.items():
+        monkeypatch.setenv(key, value)
+
+    class Auth:
+        def authenticate(self, token):
+            if token not in tenants:
+                raise SecurityError("token_missing", "Valid authentication is required")
+            roles = frozenset({"platform_admin"})
+            return Principal(
+                f"ol-live-{token}",
+                "https://identity.example.test",
+                "user",
+                roles=roles,
+                permissions=permissions_for_roles(roles),
+                tenant_access=frozenset({TenantAccess(tenants[token], frozenset({"prod"}))}),
+            )
+
+    app = create_app()
+    app.state.authenticator = Auth()
+    client = TestClient(app)
+
+    def headers(token):
+        return {"Authorization": f"Bearer {token}", "X-DataObs-Environment": "prod"}
+
+    event_id = f"shared-{suffix}"
+    dataset = f"shared_{suffix}.orders"
+
+    def body(note):
+        return {
+            "eventId": event_id,
+            "eventType": "COMPLETE",
+            "eventTime": "2026-07-08T00:05:00Z",
+            "producer": "https://dataobs.example/openlineage/live-two-tenant",
+            "run": {"runId": "r1"},
+            "job": {"namespace": "dbt", "name": f"job_{suffix}"},
+            "inputs": [{"namespace": "wh", "name": f"{dataset}_in", "facets": {}}],
+            "outputs": [
+                {
+                    "namespace": "wh",
+                    "name": dataset,
+                    "facets": {
+                        "schema": {"fields": [{"name": "c1", "type": "string"}]},
+                        "dataQualityMetrics": {"rowCount": 1, "note": note},
+                    },
+                }
+            ],
+        }
+
+    tenant_a, tenant_b = tenants["token-a"], tenants["token-b"]
+    assert client.post("/api/v1/openlineage/events", json=body("from-a"), headers=headers("token-a")).status_code == 202
+    es.indices.refresh(index="_all")
+    asset = urllib.parse.quote(f"wh:{dataset}", safe=":/.")
+    for path in (
+        f"/api/data-observability/assets/{asset}",
+        f"/api/v1/lineage/{asset}/upstream",
+        "/api/data-observability/assets?limit=1000",
+        "/api/data-observability/job-runs?limit=1000",
+        f"/api/v1/lineage/{asset}/columns/c1/upstream",
+    ):
+        seen_by_b = client.get(path, headers=headers("token-b"))
+        assert seen_by_b.status_code in (200, 404), (path, seen_by_b.text)
+        assert f"job_{suffix}" not in seen_by_b.text and "from-a" not in seen_by_b.text, path
+    own = client.get(f"/api/data-observability/assets/{asset}", headers=headers("token-a"))
+    assert own.status_code == 200 and "from-a" in own.text
+    # Same eventId and dataset name from B: accepted, not deduplicated, and A's asset is untouched.
+    other = client.post("/api/v1/openlineage/events", json=body("from-b"), headers=headers("token-b"))
+    assert other.status_code == 202 and other.json()["deduplicated"] is False
+    es.indices.refresh(index="_all")
+    assert "from-b" not in client.get(f"/api/data-observability/assets/{asset}", headers=headers("token-a")).text
+    assert "from-b" in client.get(f"/api/data-observability/assets/{asset}", headers=headers("token-b")).text
+    for tenant in (tenant_a, tenant_b):
+        assert _count(es, f"dataobs-assets-v1-{tenant}", tenant) == 2
+        assert _count(es, f"dataobs-job-runs-v1-{tenant}", tenant) == 1
+        assert _count(es, f"dataobs-lineage-edges-v1-{tenant}", tenant) == 1
+        assert _count(es, "logs-dataobs.openlineage-default", tenant) == 1

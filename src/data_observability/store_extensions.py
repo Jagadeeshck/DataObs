@@ -167,7 +167,6 @@ def memory_column_lineage(self, asset_id, column, direction="upstream"):
 
 FIXED_INDICES = {
     "jobs": "dataobs-job-definitions-v1",
-    "job-runs": "dataobs-job-run-current-v1",
     "lineage-events": "logs-dataobs.openlineage-default",
     "task-runs": "dataobs-task-run-current-v1",
     "stage-runs": "dataobs-stage-run-current-v1",
@@ -176,16 +175,26 @@ FIXED_INDICES = {
 }
 
 
+TENANT_SUFFIXED_INDICES = frozenset({"job-runs", "lineage-edges"})
+
+
 def _index(store, short):
     """Resolve only server-owned fixed resources; never accept an index name from a caller."""
+    if short in TENANT_SUFFIXED_INDICES:
+        # Same names es_store._do_index writes; never an unsuffixed index nothing writes to.
+        return f"dataobs-{short}-v1-{store._tenant}"
     return FIXED_INDICES.get(short, f"dataobs-{short}-v1")
 
 
 def _document(store, short, doc_id):
     try:
-        return get_retrying_recovery(store._es, index=_index(store, short), id=doc_id)["_source"]
+        source = get_retrying_recovery(store._es, index=_index(store, short), id=doc_id)["_source"]
     except NotFoundError:
         return None
+    # A document stamped for another tenant is treated as not found.
+    if source.get("tenant_id") != store._tenant:
+        return None
+    return source
 
 
 def _upsert(store, short, doc_id, document):
@@ -284,11 +293,14 @@ def es_traverse_lineage(self, asset_id, direction="downstream", depth=5):
     for _ in range(depth):
         if not frontier:
             break
-        response = self._es.search(
-            index=_index(self, "lineage-edges"),
-            query={"bool": {"must": [{"term": {"tenant_id": self._tenant}}, {"terms": {lookup_field: frontier}}]}},
-            size=1000,
-        )
+        try:
+            response = self._es.search(
+                index=_index(self, "lineage-edges"),
+                query={"bool": {"must": [{"term": {"tenant_id": self._tenant}}, {"terms": {lookup_field: frontier}}]}},
+                size=1000,
+            )
+        except NotFoundError:
+            break
         next_frontier = []
         for hit in response["hits"]["hits"]:
             edge = hit["_source"]

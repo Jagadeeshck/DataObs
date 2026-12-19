@@ -35,7 +35,7 @@ services:
       DATAOBS_ALLOW_UNAUTHENTICATED_DEV: "true"
       DATAOBS_DEVELOPMENT_TENANT_ID: acme-retail
       DATAOBS_DEVELOPMENT_ENVIRONMENT: production
-      DATAOBS_VERSION: ${DATAOBS_VERSION:-1.0.1}
+      DATAOBS_VERSION: ${DATAOBS_VERSION:-1.0.2}
     depends_on:
       elasticsearch:
         condition: service_healthy

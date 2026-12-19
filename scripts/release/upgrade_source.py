@@ -191,11 +191,11 @@ def main(argv: list[str] | None = None) -> int:
     sub = parser.add_subparsers(dest="command", required=True)
     for name in ("load", "check-release-asset"):
         p = sub.add_parser(name)
-        p.add_argument("--source", type=Path, default=ROOT / "docs/release/upgrade-sources/v1.0.0.json")
+        p.add_argument("--source", type=Path, default=ROOT / "docs/release/upgrade-sources/v1.0.1.json")
         if name == "check-release-asset":
             p.add_argument("--manifest", type=Path, required=True)
     reg = sub.add_parser("verify-registry")
-    reg.add_argument("--source", type=Path, default=ROOT / "docs/release/upgrade-sources/v1.0.0.json")
+    reg.add_argument("--source", type=Path, default=ROOT / "docs/release/upgrade-sources/v1.0.1.json")
     reg.add_argument("--repository", required=True, help="owner/name of the signing repository")
     reg.add_argument("--signatures", action="store_true")
     reg.add_argument("--only", help="one component name or 'chart'")

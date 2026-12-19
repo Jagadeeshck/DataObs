@@ -17,9 +17,15 @@ DOC = yaml.safe_load(TEXT)
 TRIGGERS = DOC.get("on", DOC.get(True))
 
 
-def test_dispatch_only_with_exactly_three_inputs() -> None:
+def test_dispatch_only_with_exactly_four_inputs() -> None:
     assert set(TRIGGERS) == {"workflow_dispatch"}
-    assert set(TRIGGERS["workflow_dispatch"]["inputs"]) == {"target_sha", "candidate_version", "platform_run_id"}
+    assert set(TRIGGERS["workflow_dispatch"]["inputs"]) == {
+        "target_sha",
+        "candidate_version",
+        "platform_run_id",
+        "source_version",
+    }
+    assert TRIGGERS["workflow_dispatch"]["inputs"]["source_version"]["default"] == "1.0.1"
     assert all(i["required"] is True for i in TRIGGERS["workflow_dispatch"]["inputs"].values())
     assert DOC["name"] == vuc.WORKFLOW_NAME
     assert DOC["concurrency"] == {

@@ -26,17 +26,16 @@ This page restates [`docs/release/known-limitations.md`](https://github.com/Jaga
 ## Static evidence
 Some security controls rest on evidence of class `hosted_static` (contract tests, configuration review, secret scan, workflow and dependency reports). Such evidence shows that the scanned configuration and code had no findings. It does not show runtime behavior, and an empty scan result is not proof of scanner coverage. See [`evidence-classes.md`](https://github.com/Jagadeeshck/DataObs/blob/main/docs/security/evidence-classes.md).
 
-## OpenLineage cross-tenant isolation
-In v1.0.0 and v1.0.1, deployments where several tenants ingest OpenLineage events into one API instance could expose one tenant's lineage assets, columns, runs and edges to another tenant, and could drop or merge events of tenants that share an event id or dataset name (defects D1 to D3). These are fixed in the next release; the version is not yet assigned. Single-tenant installs are not exposed.
-
-- Until the fixed release, run one tenant per deployment, or block `/api/v1/openlineage/events` and `/api/data-observability/lineage/events` at the ingress. The certified release evidence did not exercise OpenLineage ingest as one tenant and reads as another. <!-- claim: .agents finding D1-D3; source src/api/app.py OpenLineage service wiring -->
-- Multi-tenant installs: data ingested before the fix cannot be safely re-attributed to a tenant. Treat it as untrusted and re-ingest. After the fix, a non-deployment tenant sees its lineage again only after its producers re-send events.
+## OpenLineage cross-tenant isolation (fixed in v1.0.2)
+In v1.0.0 and v1.0.1, deployments where several tenants ingest OpenLineage events into one API instance could expose one tenant's lineage assets, columns, runs and edges to another tenant, and could drop or merge events of tenants that share an event id or dataset name (defects D1 to D3). These are fixed in v1.0.2. Single-tenant installs were not exposed.
+- Until a multi-tenant deployment is upgraded to v1.0.2, run one tenant per deployment, or block `/api/v1/openlineage/events` and `/api/data-observability/lineage/events` at the ingress. The v1.0.0 and v1.0.1 release evidence did not exercise OpenLineage ingest as one tenant and reads as another. <!-- claim: .agents finding D1-D3; source src/api/app.py OpenLineage service wiring -->
+- Multi-tenant installs: data ingested before the fix cannot be safely re-attributed to a tenant. Treat it as untrusted and re-ingest. After the upgrade, a non-deployment tenant sees its lineage again only after its producers re-send events.
 - Single-tenant installs keep reading their existing data. A replayed pre-fix event is projected once more.
 - D4 remains a known limitation: asset, column and column-lineage-edge ids do not include the environment, so environments of one tenant that ingest the same dataset name merge. The fix needs a reindex or read-through plan and is deferred.
-- Fixed: the legacy graph routes `/lineage/nodes`, `/lineage/edges` and `/lineage/impact/{node_id}` now read the request-tenant store, so other tenants get an empty result instead of the deployment tenant's legacy graph.
-
+- The legacy graph routes `/lineage/nodes`, `/lineage/edges` and `/lineage/impact/{node_id}` read the request-tenant store since v1.0.2, so other tenants get an empty result instead of the deployment tenant's legacy graph. They are not scoped to the environment.
 The repository file is authoritative for the full description.
-
+## Released chart metadata
+The v1.0.0 and v1.0.1 charts carry candidate metadata (`1.0.0-rc.1-run...`, `1.0.1-rc.1-run...`), so `helm list` shows those values. From v1.0.2 the chart is packaged with the final `X.Y.Z` version and appVersion.
 ## Known image vulnerabilities
 A scan of the v1.0.0 images found no HIGH or CRITICAL findings in `api`, `console` and `quality-worker`. `kafka-observer` and `pathway-worker` each had 11 HIGH findings in Debian OpenSSL packages. The release gate enforces CRITICAL findings only. Operators who require zero HIGH findings should not deploy `kafka-observer` or `pathway-worker` from this release. The repository file names the CVE identifiers and says a later patch release is intended. That release is not published, and this documentation does not describe it as released.
 

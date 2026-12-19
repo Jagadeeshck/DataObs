@@ -63,7 +63,7 @@ def test_no_insecure_flags_and_no_secret_echo() -> None:
 
 
 def test_uses_the_pinned_source_and_the_release_signer_policy() -> None:
-    assert "docs/release/upgrade-sources/v1.0.0.json" in TEXT
+    assert "docs/release/upgrade-sources/v1.0.1.json" in TEXT
     assert "verify-registry" in TEXT and "--signatures" in TEXT
     # identity constants live in promote_images.py and are reused by upgrade_source.verify_registry, never restated here
     assert "certificate-identity" not in TEXT and "token.actions.githubusercontent.com" not in TEXT

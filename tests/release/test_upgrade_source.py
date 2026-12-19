@@ -35,6 +35,13 @@ def test_pinned_file_loads():
     assert source["source_commit"] == "d3e7ed4935b549e91957e793ca776e059bbc1f60"
 
 
+def test_v1_0_1_pin_loads_with_its_candidate_chart_metadata():
+    source = us.load(ROOT / "docs/release/upgrade-sources/v1.0.1.json")
+    assert source["version"] == "1.0.1" and source["source_commit"] == "57252e5d0a291d501a890c856bbb72985b88d08e"
+    assert source["chart"]["package_version"] == "1.0.1-rc.1-run50133773192"
+    assert source["chart"]["package_app_version"] == "1.0.1-rc.1"
+
+
 @pytest.mark.parametrize(
     "mutate",
     [

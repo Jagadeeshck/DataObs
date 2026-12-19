@@ -435,7 +435,22 @@ def test_cli_roundtrip_and_identity(bundle: Bundle, tmp_path: Path) -> None:
     migration = tmp_path / "migration.json"
     migration.write_text(json.dumps({"terminal_migration": TERMINAL, "migration_count": 41, "registry_checksum": "x"}))
     ident = tmp_path / "id.json"
-    assert builder.main(["identity", "--target-sha", SHA, "--migration", str(migration), "--output", str(ident)]) == 0
+    assert (
+        builder.main(
+            [
+                "identity",
+                "--target-sha",
+                SHA,
+                "--source",
+                str(SOURCE_PATH),
+                "--migration",
+                str(migration),
+                "--output",
+                str(ident),
+            ]
+        )
+        == 0
+    )
     built = json.loads(ident.read_text())
     assert built["terminal_migration"] == TERMINAL and built["source_file_sha256"] == vuc.sha256_file(SOURCE_PATH)
     assert built["chart_version"] == built["chart_app_version"]
@@ -465,6 +480,8 @@ def test_cli_roundtrip_and_identity(bundle: Bundle, tmp_path: Path) -> None:
         vuc.main(
             [
                 *base,
+                "--source",
+                str(SOURCE_PATH),
                 "--platform-run-id",
                 PLATFORM_RUN,
                 "--platform-run",
@@ -483,6 +500,8 @@ def test_cli_roundtrip_and_identity(bundle: Bundle, tmp_path: Path) -> None:
         builder.main(
             [
                 "certify",
+                "--source",
+                str(SOURCE_PATH),
                 "--input-dir",
                 str(bundle.root),
                 "--verification",

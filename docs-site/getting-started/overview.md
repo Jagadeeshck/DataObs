@@ -4,7 +4,7 @@ DataObs is an Elasticsearch-native Data Observability and Data Streams Monitorin
 
 ## Platform at a glance
 
-Target stack: Elasticsearch / Kibana `9.5.7`, Python client `elasticsearch[async]==9.5.0`, DataObs API and Console `1.0.1`. OpenTelemetry and OpenLineage are the primary ingestion standards.
+Target stack: Elasticsearch / Kibana `9.5.7`, Python client `elasticsearch[async]==9.5.0`, DataObs API and Console `1.0.2`. OpenTelemetry and OpenLineage are the primary ingestion standards.
 
 ## What a tenant should be able to learn
 

@@ -1,8 +1,8 @@
 schema_version: '1.0'
-dataobs_version: 1.0.1
-# v1.0.1 is a candidate until its release record exists. The schema has no state meaning
-# "certified by the hosted run of the release commit". The v1.0.0 hosted decision (commit
-# d3e7ed4935b549e91957e793ca776e059bbc1f60) and its certified profile stay in supported-platform-matrix.yaml.
+dataobs_version: 1.0.2
+# v1.0.2 is a candidate until its release record exists. The schema has no state meaning
+# "certified by the hosted run of the release commit". The v1.0.0 and v1.0.1 hosted decisions and their certified
+# profiles stay in supported-platform-matrix.yaml. No profile is recorded for v1.0.2 before its own hosted evidence.
 release_state: candidate
 evidence: docs/release/supported-platform-matrix.yaml
 # Versions below are the ones exercised by the ephemeral-ci platform workflow

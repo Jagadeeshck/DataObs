@@ -117,7 +117,7 @@ def _build_resource() -> Resource:
         # "telemetry.sdk.version": <SDK version>,
         # ── DataObs custom attributes (dataobs.* namespace) ───────────────────
         "dataobs.product": "dataobs",
-        "dataobs.version": os.getenv("DATAOBS_VERSION", "1.0.1"),
+        "dataobs.version": os.getenv("DATAOBS_VERSION", "1.0.2"),
         "dataobs.component": os.getenv("DATAOBS_COMPONENT", os.getenv("OTEL_SERVICE_NAME", "unknown")),
         "dataobs.release.sha": os.getenv("DATAOBS_RELEASE_SHA", "unknown"),
         "dataobs.chart.version": os.getenv("DATAOBS_CHART_VERSION", "unknown"),

@@ -13,6 +13,16 @@ Lineage shows how assets, jobs and runs connect. Asset 360 is the page for one a
 | `/assets` | Assets. |
 | `/assets/:assetId` | Asset 360. |
 
+## Using the Lineage Explorer
+The `/lineage` page draws a bounded, interactive graph with Cytoscape. It reads the tenant-scoped `/api/v1/lineage/assets/{asset_id}/graph` route in dataset mode and `/api/v1/lineage/assets/{asset_id}/columns/{column}` in column mode.
+- Enter a root asset, choose dataset or column mode, a direction (upstream, downstream or both) and a depth from 1 to 10. The query is kept in the page URL.
+- The layout is layered left to right: upstream assets on the left, the root in the centre, downstream assets on the right.
+- Selecting a node highlights everything upstream and downstream of it and the connecting edges. The side panel shows upstream and downstream counts. When the graph is truncated the counts read "at least".
+- Solid edges are observed (`direct`). Dashed edges are inferred or correlated. Dotted edges are unknown or stale. Non-observed edges also carry a text label. Selecting an edge shows its confidence, evidence references, job, run, provider and observation time.
+- The page renders at most 200 nodes and 500 edges. A truncated response shows an explicit "Partial" notice that the view is not the complete blast radius.
+- Measured zero, missing, stale, unavailable, partial, unknown and error each have their own icon and label, so colour is never the only cue. A response with zero edges is shown as measured zero only when the API reports the evidence as available.
+- The node list and the edge table are an equivalent alternative to the canvas. In the node list, up and down arrows move between nodes and left and right arrows follow an upstream or downstream edge.
+
 ## Investigating lineage impact
 
 1. Confirm status, freshness, warnings, cycles and truncation before reading counts.
@@ -43,8 +53,8 @@ The table shows the capability-ledger state and validation for this area. `funct
 
 - The ledger blocker for Asset 360 names missing final-head browser and accessibility evidence.
 - No column-lineage coverage claim exists for any source system.
-- Graph rendering on the lineage page: not documented in source: unverified.
+- Graph rendering on the lineage page is covered by Console unit tests and a Playwright/axe spec with mocked API fixtures only. It has not been validated against a live lineage store.
 
 ## Sources
 
-[`docs/operations/lineage-impact-investigation.md`](https://github.com/Jagadeeshck/DataObs/blob/main/docs/operations/lineage-impact-investigation.md), [`docs/operations/lineage-intelligence-runtime.md`](https://github.com/Jagadeeshck/DataObs/blob/main/docs/operations/lineage-intelligence-runtime.md), [`docs/security/openlineage-ingestion.md`](https://github.com/Jagadeeshck/DataObs/blob/main/docs/security/openlineage-ingestion.md), [`ui/dataobs-console/src/app/routes.ts`](https://github.com/Jagadeeshck/DataObs/blob/main/ui/dataobs-console/src/app/routes.ts)
+[`docs/operations/lineage-impact-investigation.md`](https://github.com/Jagadeeshck/DataObs/blob/main/docs/operations/lineage-impact-investigation.md), [`docs/operations/lineage-intelligence-runtime.md`](https://github.com/Jagadeeshck/DataObs/blob/main/docs/operations/lineage-intelligence-runtime.md), [`docs/security/openlineage-ingestion.md`](https://github.com/Jagadeeshck/DataObs/blob/main/docs/security/openlineage-ingestion.md), [`ui/dataobs-console/src/app/routes.ts`](https://github.com/Jagadeeshck/DataObs/blob/main/ui/dataobs-console/src/app/routes.ts), [`ui/dataobs-console/src/features/lineage/LineageExplorer.tsx`](https://github.com/Jagadeeshck/DataObs/blob/main/ui/dataobs-console/src/features/lineage/LineageExplorer.tsx)

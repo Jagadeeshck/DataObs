@@ -3071,3 +3071,21 @@ time[title] {
 .theme-toggle {
   white-space: nowrap;
 }
+.viz-state-key {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1rem;
+  margin: 0.25rem 0;
+  padding: 0;
+  list-style: none;
+  font-size: 0.85rem;
+}
+.viz-state-key li {
+  color: var(--color-text-secondary);
+}
+.viz-state-key__breach {
+  font-weight: 600;
+}
+.monitor-band .viz-state {
+  margin-bottom: 0.5rem;
+}

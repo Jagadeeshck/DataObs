@@ -1,7 +1,7 @@
 # Upgrade
 
 !!! warning "Evidence"
-    The only supported upgrade path is **v1.0.0 -> v1.0.1**, certified in place by the hosted upgrade certification `team-0-upgrade-certification-v1.yml` run 50140607914 on the v1.0.1 release commit `57252e5d`: install of the released v1.0.0 by its pinned digests, `helm upgrade` to v1.0.1, rollback to v1.0.0 and re-upgrade, with data, auth and tenant isolation checked. No other path is supported and there is no N-1 guarantee beyond it. Rollback covers Kubernetes resources only; Elasticsearch migrations are never reversed. To install v1.0.0 from a private registry, apply the pull-secret workaround in Known limitations first. See `docs/release/upgrade-policy.yaml`. <!-- claim: docs/release/upgrade-policy.yaml current_evidence (run 50140607914) -->
+    The supported upgrade paths are **v1.0.0 -> v1.0.1** (hosted upgrade certification `team-0-upgrade-certification-v1.yml` run 50140607914 on the v1.0.1 release commit `57252e5d`) and **v1.0.1 -> v1.0.2** (run 50743680735 on the v1.0.2 release commit `5cf59e95`). Each run installed the released predecessor by its pinned digests, ran `helm upgrade`, rolled back and re-upgraded, with data, auth and tenant isolation checked. No other path is supported and there is no direct v1.0.0 -> v1.0.2 certification; upgrade one release at a time. Rollback covers Kubernetes resources only; Elasticsearch migrations are never reversed. To install v1.0.0 from a private registry, apply the pull-secret workaround in Known limitations first. See `docs/release/upgrade-policy.yaml`. <!-- claim: docs/release/upgrade-policy.yaml current_evidence (run 50743680735) -->
 
 ## Procedure
 

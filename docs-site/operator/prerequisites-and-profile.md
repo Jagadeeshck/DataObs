@@ -15,7 +15,7 @@ The profile is an ephemeral CI environment: a single-node Kind cluster on a host
 - Not covered: development, `standard-ha` and `production-ha` topologies. They remain unvalidated.
 - Not covered: capacity profiles other than small.
 - Not covered: cloud, multi-zone, cross-cluster and cross-region topologies.
-- The only supported upgrade path is v1.0.0 -> v1.0.1 (hosted upgrade certification run 50140607914). There is no other N-1 guarantee.
+- The supported upgrade paths are v1.0.0 -> v1.0.1 (hosted upgrade certification run 50140607914) and v1.0.1 -> v1.0.2 (run 50743680735). There is no other N-1 guarantee.
 - Disaster recovery is a bounded restore-to-clean-environment drill. There is no measured RPO or RTO, and no RPO/RTO claim.
 - Only Keycloak 26.0.7 as a test realm was exercised. No identity-provider compatibility claim is made.
 - Provider-specific and cloud or database connector support is not claimed.

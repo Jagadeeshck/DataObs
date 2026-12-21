@@ -10,7 +10,7 @@ This page restates [`docs/release/known-limitations.md`](https://github.com/Jaga
 ## Scope of the release evidence
 - One profile: `ephemeral-ci`. A single-node Kind cluster on a hosted runner, an external Elasticsearch with TLS and authentication, and a Keycloak identity provider. It is not a production or customer environment.
 - Single node, small capacity, non-HA. No multi-node, multi-zone, HA or cloud-provider behavior is claimed.
-- The only supported upgrade path is v1.0.0 -> v1.0.1 (hosted upgrade certification run 50140607914). There is no N-1 guarantee beyond it. For the v1.0.0 platform evidence, rollback is classified `rollback_not_applicable_first_release`. The upgrade phase also records a rolling restart and a `helm rollback` of Kubernetes resources, not Elasticsearch migrations.
+- The supported upgrade paths are v1.0.0 -> v1.0.1 (hosted upgrade certification run 50140607914) and v1.0.1 -> v1.0.2 (run 50743680735). There is no direct v1.0.0 -> v1.0.2 certification and no N-1 guarantee beyond these single steps. For the v1.0.0 platform evidence, rollback is classified `rollback_not_applicable_first_release`. The upgrade phase also records a rolling restart and a `helm rollback` of Kubernetes resources, not Elasticsearch migrations.
 - Disaster recovery is a bounded restore-to-clean-environment drill with no RPO or RTO claim.
 - `independently_verified: true` means a separate workflow job re-verified the artifacts. It does not mean an outside organization verified them.
 - Supported images: `api`, `console`, `quality-worker`, `pathway-worker`, `kafka-observer`.
@@ -19,7 +19,7 @@ This page restates [`docs/release/known-limitations.md`](https://github.com/Jaga
 - Development, `standard-ha` and `production-ha` topologies are unvalidated.
 - Capacity profiles other than small have no retained measurements.
 - Cloud, multi-zone, cross-cluster and cross-region topologies are unsupported.
-- Upgrades other than v1.0.0 -> v1.0.1 are not certified. <!-- claim: docs/release/upgrade-policy.yaml current_evidence (run 50140607914) -->
+- Upgrades other than v1.0.0 -> v1.0.1 and v1.0.1 -> v1.0.2 are not certified. <!-- claim: docs/release/upgrade-policy.yaml current_evidence (run 50743680735) -->
 - The platform decision does not cover every capability. Capability states are in [Capability status](../status/status-by-area.md).
 - Provider-specific and cloud or database connector support is not claimed.
 

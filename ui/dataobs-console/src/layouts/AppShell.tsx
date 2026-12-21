@@ -15,6 +15,12 @@ import { DataStatusBanner, LoadingSkeleton } from "../components/Evidence";
 import { useProductContext } from "../state/context";
 import { QuickFind } from "../features/quick-find/QuickFind";
 import { useEffect, useRef, useState } from "react";
+import {
+  applyPreferences,
+  preferencesChangedEvent,
+  resolveTheme,
+  writeStoredPreferences,
+} from "../theme/preferences";
 
 export function ProductContextSelector() {
   const { tenant, environment, availableTenants, setTenant, setEnvironment } =
@@ -109,6 +115,32 @@ export function GlobalRefreshControl() {
     </div>
   );
 }
+export function ThemeToggle() {
+  const [theme, setTheme] = useState(() => resolveTheme());
+  useEffect(() => {
+    const sync = () => setTheme(resolveTheme());
+    window.addEventListener(preferencesChangedEvent, sync);
+    window.addEventListener("storage", sync);
+    return () => {
+      window.removeEventListener(preferencesChangedEvent, sync);
+      window.removeEventListener("storage", sync);
+    };
+  }, []);
+  const next = theme === "dark" ? "light" : "dark";
+  return (
+    <button
+      type="button"
+      className="theme-toggle"
+      aria-label={`Switch to ${next} theme`}
+      onClick={() => {
+        writeStoredPreferences({ theme: next });
+        applyPreferences();
+      }}
+    >
+      {next === "light" ? "☀ Light theme" : "☾ Dark theme"}
+    </button>
+  );
+}
 export function UserMenu() {
   const { identity } = useProductContext();
   const name = identity?.displayName ?? identity?.email ?? "Signed-in user";
@@ -194,6 +226,7 @@ export function AppHeader({
         <ProductContextSelector />
         <TimeRangeSelector />
         <GlobalRefreshControl />
+        <ThemeToggle />
       </div>
       <UserMenu />
     </header>
@@ -377,6 +410,15 @@ export function AppShell() {
     () => localStorage.getItem("dataobs:shell:collapsed") === "true",
   );
   const location = useLocation();
+  useEffect(() => {
+    const sync = () => applyPreferences();
+    window.addEventListener(preferencesChangedEvent, sync);
+    window.addEventListener("storage", sync);
+    return () => {
+      window.removeEventListener(preferencesChangedEvent, sync);
+      window.removeEventListener("storage", sync);
+    };
+  }, []);
   useEffect(() => {
     document.title = `${routeForPath(location.pathname)?.name ?? "Page not found"} · DataObs`;
   }, [location.pathname]);

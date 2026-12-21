@@ -3,6 +3,7 @@ import { useParams, useSearchParams } from "react-router-dom";
 import { api, type StreamResponse } from "../../api/client";
 import { useProductContext } from "../../state/context";
 import type { LagCell, MetricSample, Partition } from "../../api/client";
+import { StreamTopology } from "./StreamTopology";
 import {
   AccessibleSparkline,
   HealthBadge,
@@ -200,6 +201,13 @@ export function Stream360({ kind }: { kind: keyof typeof tabs }) {
             {kind === "topic" && selected === "partitions" ? (
               <PartitionHealthGrid
                 partitions={rows as unknown as Partition[]}
+              />
+            ) : null}
+            {kind === "topic" && selected === "pathways" ? (
+              <StreamTopology
+                tenant={tenant}
+                environment={environment}
+                topic={id}
               />
             ) : null}
             {kind === "topic" && selected === "throughput" ? (

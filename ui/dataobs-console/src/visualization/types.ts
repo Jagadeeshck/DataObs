@@ -1,3 +1,4 @@
+import type { StateName } from "./tokens";
 export type EvidenceKind = "measured" | "estimated" | "inferred" | "forecast";
 export type EvidenceAvailability =
   | "available"
@@ -91,6 +92,8 @@ export interface TopologyNode {
   label: string;
   kind: TopologyNodeKind;
   health?: HealthState;
+  /** Optional evidence state; rendered with its icon and label as well as colour. */
+  state?: StateName;
   provider?:
     | "kafka"
     | "kinesis"
@@ -107,4 +110,10 @@ export interface TopologyEdge {
   target: string;
   label?: string;
   confidence?: string;
+  /** Optional evidence state of the measurement carried on this edge. */
+  state?: StateName;
+  /** Optional measurement shown on the edge and in the table, e.g. "lag 1,204". */
+  metric?: string;
+  /** Optional plain-language note for the table (source, age, caveat). */
+  detail?: string;
 }

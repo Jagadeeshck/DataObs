@@ -22,11 +22,13 @@ import json
 import re
 import subprocess
 import sys
+import tempfile
 import time
 from pathlib import Path
 from typing import Callable, Sequence
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from scripts.platform_certification.supply_chain import chart_package_errors
 from scripts.release.verify_release_authorization import COMPONENTS, DIGEST, staged_chart_binding, staged_images_binding
 
 OIDC_ISSUER = "https://token.actions.githubusercontent.com"
@@ -128,6 +130,29 @@ def _verify_signed(run: Runner, ref: str, digest: str, repository: str) -> None:
         raise PromotionError(f"{ref}: signed digest does not equal the authorized digest")
 
 
+def _verify_chart_metadata(run: Runner, staged_chart: str, ref_name: str) -> None:
+    """Read-only: the signed staged package must already carry the final ``X.Y.Z`` version and appVersion.
+
+    The version is the tag's ``X.Y.Z`` core (a ``-rc.N`` release tag still ships chart ``X.Y.Z``). The authorization
+    already binds the tag to its candidate. Nothing is rebuilt or re-signed; a mismatch stops before any write.
+    """
+    match = SEMVER.fullmatch(ref_name)
+    if not match:
+        raise PromotionError("tag is not a semantic version")
+    expected = ".".join(match.groups()[:3])
+    with tempfile.TemporaryDirectory() as tmp:
+        try:
+            run(["helm", "pull", f"oci://{staged_chart}", "--destination", tmp])
+        except (subprocess.CalledProcessError, OSError) as error:
+            raise PromotionError(f"{staged_chart}: cannot pull the staged chart to check its metadata") from error
+        packages = sorted(Path(tmp).glob("*.tgz"))
+        if len(packages) != 1:
+            raise PromotionError(f"{staged_chart}: expected exactly one chart package")
+        errors = chart_package_errors(packages[0], expected)
+    if errors:
+        raise PromotionError(f"{staged_chart}: staged chart is not final-release metadata: {'; '.join(errors)}")
+
+
 def promote(
     authorization: dict,
     *,
@@ -163,6 +188,7 @@ def promote(
 
     staged_chart = f"{registry}/{owner}/dataobs-staging/charts/dataobs@{chart_digest}"
     _verify_signed(run, staged_chart, chart_digest, repository)
+    _verify_chart_metadata(run, staged_chart, ref_name)
     # Phase 2: resolve every destination tag before any write; a tag holding another digest stops promotion.
     chart = f"{registry}/{owner}/charts/dataobs"
     plan = [

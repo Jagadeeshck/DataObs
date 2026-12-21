@@ -3,13 +3,15 @@ name: Team 0 upgrade certification v1
 # docs/release/upgrade-sources/) to the staged, signed candidate produced by the supported-platform run for the same SHA.
 # It reads the private release packages with the repository GITHUB_TOKEN (packages: read); it publishes nothing, signs
 # nothing and holds no secret other than GITHUB_TOKEN. Dispatch once per SHA from a main whose HEAD is the target SHA:
-#   gh workflow run team-0-upgrade-certification-v1.yml --ref main -f target_sha=<SHA> -f candidate_version=1.0.1-rc.1 -f platform_run_id=<platform run id>
+#   gh workflow run team-0-upgrade-certification-v1.yml --ref main -f target_sha=<SHA> -f candidate_version=1.0.2-rc.1 -f platform_run_id=<platform run id>
+#   (-f source_version=1.0.0 re-certifies the v1.0.0 predecessor; the default pins the latest released source)
 # Repeat with `gh run rerun <id>`, never a second dispatch. It emits facts only (status pass|fail), never GO or supported.
 on:
   workflow_dispatch:
     inputs:
       target_sha: {description: Exact audited 40-character SHA, required: true, type: string}
-      candidate_version: {description: 'Candidate SemVer (X.Y.Z-rc.N)', required: true, default: 1.0.1-rc.1, type: string}
+      candidate_version: {description: 'Candidate SemVer (X.Y.Z-rc.N)', required: true, default: 1.0.2-rc.1, type: string}
+      source_version: {description: 'Released predecessor pinned in docs/release/upgrade-sources/v<version>.json (X.Y.Z)', required: true, default: '1.0.1', type: string}
       platform_run_id: {description: 'Run id of the successful team-0-first-supported-platform-release-v1.yml dispatch for this SHA', required: true, type: string}
 concurrency:
   group: team-0-upgrade-${{ inputs.candidate_version }}
@@ -18,6 +20,7 @@ permissions:
   contents: read
 env:
   PLATFORM_WORKFLOW_FILE: team-0-first-supported-platform-release-v1.yml
+  SOURCE_FILE: ${{ github.workspace }}/docs/release/upgrade-sources/v${{ inputs.source_version }}.json
 jobs:
   identity:
     runs-on: ubuntu-24.04
@@ -34,9 +37,11 @@ jobs:
           TARGET_SHA: ${{ inputs.target_sha }}
           CANDIDATE_VERSION: ${{ inputs.candidate_version }}
           PLATFORM_RUN_ID: ${{ inputs.platform_run_id }}
+          SOURCE_VERSION: ${{ inputs.source_version }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -Eeuo pipefail
+          [[ "$SOURCE_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
           [[ "$TARGET_SHA" =~ ^[0-9a-f]{40}$ ]]
           [[ "$CANDIDATE_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+-rc\.[0-9]+$ ]]
           [[ "$PLATFORM_RUN_ID" =~ ^[0-9]+$ ]]
@@ -46,8 +51,8 @@ jobs:
           python scripts/release/current_terminal_migration.py --json > identity-out/migration.json
           python scripts/check_migration_immutability.py --base-ref "${TARGET_SHA}^"
           python scripts/release/check_release_metadata.py
-          python scripts/release/upgrade_source.py load
-          python scripts/release/build_upgrade_certification.py identity --target-sha "$TARGET_SHA" \
+          python scripts/release/upgrade_source.py load --source "$SOURCE_FILE"
+          python scripts/release/build_upgrade_certification.py identity --target-sha "$TARGET_SHA" --source "$SOURCE_FILE" \
             --migration identity-out/migration.json --output identity-out/upgrade-identity.json
           gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${PLATFORM_RUN_ID}" > identity-out/platform-run.json
           python - <<'PY'
@@ -166,7 +171,7 @@ jobs:
           mkdir -p verification-out
           gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${PLATFORM_RUN_ID}" > verification-out/platform-run.json
           python scripts/release/verify_upgrade_certification.py --input-dir verify-in --target-sha "$TARGET_SHA" \
-            --platform-run-id "$PLATFORM_RUN_ID" --platform-run verification-out/platform-run.json --repository "$GITHUB_REPOSITORY" \
+            --platform-run-id "$PLATFORM_RUN_ID" --source "$SOURCE_FILE" --platform-run verification-out/platform-run.json --repository "$GITHUB_REPOSITORY" \
             --workflow-name "$GITHUB_WORKFLOW" --run-id "$GITHUB_RUN_ID" --run-attempt "$GITHUB_RUN_ATTEMPT" \
             --workflow-sha "$GITHUB_SHA" --event "$GITHUB_EVENT_NAME" --output verification-out/upgrade-verification.json
       - uses: actions/upload-artifact@v4
@@ -207,7 +212,7 @@ jobs:
           set -Eeuo pipefail
           mkdir -p evidence-out
           python scripts/release/build_upgrade_certification.py certify --input-dir emit-in --verification emit-in/verification/upgrade-verification.json \
-            --target-sha "$TARGET_SHA" --platform-run-id "$PLATFORM_RUN_ID" --workflow-name "$GITHUB_WORKFLOW" \
+            --target-sha "$TARGET_SHA" --source "$SOURCE_FILE" --platform-run-id "$PLATFORM_RUN_ID" --workflow-name "$GITHUB_WORKFLOW" \
             --run-id "$GITHUB_RUN_ID" --run-attempt "$GITHUB_RUN_ATTEMPT" --workflow-sha "$GITHUB_SHA" --event "$GITHUB_EVENT_NAME" \
             --output-dir evidence-out
           cp emit-in/verification/upgrade-verification.json evidence-out/upgrade-verification.json

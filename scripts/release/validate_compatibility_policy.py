@@ -98,6 +98,15 @@ def predecessor_errors(upgrade: dict[str, Any], matrix: dict[str, Any], root: Pa
     ]
     if len(rows) != 1 or rows[0].get("state") != "supported":
         errors.append("upgrade policy has no single supported path for the certified pair")
+    # Earlier certified predecessors stay listed after the newest one; each needs its own supported path and pin.
+    for earlier in (matrix.get("dimensions", {}).get("previous_dataobs") or [])[1:]:
+        version = earlier.get("version")
+        if earlier.get("state") != "supported" or earlier.get("evidence") != UPGRADE_ARTIFACT:
+            errors.append("compatibility matrix lists an earlier predecessor without the upgrade evidence")
+            continue
+        has_path = any(p.get("source") == version and p.get("state") == "supported" for p in upgrade.get("paths", []))
+        if not has_path or not (root / f"docs/release/upgrade-sources/v{version}.json").is_file():
+            errors.append(f"earlier predecessor {version} has no supported path or pinned source")
     return errors
 
 

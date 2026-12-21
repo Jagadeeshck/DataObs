@@ -1,0 +1,46 @@
+{
+  "schema_version": "1.0",
+  "version": "1.0.1",
+  "release_tag": "v1.0.1",
+  "source_commit": "57252e5d0a291d501a890c856bbb72985b88d08e",
+  "release_manifest_asset_sha256": "7cedaf164a63e2d61f0419025e4af4588e73b9b10e5c125fcb9a2fdc712d332b",
+  "images": [
+    {
+      "component": "api",
+      "image": "ghcr.io/jagadeeshck/dataobs-api",
+      "digest": "sha256:7f937962eccb80d158fadbd4eba7ff166933dac6c39eb8ebdd83b47bdc5b2555",
+      "tag": "1.0.1"
+    },
+    {
+      "component": "console",
+      "image": "ghcr.io/jagadeeshck/dataobs-console",
+      "digest": "sha256:c3f25115597bbc1351888570536016d99f0f8f591e9e56daaca8a3f783f9df88",
+      "tag": "1.0.1"
+    },
+    {
+      "component": "kafka-observer",
+      "image": "ghcr.io/jagadeeshck/dataobs-kafka-observer",
+      "digest": "sha256:ee62f970918d729c3d2cd0a8e99aa5f45398a96a7cdb6467a1dede4c14f37d2f",
+      "tag": "1.0.1"
+    },
+    {
+      "component": "pathway-worker",
+      "image": "ghcr.io/jagadeeshck/dataobs-pathway-worker",
+      "digest": "sha256:f3eeee6145d6406aaded69050e6d8988ddbd365663ca2b0646855a908020f08e",
+      "tag": "1.0.1"
+    },
+    {
+      "component": "quality-worker",
+      "image": "ghcr.io/jagadeeshck/dataobs-quality-worker",
+      "digest": "sha256:19372cb1ea58146e5a720c8396dbf6ff5c2d234c9c2b133ffa215b252389d9ce",
+      "tag": "1.0.1"
+    }
+  ],
+  "chart": {
+    "repository": "ghcr.io/jagadeeshck/charts/dataobs",
+    "digest": "sha256:b1488815a0c428e476bdcc86e34afe3e60c8ffa878a01bef0dd0a8654982b766",
+    "version": "1.0.1",
+    "package_version": "1.0.1-rc.1-run50133773192",
+    "package_app_version": "1.0.1-rc.1"
+  }
+}

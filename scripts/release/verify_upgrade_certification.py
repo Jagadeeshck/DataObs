@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Separate-job verifier for the v1.0.0 -> candidate in-place upgrade certification.
+"""Separate-job verifier for the pinned released source -> candidate in-place upgrade certification.
 
 Re-reads the artifacts of the install job (phase documents), the supported-platform producer (``supply-chain.json``),
 the identity job (``upgrade-identity.json``) and the platform run record, recomputes every phase checksum and binds
@@ -292,7 +292,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--platform-run", required=True, type=Path, help="GitHub API run JSON of the platform run")
     parser.add_argument("--repository", required=True)
     parser.add_argument(
-        "--source", type=Path, default=Path(__file__).resolve().parents[2] / "docs/release/upgrade-sources/v1.0.0.json"
+        "--source", type=Path, default=Path(__file__).resolve().parents[2] / "docs/release/upgrade-sources/v1.0.1.json"
     )
     parser.add_argument("--workflow-name", required=True)
     parser.add_argument("--run-id", required=True)

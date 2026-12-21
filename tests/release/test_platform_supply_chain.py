@@ -25,7 +25,14 @@ def record(component: str, *, report=CLEAN, sig=True, att=True) -> dict:
 
 
 def document(records: list[dict], chart_sig: str = "verified") -> dict:
-    chart = {"image": f"r/charts/dataobs@{DIGEST}", "digest": DIGEST, "signature_verification": chart_sig}
+    chart = {
+        "image": f"r/charts/dataobs@{DIGEST}",
+        "digest": DIGEST,
+        "version": "1.0.0",
+        "app_version": "1.0.0",
+        "staging_tag": "run-1-1",
+        "signature_verification": chart_sig,
+    }
     return sc.build_document(
         records, sha=SHA, candidate_version="1.0.0-rc.1", run_id="1", run_attempt="1",
         signer_identity=IDENTITY, issuer="https://token.actions.githubusercontent.com", chart=chart,
@@ -63,7 +70,7 @@ def test_critical_count_and_malformed_report_is_not_zero():
 def test_pass_document_requires_all_components_verified():
     doc = document(all_records())
     assert doc["status"] == "pass"
-    assert sc.validate(doc) == []
+    assert sc.validate(doc, require_final_chart=True) == []
 
 
 def test_unverified_signature_or_attestation_never_passes():
@@ -290,3 +297,80 @@ def test_workflow_builds_predicate_with_json_and_checks_the_attested_type():
     assert "supply_chain provenance" in step and '--workflow-ref "$GITHUB_WORKFLOW_REF"' in step
     assert step.count("--type slsaprovenance") == 2
     assert "| python -m scripts.platform_certification.supply_chain check-provenance" in step
+
+
+@pytest.mark.parametrize(
+    "candidate,final",
+    [("1.0.2-rc.1", "1.0.2"), ("1.0.2-beta.3", "1.0.2"), ("10.20.30-rc.12", "10.20.30")],
+)
+def test_final_release_version_maps_candidates(candidate, final):
+    assert sc.final_release_version(candidate) == final
+
+
+@pytest.mark.parametrize(
+    "bad", ["1.0.2", "1.0.2-rc", "1.0.2-rc.1-run123", "v1.0.2-rc.1", "1.0.2-alpha.1", "", "1.0-rc.1"]
+)
+def test_final_release_version_rejects_malformed(bad):
+    with pytest.raises(ValueError):
+        sc.final_release_version(bad)
+
+
+@pytest.mark.parametrize(
+    "key,value",
+    [("version", "1.0.0-rc.1-run1"), ("app_version", "1.0.0-rc.1"), ("version", None), ("staging_tag", "")],
+)
+def test_chart_evidence_must_carry_final_metadata(key, value):
+    doc = document(all_records())
+    if value is None:
+        del doc["chart"][key]
+    else:
+        doc["chart"][key] = value
+    assert sc.validate(doc, require_final_chart=True)
+
+
+def test_chart_with_a_malformed_candidate_is_reported_not_raised():
+    doc = document(all_records())
+    doc["candidate_version"] = "garbage"
+    assert any("final version" in e for e in sc.validate(doc, require_final_chart=True))
+
+
+def _package(tmp_path, version, app_version):
+    import io
+    import tarfile
+
+    body = f'name: dataobs\nversion: {version}\nappVersion: "{app_version}"\n'.encode()
+    path = tmp_path / "dataobs.tgz"
+    info = tarfile.TarInfo("dataobs/Chart.yaml")
+    info.size = len(body)
+    with tarfile.open(path, "w:gz") as tar:
+        tar.addfile(info, io.BytesIO(body))
+    return path
+
+
+def test_chart_package_errors(tmp_path):
+    assert sc.chart_package_errors(_package(tmp_path, "1.0.2", "1.0.2"), "1.0.2") == []
+    assert sc.chart_package_errors(_package(tmp_path, "1.0.2-rc.1-run9", "1.0.2"), "1.0.2")
+    assert sc.chart_package_errors(_package(tmp_path, "1.0.2", "1.0.2-rc.1"), "1.0.2")
+    assert sc.chart_package_errors(tmp_path / "missing.tgz", "1.0.2")
+
+
+def test_chart_cli_record_and_check(tmp_path, capsys):
+    out = tmp_path / "chart.json"
+    args = ["chart-record", "--image", f"r/charts/dataobs@{DIGEST}", "--digest", DIGEST, "--staging-tag", "run-9-1"]
+    assert (
+        sc.main(args + ["--candidate-version", "1.0.2-rc.1", "--signature-verified", "true", "--output", str(out)]) == 0
+    )
+    assert json.loads(out.read_text()) == {
+        "image": f"r/charts/dataobs@{DIGEST}",
+        "digest": DIGEST,
+        "version": "1.0.2",
+        "app_version": "1.0.2",
+        "staging_tag": "run-9-1",
+        "signature_verification": "verified",
+    }
+    assert sc.main(["final-version", "--candidate-version", "1.0.2-rc.1"]) == 0
+    assert capsys.readouterr().out.strip() == "1.0.2"
+    assert sc.main(["final-version", "--candidate-version", "1.0.2"]) == 1
+    package = _package(tmp_path, "1.0.2", "1.0.2")
+    assert sc.main(["check-chart", "--package", str(package), "--candidate-version", "1.0.2-rc.1"]) == 0
+    assert sc.main(["check-chart", "--package", str(package), "--candidate-version", "1.0.3-rc.1"]) == 1

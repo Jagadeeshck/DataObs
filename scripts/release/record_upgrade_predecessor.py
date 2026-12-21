@@ -134,9 +134,10 @@ def plan_policy(text: str, evidence: dict[str, Any]) -> str:
     """New upgrade-policy.yaml text; only ``current_evidence`` and the one certified path row change."""
     current = yaml.safe_load(text)["current_evidence"]
     pred = evidence["source"]["version"]
-    if current.get("supported_predecessor") not in (None, pred):
-        raise RecordError(f"a different predecessor {current['supported_predecessor']} is already recorded")
     block = evidence_block(evidence)
+    recorded = current.get("supported_predecessor")
+    if recorded not in (None, pred):
+        _require_advance(current, recorded, pred, block["target_version"])
     lines = text.splitlines()
     start = lines.index("current_evidence:")
     end = lines.index("paths:")
@@ -156,6 +157,25 @@ def plan_policy(text: str, evidence: dict[str, Any]) -> str:
     return "\n".join(new) + "\n"
 
 
+def _version(value: str) -> tuple[int, ...]:
+    return tuple(int(part) for part in str(value).split("."))
+
+
+def _require_advance(current: dict[str, Any], recorded: str, pred: str, target: str) -> None:
+    """A newer certified upgrade replaces ``current_evidence`` (older rows stay in ``paths``); never an older or
+    unrelated one. Newer means the new source is the recorded target or later, and the new target is later still."""
+    recorded_target = str((current.get("evidence") or {}).get("target_version") or "")
+    if (
+        not recorded_target
+        or _version(pred) < _version(recorded_target)
+        or _version(target) <= _version(recorded_target)
+    ):
+        raise RecordError(
+            f"a different predecessor {recorded} is already recorded (recorded upgrade {recorded} -> {recorded_target}); "
+            f"{pred} -> {target} is not a newer certified upgrade"
+        )
+
+
 def _is_row(line: str, source: str, target: str) -> bool:
     stripped = line.strip()
     if not stripped.startswith("- {"):
@@ -169,8 +189,27 @@ def plan_matrix(text: str, evidence: dict[str, Any]) -> str:
     new_line = f"    - {_flow({'version': pred, 'state': 'supported', 'evidence': policy.UPGRADE_ARTIFACT})}"
     if text.count(PREVIOUS_LINE) == 1:
         return text.replace(PREVIOUS_LINE, new_line)
-    if new_line in text.splitlines():
+    lines = text.splitlines()
+    header = "  previous_dataobs:"
+    if header not in lines:
+        raise RecordError("compatibility-matrix.yaml has no previous_dataobs list")
+    at = lines.index(header) + 1
+    if lines[at] == new_line:
         return text
+    entries = []
+    for line in lines[at:]:
+        if not line.startswith("    - {"):
+            break
+        entries.append(yaml.safe_load(line.strip()[2:]))
+    supported = [e for e in entries if e.get("state") == "supported" and e.get("evidence") == policy.UPGRADE_ARTIFACT]
+    if (
+        supported
+        and len(supported) == len(entries)
+        and all(_version(e["version"]) < _version(pred) for e in supported)
+        and new_line not in lines
+    ):
+        # Newest predecessor first: the validator reads the first entry as the current predecessor.
+        return "\n".join([*lines[:at], new_line, *lines[at:]]) + "\n"
     raise RecordError("compatibility-matrix.yaml previous_dataobs is neither the pre-evidence line nor this claim")
 
 

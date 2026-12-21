@@ -56,7 +56,7 @@ def render_overlay(
     elasticsearch_ip: str,
     keycloak_ip: str,
     pull_secret: str = "dataobs-registry",
-    tag: str = "1.0.1",
+    tag: str = "1.0.2",
 ) -> dict[str, Any]:
     """Build a small single-node values overlay. Every image is referenced by digest; nothing disables TLS."""
     for address in (elasticsearch_ip, keycloak_ip):
@@ -170,7 +170,7 @@ def main(argv: list[str] | None = None) -> int:
     overlay.add_argument("--elasticsearch-ip", required=True)
     overlay.add_argument("--keycloak-ip", required=True)
     overlay.add_argument("--output", required=True, type=Path)
-    overlay.add_argument("--tag", default="1.0.1")
+    overlay.add_argument("--tag", default="1.0.2")
     realm = sub.add_parser("realm")
     realm.add_argument("--template", required=True, type=Path)
     realm.add_argument("--set", action="append", default=[], metavar="NAME=VALUE")

@@ -65,6 +65,13 @@ def test_non_qualifying_versions_are_skipped_with_reason(version, reason):
     assert any(reason in line for line in logs)
 
 
+def test_staged_chart_tagged_with_its_version_and_run_tag_is_never_deleted():
+    api = FakeApi([ver(10, tags=("1.0.2", TAG))])
+    (deleted, errors), logs = run(api, packages=("charts%2Fdataobs",))
+    assert deleted == [] and errors == 0 and api.deleted == []
+    assert any("other tags" in line for line in logs)
+
+
 def test_same_digest_older_published_version_is_never_deleted():
     api = FakeApi([ver(9, tags=("1.0.0", "latest"), created=BEFORE), ver(1)])
     (deleted, _), _ = run(api)

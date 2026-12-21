@@ -1,5 +1,5 @@
-# Known limitations: DataObs v1.0.1
-The v1.0.0 limitations are carried forward unless stated otherwise below. This document states what the release evidence covers and what it does not. The GO/NO_GO decision is determined by the hosted certification of the release commit and recorded in the GitHub release. Nothing in this file declares GO. A capability or platform claim is valid only where hosted evidence for the release commit supports it.
+# Known limitations: DataObs v1.0.2
+The v1.0.0 and v1.0.1 limitations are carried forward unless stated otherwise below. This document states what the release evidence covers and what it does not. The GO/NO_GO decision is determined by the hosted certification of the release commit and recorded in the GitHub release. Nothing in this file declares GO. A capability or platform claim is valid only where hosted evidence for the release commit supports it.
 ## Certified scope (ephemeral-ci)
 The supported-platform evidence describes one profile, `ephemeral-ci`, and nothing larger.
 * Infrastructure: a single-node Kind 1.30 cluster with Calico on a GitHub-hosted runner, an external Elasticsearch 9.5.7 with TLS and authentication, and a Keycloak identity provider. It is not a production or customer environment.
@@ -19,18 +19,17 @@ Some security controls rest on evidence of class `hosted_static` (contract tests
 * Functional simulation cannot satisfy hosted HA, recovery, isolation or DR evidence.
 * The platform decision does not certify every Team 1 to Team 5 integration or capability. Capability states stay independently governed in `docs/product/capability-ledger.yaml`. Only the capabilities in `docs/release/beta-1-certification-manifest.yaml` were certified, and `team4.aws-collector` is optional and had no qualifying run.
 * Provider-specific and cloud/database connector support is not claimed (see `scanner-worker` below).
-## OpenLineage cross-tenant isolation (D1-D3 fixed in the next release; D4 open)
-Affects v1.0.0 and v1.0.1 in deployments where more than one tenant ingests OpenLineage events into one API instance. Single-tenant installs (request tenant equal to the deployment tenant, `DATAOBS_TENANT_ID`) are not exposed.
+## OpenLineage cross-tenant isolation (D1-D3 fixed in v1.0.2; D4 open)
+Affected v1.0.0 and v1.0.1 in deployments where more than one tenant ingests OpenLineage events into one API instance. Single-tenant installs (request tenant equal to the deployment tenant, `DATAOBS_TENANT_ID`) were not exposed. D1-D3 and the legacy graph routes are fixed in v1.0.2.
 * D1: the OpenLineage service used one store bound to the deployment tenant for every request. Assets, columns, job runs, lineage edges and column edges of all tenants shared the `*-v1-<deployment tenant>` indices and were read back without a request-tenant filter. Same-named datasets of two tenants overwrote each other.
 * D2: some lineage lookups resolved to unsuffixed indices (`dataobs-lineage-edges-v1`, `dataobs-job-run-current-v1`) that nothing writes to, and id lookups did not check the tenant.
 * D3: the OpenLineage event id and content fingerprint did not include tenant or environment, so tenant B's event could be deduplicated or rejected (409) against tenant A's event.
-* Workaround for v1.0.0 and v1.0.1 multi-tenant deployments until the fixed release: run one tenant per deployment, or block `/api/v1/openlineage/events` and `/api/data-observability/lineage/events` at the ingress. The certified release evidence did not exercise OpenLineage ingest as one tenant and reads as another.
-* Fixed in the next release (version not yet assigned): the store is resolved from the authenticated tenant, job-run and lineage-edge lookups use the tenant-suffixed indices the writers use, id lookups reject documents of another tenant, and the event id and fingerprint include tenant and environment.
+* Workaround for v1.0.0 and v1.0.1 multi-tenant deployments until they are upgraded to v1.0.2: run one tenant per deployment, or block `/api/v1/openlineage/events` and `/api/data-observability/lineage/events` at the ingress. The v1.0.0 and v1.0.1 release evidence did not exercise OpenLineage ingest as one tenant and reads as another.
+* Fixed in v1.0.2: the store is resolved from the authenticated tenant, job-run and lineage-edge lookups use the tenant-suffixed indices the writers use, id lookups reject documents of another tenant, and the event id and fingerprint include tenant and environment. The v1.0.2 platform tenant phase includes an OpenLineage cross-tenant check; its result comes from the hosted evidence of the release commit, not from this file.
 * Upgrade impact, multi-tenant installs: documents already merged into `*-v1-<deployment tenant>` and the shared job-definition, column-lineage-edge and event indices cannot be safely re-attributed, because asset and column ids carry no tenant and `tenant_id` was overwritten at write time. After the fix a non-deployment tenant does not see its pre-fix lineage until its producers re-send events, and the deployment tenant still sees the merged set, which can include other tenants' data. Treat pre-fix OpenLineage data in such installs as untrusted and re-ingest. There is no automatic fallback read, because it would reopen the leak.
 * Upgrade impact, single-tenant installs: existing data keeps reading from the same indices. A producer that replays a pre-fix event after the upgrade is projected once more (its event id changed), which increments the run `event_count` once.
-* D4 (known limitation, not fixed): asset, column and column-lineage-edge ids do not include the environment, so two environments of one tenant that ingest the same dataset name merge into one asset. Fixing it needs a reindex or read-through plan and is deferred to a later release.
-* Fixed: the legacy graph routes `/lineage/nodes`, `/lineage/edges` and `/lineage/impact/{node_id}` now read the request-tenant store. A tenant other than the deployment tenant gets an empty result and cannot read the deployment tenant's legacy graph (data written by `scripts/migrate_to_es.py`). Covered by `tests/test_openlineage_tenant_isolation.py`.
-
+* D4 (known limitation, not fixed in v1.0.2): asset, column and column-lineage-edge ids do not include the environment, so two environments of one tenant that ingest the same dataset name merge into one asset. Fixing it needs a reindex or read-through plan and is deferred to a later release.
+* The legacy graph routes `/lineage/nodes`, `/lineage/edges` and `/lineage/impact/{node_id}` read the request-tenant store since v1.0.2. A tenant other than the deployment tenant gets an empty result and cannot read the deployment tenant's legacy graph (data written by `scripts/migrate_to_es.py`). They are scoped to the tenant, not to the environment. Covered by `tests/test_openlineage_tenant_isolation.py`.
 ## Known vulnerabilities (HIGH, no CRITICAL at v1.0.0)
 ### v1.0.0 findings (fixed in v1.0.1)
 The v1.0.0 image policy enforced CRITICAL findings only; HIGH findings were recorded in each image's `trivy-report.json`
@@ -55,12 +54,17 @@ The v1.0.0 chart's migration hook Job sets no `imagePullSecrets`. With a private
 kubectl -n <namespace> patch serviceaccount default --type merge -p '{"imagePullSecrets":[{"name":"<pull-secret>"}]}'
 ```
 v1.0.1 sets `imagePullSecrets` on the migration Job and the OpenTelemetry collector. The hosted v1.0.0 to v1.0.1 upgrade certification applies this workaround when it installs v1.0.0.
-## Released chart metadata carries the candidate version
+## Released chart metadata carries the candidate version (v1.0.0 and v1.0.1 only; fixed from v1.0.2)
 The published chart is the staged, signed package promoted by digest, so its `Chart.yaml` keeps the metadata it was
 packaged with during certification. The v1.0.0 chart (`ghcr.io/jagadeeshck/charts/dataobs:1.0.0`, digest
 `sha256:9bccb103…`) reports `version: 1.0.0-rc.1-run49811688762` and `appVersion: 1.0.0-rc.1`, so `helm list` shows
-those values. The images, digests and behavior are the released ones. v1.0.1 has the same property
-(`1.0.1-rc.1-run<platform run>`). Release packaging with the final version in the chart metadata is planned for v1.0.2.
+those values. v1.0.1 has the same property (`1.0.1-rc.1-run<platform run>`). Both keep their recorded metadata: the
+digests are immutable and are not rebuilt or re-signed. The images, digests and behavior are the released ones.
+Fixed from v1.0.2: the staging workflow packages the chart with `version` and `appVersion` set to the final `X.Y.Z`. That
+signed, certified package is promoted unchanged, so `helm list` shows `X.Y.Z`. In staging the chart tag `X.Y.Z` is
+shared by every run of one release, so each run also gets a run-scoped tag `run-<run_id>-<attempt>`. Evidence and
+release authorization reference the chart by digest only. Release refuses to promote a staged chart whose `Chart.yaml`
+is not final metadata.
 ## Credential and recovery actions have no API surface
 v1.0.0 exposes no API endpoint that performs credential or recovery actions, and the hosted audit-coverage evidence asserts their absence from the OpenAPI document. These actions are operator procedures (see `docs/operations/credential-rotation.md`, `docs/operations/backup-and-restore.md` and `docs/operations/disaster-recovery.md`). They are not claimed as API features and are not audited through API events.
 ## monitor-runtime is not part of the v1.0.0 supported platform

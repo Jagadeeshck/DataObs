@@ -171,7 +171,9 @@ def verify(
     report = _load(files[K8S_REPORT_FILE], failures, K8S_REPORT_FILE) if K8S_REPORT_FILE in checksums else None
 
     if isinstance(supply, dict):
-        failures += [f"supply-chain: {e}" for e in validate_supply_chain(supply, require_pass=True)]
+        failures += [
+            f"supply-chain: {e}" for e in validate_supply_chain(supply, require_pass=True, require_final_chart=True)
+        ]
         if supply.get("status") != "pass":
             failures.append("supply-chain: status is not pass")
         if supply.get("exact_sha") != target_sha:

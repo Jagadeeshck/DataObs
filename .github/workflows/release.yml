@@ -68,6 +68,7 @@ jobs:
         with: {python-version: '3.13'}
       - run: pip install pyyaml
       - uses: sigstore/cosign-installer@v3
+      - uses: azure/setup-helm@v4
       - name: Download the authorization selected by certification-gate
         env:
           GH_TOKEN: ${{ github.token }}

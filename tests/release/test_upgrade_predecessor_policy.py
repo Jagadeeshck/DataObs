@@ -22,6 +22,7 @@ FILES = (
     "docs/release/supported-platform-matrix.yaml",
     "docs/release/deprecations.yaml",
     "docs/release/upgrade-sources/v1.0.0.json",
+    "docs/release/upgrade-sources/v1.0.1.json",
 )
 
 
@@ -143,6 +144,17 @@ def test_baseline_fixture_is_the_pre_record_state() -> None:
 
 def test_pinned_source_file_exists_for_the_future_claim() -> None:
     assert (ROOT / "docs/release/upgrade-sources/v1.0.0.json").is_file()
+
+
+def test_v1_0_0_keeps_its_recorded_candidate_chart_metadata_and_final_metadata_validates() -> None:
+    from scripts.release import upgrade_source
+
+    source = upgrade_source.load(ROOT / "docs/release/upgrade-sources/v1.0.0.json")
+    assert source["chart"]["package_version"] == "1.0.0-rc.1-run49811688762"
+    assert source["chart"]["package_app_version"] == "1.0.0-rc.1"
+    final = copy.deepcopy(source)
+    final["chart"].update(package_version="1.0.0", package_app_version="1.0.0")
+    assert upgrade_source.validate(final)["chart"]["package_version"] == "1.0.0"
 
 
 # --- the validator rejects hand-written claims -------------------------------------------------------------------
@@ -459,3 +471,64 @@ def test_digit_only_values_are_written_as_strings(repo: Path) -> None:
     block = _load(repo, "docs/release/upgrade-policy.yaml")["current_evidence"]["evidence"]
     assert block["sha"] == "1" * 40 and block["run_id"] == "1234567890"
     assert _errors(repo) == []
+
+
+def _evidence_pair(repo: Path, source: str, target: str) -> dict[str, Any]:
+    pinned = json.loads((repo / f"docs/release/upgrade-sources/v{source}.json").read_text())
+    evidence = _evidence(repo)
+    evidence["source"] = {
+        "version": source,
+        "release_tag": f"v{source}",
+        "source_commit": pinned["source_commit"],
+        "manifest_asset_sha256": pinned["release_manifest_asset_sha256"],
+        "chart_digest": pinned["chart"]["digest"],
+        "images": [{"component": i["component"], "digest": i["digest"]} for i in pinned["images"]],
+    }
+    evidence["target"] = {**evidence["target"], "version": target, "candidate_version": f"{target}-rc.1"}
+    return evidence
+
+
+def test_a_newer_certified_upgrade_advances_the_predecessor_and_keeps_the_older_path(repo: Path) -> None:
+    """Regression for the v1.0.2 verification: the recorder refused 1.0.1 -> 1.0.2 once 1.0.0 was recorded."""
+    epath, vpath = _write(repo, _evidence_pair(repo, "1.0.0", "1.0.1"))
+    _record(repo, epath, vpath)
+    epath, vpath = _write(repo, _evidence_pair(repo, "1.0.1", "1.0.2"))
+    changes = _record(repo, epath, vpath)
+    assert set(changes) == {"docs/release/upgrade-policy.yaml", "docs/release/compatibility-matrix.yaml"}
+    upgrade = _load(repo, "docs/release/upgrade-policy.yaml")
+    current = upgrade["current_evidence"]
+    assert current["supported_predecessor"] == "1.0.1" and current["upgrade_source"] == "1.0.1"
+    assert current["evidence"]["source_version"] == "1.0.1" and current["evidence"]["target_version"] == "1.0.2"
+    supported = [(p["source"], p["target"]) for p in upgrade["paths"] if p.get("state") == "supported"]
+    assert supported == [("1.0.1", "1.0.2"), ("1.0.0", "1.0.1")]
+    previous = _load(repo, "docs/release/compatibility-matrix.yaml")["dimensions"]["previous_dataobs"]
+    assert [e["version"] for e in previous] == ["1.0.1", "1.0.0"]
+    assert _errors(repo) == []
+    assert _record(repo, epath, vpath) == {}  # idempotent
+
+
+def test_advance_never_accepts_an_older_or_unrelated_upgrade(repo: Path) -> None:
+    epath, vpath = _write(repo, _evidence_pair(repo, "1.0.1", "1.0.2"))
+    shutil.copyfile(
+        ROOT / "docs/release/upgrade-sources/v1.0.1.json", repo / "docs/release/upgrade-sources/v1.0.1.json"
+    )
+    # A repo that already certified 1.0.1 -> 1.0.2 must not go back to 1.0.0 -> 1.0.1.
+    _record(repo, epath, vpath)
+    before = _snapshot(repo)
+    epath, vpath = _write(repo, _evidence_pair(repo, "1.0.0", "1.0.1"))
+    with pytest.raises(rec.RecordError, match="not a newer certified upgrade"):
+        _record(repo, epath, vpath)
+    assert _snapshot(repo) == before
+
+
+def test_validator_rejects_an_earlier_predecessor_without_its_own_path(repo: Path) -> None:
+    epath, vpath = _write(repo, _evidence_pair(repo, "1.0.0", "1.0.1"))
+    _record(repo, epath, vpath)
+    epath, vpath = _write(repo, _evidence_pair(repo, "1.0.1", "1.0.2"))
+    _record(repo, epath, vpath)
+    policy_path = repo / "docs/release/upgrade-policy.yaml"
+    text = policy_path.read_text()
+    policy_path.write_text(
+        "\n".join(line for line in text.splitlines() if "source: 1.0.0, target: 1.0.1" not in line) + "\n"
+    )
+    assert any("earlier predecessor 1.0.0" in e for e in _errors(repo))

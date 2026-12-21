@@ -13,6 +13,7 @@ import hashlib
 import json
 import re
 import sys
+import tarfile
 from pathlib import Path
 from typing import Any
 
@@ -28,6 +29,7 @@ CHART_COMPONENT = "chart"
 DIGEST_RE = re.compile(r"^sha256:[0-9a-f]{64}$")
 SHA_RE = re.compile(r"^[0-9a-f]{40}$")
 HEX64_RE = re.compile(r"^[0-9a-f]{64}$")
+CANDIDATE_RE = re.compile(r"^([0-9]+\.[0-9]+\.[0-9]+)-(?:beta|rc)\.[0-9]+$")
 DIGEST_IN_TEXT_RE = re.compile(r"(?m)^\s*Digest:\s*(sha256:[0-9a-f]{64})\s*$")
 RECORD_KEYS = {
     "component",
@@ -50,6 +52,33 @@ def parse_digest(text: str) -> str:
     if len(found) != 1:
         raise ValueError("expected exactly one sha256 digest")
     return found.pop()
+
+
+def final_release_version(candidate: str) -> str:
+    """Map a candidate ``X.Y.Z-(beta|rc).N`` to the final ``X.Y.Z``; anything else raises ``ValueError``."""
+    match = CANDIDATE_RE.match(candidate if isinstance(candidate, str) else "")
+    if not match:
+        raise ValueError(f"not a candidate version X.Y.Z-(beta|rc).N: {candidate!r}")
+    return match.group(1)
+
+
+def chart_package_errors(package_path: str | Path, expected_version: str) -> list[str]:
+    """Return errors unless the packaged ``Chart.yaml`` carries ``expected_version`` as version and appVersion."""
+    import yaml
+
+    try:
+        with tarfile.open(package_path, "r:gz") as tar:
+            member = tar.extractfile("dataobs/Chart.yaml")
+            chart = yaml.safe_load(member.read()) if member else None
+    except (OSError, KeyError, tarfile.TarError, yaml.YAMLError) as exc:
+        return [f"cannot read dataobs/Chart.yaml from chart package: {exc}"]
+    if not isinstance(chart, dict):
+        return ["Chart.yaml is not a mapping"]
+    errors = []
+    for key in ("version", "appVersion"):
+        if str(chart.get(key)) != expected_version:
+            errors.append(f"Chart.yaml {key} is {chart.get(key)!r}, expected {expected_version!r}")
+    return errors
 
 
 def image_reference(registry: str, component: str, digest: str) -> str:
@@ -197,7 +226,7 @@ def build_document(
         "components": components,
         "chart": chart,
     }
-    doc["status"] = "pass" if not validate(doc, require_pass=True) else "fail"
+    doc["status"] = "pass" if not validate(doc, require_pass=True, require_final_chart=True) else "fail"
     return doc
 
 
@@ -220,8 +249,12 @@ def _validate_record(record: Any, errors: list[str], *, label: str) -> None:
             errors.append(f"{label}: {key} invalid")
 
 
-def validate(doc: dict[str, Any], *, require_pass: bool = False) -> list[str]:
-    """Return schema errors. With ``require_pass`` also return reasons the document cannot be ``pass``."""
+def validate(doc: dict[str, Any], *, require_pass: bool = False, require_final_chart: bool = False) -> list[str]:
+    """Return schema errors. With ``require_pass`` also return reasons the document cannot be ``pass``.
+
+    ``require_final_chart`` additionally requires the staged chart to carry the final ``X.Y.Z`` version and appVersion
+    (releases from v1.0.2). Evidence from earlier candidates records candidate metadata and is validated without it.
+    """
     errors: list[str] = []
     if doc.get("schema_version") != SCHEMA_VERSION:
         errors.append("schema_version must be 1.0")
@@ -246,6 +279,17 @@ def validate(doc: dict[str, Any], *, require_pass: bool = False) -> list[str]:
             errors.append("chart digest invalid")
         elif chart.get("signature_verification") not in {"verified", "failed"}:
             errors.append("chart signature_verification invalid")
+        elif require_final_chart:
+            try:
+                final = final_release_version(str(doc.get("candidate_version", "")))
+            except ValueError as exc:
+                errors.append(f"chart final version cannot be derived: {exc}")
+            else:
+                for key in ("version", "app_version"):
+                    if chart.get(key) != final:
+                        errors.append(f"chart {key} must be the final release version {final}")
+                if not chart.get("staging_tag"):
+                    errors.append("chart staging_tag missing")
     status = doc.get("status")
     if status not in {None, "pass", "fail"}:
         errors.append("status must be pass or fail")
@@ -279,6 +323,41 @@ def _cmd_record(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_final_version(args: argparse.Namespace) -> int:
+    try:
+        print(final_release_version(args.candidate_version))
+    except ValueError as exc:
+        print(str(exc), file=sys.stderr)
+        return 1
+    return 0
+
+
+def _cmd_chart_record(args: argparse.Namespace) -> int:
+    final = final_release_version(args.candidate_version)
+    record = {
+        "image": args.image,
+        "digest": parse_digest(args.digest),
+        "version": final,
+        "app_version": final,
+        "staging_tag": args.staging_tag,
+        "signature_verification": "verified" if args.signature_verified == "true" else "failed",
+    }
+    Path(args.output).write_text(json.dumps(record, indent=2, sort_keys=True) + "\n")
+    return 0
+
+
+def _cmd_check_chart(args: argparse.Namespace) -> int:
+    try:
+        expected = final_release_version(args.candidate_version)
+    except ValueError as exc:
+        print(str(exc), file=sys.stderr)
+        return 1
+    errors = chart_package_errors(args.package, expected)
+    for error in errors:
+        print(error, file=sys.stderr)
+    return 1 if errors else 0
+
+
 def _cmd_assemble(args: argparse.Namespace) -> int:
     records = [json.loads(p.read_text()) for p in sorted(Path(args.records_dir).glob("*.json")) if p.stem != "chart"]
     chart_path = Path(args.records_dir) / "chart.json"
@@ -294,7 +373,7 @@ def _cmd_assemble(args: argparse.Namespace) -> int:
         chart=chart,
     )
     Path(args.output).write_text(json.dumps(doc, indent=2, sort_keys=True) + "\n")
-    errors = validate(doc)
+    errors = validate(doc, require_final_chart=True)
     for error in errors:
         print(error, file=sys.stderr)
     return 0 if doc["status"] == "pass" and not errors else 1
@@ -335,6 +414,18 @@ def main(argv: list[str] | None = None) -> int:
     rec.add_argument("--signature-verified", choices=["true", "false"], required=True)
     rec.add_argument("--attestations-verified", choices=["true", "false"], required=True)
     rec.set_defaults(func=_cmd_record)
+    fv = sub.add_parser("final-version")
+    fv.add_argument("--candidate-version", required=True)
+    fv.set_defaults(func=_cmd_final_version)
+    cr = sub.add_parser("chart-record")
+    for name in ("image", "digest", "staging-tag", "candidate-version", "output"):
+        cr.add_argument(f"--{name}", required=True)
+    cr.add_argument("--signature-verified", choices=["true", "false"], required=True)
+    cr.set_defaults(func=_cmd_chart_record)
+    cc = sub.add_parser("check-chart")
+    for name in ("package", "candidate-version"):
+        cc.add_argument(f"--{name}", required=True)
+    cc.set_defaults(func=_cmd_check_chart)
     asm = sub.add_parser("assemble")
     for name in ("records-dir", "sha", "candidate-version", "run-id", "run-attempt", "certificate-identity", "output"):
         asm.add_argument(f"--{name}", required=True)

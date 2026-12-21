@@ -89,8 +89,9 @@ def validate(source: Any) -> dict[str, Any]:
         "package_app_version",
     }:
         raise SourceError("chart must have repository, digest, version, package_version and package_app_version")
-    # The released chart is the staged package promoted by digest, so its Chart.yaml carries the candidate metadata
-    # it was packaged with (for v1.0.0: 1.0.0-rc.1-run<platform run>). Pin it exactly; it is bound by the digest.
+    # The released chart is the staged package promoted by digest, so its Chart.yaml carries the metadata it was
+    # packaged with. v1.0.0 and v1.0.1 carry candidate metadata (v1.0.0: 1.0.0-rc.1-run<platform run>); v1.0.2 and
+    # later carry the final X.Y.Z. Pin it exactly; it is bound by the digest.
     if not str(chart["package_version"]).startswith(f"{version}-") and chart["package_version"] != version:
         raise SourceError("chart package_version must be the version or a candidate of it")
     if not str(chart["package_app_version"]).startswith(version):
@@ -190,11 +191,11 @@ def main(argv: list[str] | None = None) -> int:
     sub = parser.add_subparsers(dest="command", required=True)
     for name in ("load", "check-release-asset"):
         p = sub.add_parser(name)
-        p.add_argument("--source", type=Path, default=ROOT / "docs/release/upgrade-sources/v1.0.0.json")
+        p.add_argument("--source", type=Path, default=ROOT / "docs/release/upgrade-sources/v1.0.1.json")
         if name == "check-release-asset":
             p.add_argument("--manifest", type=Path, required=True)
     reg = sub.add_parser("verify-registry")
-    reg.add_argument("--source", type=Path, default=ROOT / "docs/release/upgrade-sources/v1.0.0.json")
+    reg.add_argument("--source", type=Path, default=ROOT / "docs/release/upgrade-sources/v1.0.1.json")
     reg.add_argument("--repository", required=True, help="owner/name of the signing repository")
     reg.add_argument("--signatures", action="store_true")
     reg.add_argument("--only", help="one component name or 'chart'")

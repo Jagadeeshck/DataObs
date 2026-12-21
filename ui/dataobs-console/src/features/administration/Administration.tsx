@@ -555,7 +555,7 @@ export function SystemInformation() {
         <article>
           <h2>Console</h2>
           <p>Status: Running</p>
-          <p>Version: 1.0.1</p>
+          <p>Version: 1.0.2</p>
         </article>
         <article>
           <h2>Certification</h2>

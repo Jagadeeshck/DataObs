@@ -1,8 +1,10 @@
 """Promotion of staged signed digests: every ineligible digest is rejected before any registry write."""
 
+import io
 import json
 import re
 import subprocess
+import tarfile
 from pathlib import Path
 
 import pytest
@@ -42,6 +44,7 @@ class FakeRegistry:
         existing=None,
         fail_writes=None,
         git_tags=("v1.0.0",),
+        chart_meta=None,
     ):
         self.signer, self.issuer = signer or GOOD_SIGNER, issuer or OIDC_ISSUER
         self.commands = []
@@ -50,6 +53,7 @@ class FakeRegistry:
         self.copied = dict(existing or {})  # destination ref -> digest
         self.fail_writes = dict(fail_writes or {})  # substring of command -> remaining failures
         self.git_tags = list(git_tags)
+        self.chart_meta = chart_meta or {"version": "1.0.0", "appVersion": "1.0.0"}
 
     def writes(self):
         return [
@@ -70,6 +74,14 @@ class FakeRegistry:
         self.commands.append(cmd)
         if cmd[:3] == ["git", "ls-remote", "--tags"]:
             return "".join(f"{'0' * 40}\trefs/tags/{t}\n" for t in self.git_tags)
+        if cmd[:2] == ["helm", "pull"]:
+            assert cmd[2].startswith("oci://") and "@sha256:" in cmd[2]  # by digest, never by tag
+            body = "".join(f"{k}: {v}\n" for k, v in {"name": "dataobs", **self.chart_meta}.items()).encode()
+            info = tarfile.TarInfo("dataobs/Chart.yaml")
+            info.size = len(body)
+            with tarfile.open(Path(cmd[cmd.index("--destination") + 1]) / "dataobs.tgz", "w:gz") as tar:
+                tar.addfile(info, io.BytesIO(body))
+            return ""
         if cmd[:2] == ["cosign", "verify"]:
             ref = cmd[2]
             component = ref.split("@")[0].split("/")[-1].removeprefix("dataobs-")
@@ -119,11 +131,35 @@ def test_authorized_digests_are_verified_then_copied_and_reverified():
     verifies = [c for c in before if c[:2] == ["cosign", "verify"]]
     assert len(verifies) == len(COMPONENTS) + 1  # images and the chart are all verified first
     assert all(
-        c[:2] == ["cosign", "verify"] or c[3:4] == ["inspect"] or c[:3] == ["git", "ls-remote", "--tags"]
+        c[:2] in (["cosign", "verify"], ["helm", "pull"])
+        or c[3:4] == ["inspect"]
+        or c[:3] == ["git", "ls-remote", "--tags"]
         for c in before
     )  # then read-only release-tag and destination-tag checks
     assert not any("build" == c[1] or c[:3] == ["docker", "buildx", "build"] for c in fake.commands)
     assert result[0]["tags"] == ["1.0.0", "1.0", "1", f"sha-{SHA}"]
+
+
+@pytest.mark.parametrize(
+    "meta",
+    [
+        {"version": "1.0.0-rc.1-run9", "appVersion": "1.0.0-rc.1"},
+        {"version": "1.0.0", "appVersion": "1.0.0-rc.1"},
+        {"version": "1.0.1", "appVersion": "1.0.1"},
+    ],
+    ids=["candidate-run", "candidate-app", "other-release"],
+)
+def test_staged_chart_without_final_metadata_is_refused_before_any_write(meta):
+    fake = FakeRegistry(chart_meta=meta)
+    with pytest.raises(PromotionError, match="final-release metadata"):
+        _run(fake=fake)
+    assert fake.writes() == []
+
+
+def test_prerelease_tag_expects_the_core_version_in_the_chart():
+    fake = FakeRegistry(chart_meta={"version": "1.0.2", "appVersion": "1.0.2"}, git_tags=())
+    promote(authorization(), repository=REPO, sha=SHA, ref_name="v1.0.2-rc.1", run=fake, sleep=lambda _s: None)
+    assert fake.writes()
 
 
 @pytest.mark.parametrize(
@@ -200,7 +236,7 @@ def test_staged_chart_is_verified_then_copied_by_digest_and_reverified():
         "digest": CHART_DIGEST,
         "tags": ["1.0.0", "1.0", "1", f"sha-{SHA}"],
     }
-    assert not any("helm" in c[0] for c in fake.commands)  # no repackage or push
+    assert not any(c[0] == "helm" and c[1] != "pull" for c in fake.commands)  # read-only pull; no repackage or push
 
 
 @pytest.mark.parametrize(
@@ -409,6 +445,8 @@ def test_unexpected_inspect_error_is_not_treated_as_missing():
 
 
 def _run_as(ref_name, fake):
+    core = ref_name.removeprefix("v").split("-")[0]
+    fake.chart_meta = {"version": core, "appVersion": core}  # the staged chart carries the final X.Y.Z
     return promote(authorization(), repository=REPO, sha=SHA, ref_name=ref_name, run=fake, sleep=lambda _s: None)
 
 

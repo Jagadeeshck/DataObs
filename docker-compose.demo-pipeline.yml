@@ -50,7 +50,13 @@ x-dataobs-env: &dataobs-env
   DATAOBS_DEVELOPMENT_TENANT_ID: acme-retail
   DATAOBS_DEVELOPMENT_ENVIRONMENT: development
   DATAOBS_VERSION: ${DATAOBS_VERSION:-1.0.2}
-  OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318
+  # The product SDK (src/telemetry.py) defaults to OTEL_SDK_DISABLED=true and only has a gRPC exporter, so the demo
+  # must opt in explicitly and point at the collector's gRPC port. Without these the exporter reports telemetry_disabled
+  # and S01, S02, R01 and F08 cannot be tested (finding of run 50469502793).
+  OTEL_SDK_DISABLED: "false"
+  OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4317
+  OTEL_EXPORTER_OTLP_PROTOCOL: grpc
+  DEPLOY_ENV: development
 x-hardened: &hardened
   read_only: true
   tmpfs: [/tmp]
@@ -111,7 +117,7 @@ services:
     image: dataobs-demo-api:local
     pull_policy: never
     profiles: [core, full]
-    environment: *dataobs-env
+    environment: {<<: *dataobs-env, OTEL_SERVICE_NAME: dataobs-api}
     ports: ["127.0.0.1:8080:8080"]
     healthcheck: {test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8080/health')"], interval: 10s, timeout: 5s, retries: 30, start_period: 60s}
     depends_on:
@@ -122,7 +128,7 @@ services:
     image: dataobs-demo-api:local
     pull_policy: never
     profiles: [full]
-    environment: {<<: *dataobs-env, DATAOBS_DEVELOPMENT_TENANT_ID: northstar}
+    environment: {<<: *dataobs-env, DATAOBS_DEVELOPMENT_TENANT_ID: northstar, OTEL_SERVICE_NAME: dataobs-api-northstar}
     ports: ["127.0.0.1:8081:8080"]
     healthcheck: {test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8080/health')"], interval: 10s, timeout: 5s, retries: 30, start_period: 60s}
     depends_on:
@@ -137,7 +143,7 @@ services:
     profiles: [core, full]
     command: ["python", "-m", "services.command_center.cli", "run", "--interval", "30"]
     healthcheck: {disable: true}
-    environment: *dataobs-env
+    environment: {<<: *dataobs-env, OTEL_SERVICE_NAME: dataobs-command-center-projector}
     depends_on:
       migrations: {condition: service_completed_successfully}
     <<: *hardened
@@ -156,7 +162,7 @@ services:
     build: {context: ., dockerfile: Dockerfile.kafka-observer}
     profiles: [core, full]
     command: ["run", "--config", "/config/kafka-observer-demo.yaml", "--interval", "15"]
-    environment: *dataobs-env
+    environment: {<<: *dataobs-env, OTEL_SERVICE_NAME: dataobs-kafka-observer}
     volumes: ["./scripts/demo/config/kafka-observer-demo.yaml:/config/kafka-observer-demo.yaml:ro"]
     depends_on:
       migrations: {condition: service_completed_successfully}
@@ -167,7 +173,7 @@ services:
     build: {context: ., dockerfile: Dockerfile.pathway-worker}
     profiles: [core, full]
     command: ["run", "--config", "/config/pathway-worker-demo.yaml", "--interval", "15"]
-    environment: *dataobs-env
+    environment: {<<: *dataobs-env, OTEL_SERVICE_NAME: dataobs-pathway-worker}
     volumes: ["./scripts/demo/config/pathway-worker-demo.yaml:/config/pathway-worker-demo.yaml:ro"]
     depends_on:
       migrations: {condition: service_completed_successfully}
@@ -176,7 +182,10 @@ services:
   quality-worker:
     build: {context: ., dockerfile: Dockerfile.quality}
     profiles: [core, full]
-    environment: *dataobs-env
+    # The image's default config has no quality_rules, so the worker registered 0 jobs in run 50469502793 and the
+    # quality faults had no baseline. The demo supplies checks for the demo tables.
+    environment: {<<: *dataobs-env, OTEL_SERVICE_NAME: dataobs-quality-worker, DATAOBS_CONFIG: /config/quality-demo.yaml}
+    volumes: ["./scripts/demo/config/quality-demo.yaml:/config/quality-demo.yaml:ro"]
     depends_on:
       migrations: {condition: service_completed_successfully}
     <<: *hardened

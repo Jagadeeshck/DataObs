@@ -6,7 +6,12 @@ import json
 from dataclasses import dataclass, field
 from typing import Any, Iterable, Mapping
 
-CAPTURED, PARTIAL, NOT_CAPTURED, SKIPPED = "Captured", "Partial", "Not captured", "Skipped"
+CAPTURED, PARTIAL, NOT_CAPTURED = "Captured", "Partial", "Not captured"
+# The probe, not the product, could not answer (invalid request, unresolved id, scope control failed, harness error,
+# dry run, not reached). Never a product gap and never a pass. Replaces the former "Skipped" label.
+NOT_DETERMINED = "Not determined (harness)"
+SKIPPED = NOT_DETERMINED  # alias kept for older imports
+HARNESS_INVALID_STATUS = (400, 405, 422)  # a request the harness built wrongly; the product never answered
 NON_MEASURED_STATES = {"missing", "stale", "unknown", "unavailable", "error"}
 _STATE_WORDS = {
     "unavailable": "unavailable",
@@ -26,6 +31,7 @@ class Probe:
     ok: bool  # request succeeded (HTTP 2xx / index query ran)
     text: str = ""  # lower-cased serialised body used for term matching
     doc_count: int = 0
+    status: int | None = None  # HTTP status when the request reached the API, else None
     state: str = "measured"  # state label reported by the product, see payload_state()
     payload: Any = None  # parsed JSON body, used for entity-record and nested-state checks
     matched: str = ""  # snippet of the matched entity record (evidence)
@@ -153,12 +159,23 @@ def _matches(probe: Probe, terms: Iterable[str], tenant: str | None = None) -> b
     return probe.matched_node is not None
 
 
+def harness_invalid(probe: Probe) -> bool:
+    """True when the API rejected the request itself (422/400/405). The product never answered."""
+    return (not probe.ok) and probe.status in HARNESS_INVALID_STATUS
+
+
+def is_harness_invalid_text(text: str) -> bool:
+    """Snapshot-text form of harness_invalid(): `http 422`, or `unresolved (http 422)`."""
+    return len(text) < 64 and any(f"http {code}" in text for code in HARNESS_INVALID_STATUS)
+
+
 def classify_signal(
     obs: Observation,
     terms: list[str],
     unsupported_per_ledger: bool = False,
     tenant: str | None = None,
     metric_fields: list[str] | None = None,
+    failed_scope_controls: Iterable[str] = (),
 ) -> dict[str, Any]:
     """Captured: an API surface returns a measured payload whose demo-entity record holds a measured, non-zero
     value in one of the signal's metric fields. Partial: raw evidence exists, or the entity record has only
@@ -168,6 +185,23 @@ def classify_signal(
     api_ok = [p for p in obs.api if p.ok]
     states = {p.state for p in obs.api if p.ok} - {"measured"}
     fields = metric_fields or []
+    invalid = [p for p in obs.api if harness_invalid(p)]
+    if not api_hits and invalid:
+        refs = ", ".join(f"{p.ref} ({p.text})" for p in invalid[:3])
+        return {
+            "classification": NOT_DETERMINED,
+            "state_observed": "unknown",
+            "reason": f"Not determined: the API rejected the harness request ({refs}); no product conclusion",
+        }
+    failed = list(failed_scope_controls)
+    if not api_hits and failed:
+        return {
+            "classification": NOT_DETERMINED,
+            "state_observed": "unknown",
+            "reason": "Not determined: the scope positive control failed for "
+            + ", ".join(failed)
+            + " (the same probe did not return data the harness created), so empty may mean wrong scope",
+        }
     leaves = [metric_leaves(p.matched_node, fields) for p in api_hits]
     measured = [lv for lv in leaves if any(not _is_zero(v) for v in lv.values())]
     if api_hits and not measured and any(leaves):

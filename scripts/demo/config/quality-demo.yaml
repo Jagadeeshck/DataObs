@@ -1,0 +1,17 @@
+# Quality checks for the demo, read by the quality-worker (DATAOBS_CONFIG). Without quality_rules the worker starts
+# idle ("Registered 0 quality check job(s)"), which left P13 and the quality faults F02, F03, F05 with no baseline.
+# Registration is proven by the worker log ("Registered N quality check job(s)", see quality-worker-facts.json).
+# Caveat: src/quality/engine.py runs every check with connection=None, and row_count reads a SQL table through that
+# connection, so a result may be an error result rather than a measured count. That is a product finding to report from
+# the retained log ("Error running check"), not something this file works around. null_check is omitted for the same
+# reason (it also needs a SQL connection). Dataset names are the Postgres demo tables from scripts/demo/pipeline/seed.py,
+# not Elasticsearch indices.
+quality_rules:
+- dataset: orders
+  schedule: "* * * * *"
+  checks:
+  - {type: row_count, min_rows: 1, severity: medium, tenant_id: acme-retail, environment: development}
+- dataset: orders_curated
+  schedule: "* * * * *"
+  checks:
+  - {type: row_count, min_rows: 1, severity: medium, tenant_id: acme-retail, environment: development}

@@ -60,17 +60,15 @@ jobs:
           else
             echo "No results.json was produced; see logs." >> "${GITHUB_STEP_SUMMARY}"
           fi
-      - name: Collect container logs
+      - name: Collect full per-service container logs
         if: always()
         run: |
           mkdir -p "${DEMO_RUN_DIR}/logs"
           if [ -f "${DEMO_RUN_DIR}/demo.env" ]; then
             ./scripts/demo/run.sh status --profile "${DEMO_PROFILE}" > "${DEMO_RUN_DIR}/logs/status.log" 2>&1 || true
-            ./scripts/demo/run.sh logs --profile "${DEMO_PROFILE}" > "${DEMO_RUN_DIR}/logs/containers.log" 2>&1 || true
-            # Scrub generated credentials from the logs before upload.
-            while IFS= read -r line; do
-              case "${line%%=*}" in *PASSWORD*|*TOKEN*) v="${line#*=}"; [ -n "$v" ] && sed -i "s|$v|[REDACTED]|g" "${DEMO_RUN_DIR}"/logs/*.log ;; esac
-            done < "${DEMO_RUN_DIR}/demo.env"
+            # One bounded file per service (newest 4 MiB), generated credentials scrubbed; plus decoy 5xx window analysis.
+            .demo-venv/bin/python -m scripts.demo.lib.collect_logs --env-file "${DEMO_RUN_DIR}/demo.env" \
+              --out "${DEMO_RUN_DIR}/logs" --results "${DEMO_RUN_DIR}/results.json" || echo "log collection failed" >&2
           fi
       - name: Stage artifacts without credentials
         if: always()

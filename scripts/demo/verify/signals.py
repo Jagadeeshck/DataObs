@@ -3,13 +3,21 @@
 from __future__ import annotations
 
 import json
+import re
+import time
 from pathlib import Path
 from typing import Any
 
 import yaml
 
-from scripts.demo.lib.classify import SKIPPED, Observation, Probe, classify_signal
-from scripts.demo.lib.dataobs_client import DECOY, TENANT, Client
+from scripts.demo.lib.classify import (
+    NOT_DETERMINED,
+    Observation,
+    Probe,
+    classify_signal,
+    entity_node,
+)
+from scripts.demo.lib.dataobs_client import DECOY, TENANT, Client, poll
 from scripts.demo.lib.results import evidence
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -30,8 +38,20 @@ def observe(client: Client, spec: dict[str, Any], console: dict[str, Any] | None
     obs = Observation()
     for template in spec["api_paths"]:
         path = client.resolve(template)
+        if path:
+            obs.api.append(client.get_api(path))
+            continue
+        why = client.unresolved.get(template, "unresolved")
+        code = re.search(r"http (\d{3})", why)
         obs.api.append(
-            client.get_api(path) if path else Probe("api", template, False, "unresolved id", state="missing")
+            Probe(
+                "api",
+                template,
+                False,
+                f"unresolved id ({why})",
+                status=int(code.group(1)) if code else None,
+                state="missing",
+            )
         )
     obs.es = [client.es_probe(index) for index in spec["indices"]]
     if console is not None and spec["console_routes"]:
@@ -40,14 +60,36 @@ def observe(client: Client, spec: dict[str, Any], console: dict[str, Any] | None
     return obs
 
 
+def failed_controls_for(spec: dict[str, Any], controls: list[dict[str, Any]] | None) -> list[str]:
+    """Names of failed scope controls whose covered path prefixes include one of the signal's API paths."""
+    return [
+        c["id"]
+        for c in controls or []
+        if (c["result"] == "fail" or c.get("negative_control") == "environment_not_enforced")
+        and any(p.startswith(tuple(c["covers"])) for p in spec["api_paths"])
+    ]
+
+
 def verify_signal(
-    client: Client, spec: dict[str, Any], states: dict[str, str], console: dict[str, Any] | None = None
+    client: Client,
+    spec: dict[str, Any],
+    states: dict[str, str],
+    console: dict[str, Any] | None = None,
+    controls: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     obs = observe(client, spec, console)
-    result = classify_signal(obs, spec["entity_terms"], spec["unsupported_per_ledger"], TENANT, spec["metric_fields"])
+    result = classify_signal(
+        obs,
+        spec["entity_terms"],
+        spec["unsupported_per_ledger"],
+        TENANT,
+        spec["metric_fields"],
+        failed_controls_for(spec, controls),
+    )
     found_api = [p.ref for p in obs.api if p.ok]
     found_idx = [p.ref for p in obs.es if p.ok and p.doc_count > 0]
     matched = [evidence("api", p.ref, p.matched) for p in obs.api if p.matched]
+    undetermined = result["classification"] == NOT_DETERMINED
     zero_only = result["classification"] == "Partial" and "zero values" in result["reason"]
     null_only = result["classification"] == "Partial" and result["state_observed"] == "missing"
     ev = (
@@ -55,6 +97,8 @@ def verify_signal(
         + [evidence("api", p.ref, p.text) for p in obs.api[:2] if not p.matched]
         + [evidence("es_query", p.ref, f"docs={p.doc_count} {p.text}") for p in obs.es[:2]]
     )
+    if undetermined:
+        result["skipped_reason"] = result["reason"]
     return {
         "id": spec["id"],
         "group": spec["group"],
@@ -76,7 +120,72 @@ def verify_signal(
         },
         "evidence": ev,
         "owner_team": spec["owner_team"],
-        "smallest_fix": spec["smallest_fix"],
+        "smallest_fix": None if undetermined else spec["smallest_fix"],
+    }
+
+
+def verify_scope_controls(
+    client: Client,
+    matrix: dict[str, Any],
+    deadline_s: float = 60.0,
+    interval_s: float = 10.0,
+    sleep=time.sleep,
+) -> list[dict[str, Any]]:
+    """Prove the probe scope (tenant + environment) is right before reading 'no data' as a finding.
+
+    Positive control: a probe of data the harness itself created (OpenLineage jobs/runs/datasets, pathways) must return
+    it under the explicit scope. Negative control: the same probe under an environment that does not exist must not
+    return it, which shows the environment parameter is honored. A control with no harness-created data
+    (`positive_control: none`) can only show the scope is accepted (HTTP 2xx).
+    """
+    out: list[dict[str, Any]] = []
+    for spec in matrix.get("scope_controls", []):
+        terms = spec.get("terms", [])
+
+        def read(env: str | None = None, spec=spec) -> Probe:
+            return client.get_api(spec["path"], env)
+
+        def found(p: Probe, terms=terms) -> bool:
+            return p.ok and entity_node(p.payload, terms, client.tenant) is not None
+
+        if not terms:
+            probe = read()
+            result, note = (
+                ("pass", "scope accepted (HTTP 2xx); harness creates no data for this surface")
+                if probe.ok
+                else ("fail", f"scope probe failed: {probe.text}")
+            )
+            out.append({**_control_head(spec, client), "result": result, "note": note, "kind": "scope_accepted_only"})
+            continue
+        probe, ok = poll(read, found, deadline_s, interval_s, sleep)
+        negative = read("scope-control-absent-env")
+        leaked = found(negative)
+        note = (
+            f"harness-created entity {terms} {'returned' if ok else 'NOT returned'} under tenant={client.tenant} "
+            f"environment={client.environment}; probe {probe.text[:80] if not probe.ok else 'HTTP ' + str(probe.status)}"
+        )
+        out.append(
+            {
+                **_control_head(spec, client),
+                "kind": "positive",
+                "result": "pass" if ok else "fail",
+                "negative_control": (
+                    "environment_not_enforced" if leaked else ("enforced" if negative.ok else "not_run")
+                ),
+                "note": note,
+                "evidence_excerpt": (probe.matched or "")[:300],
+            }
+        )
+    return out
+
+
+def _control_head(spec: dict[str, Any], client: Client) -> dict[str, Any]:
+    return {
+        "id": spec["id"],
+        "path": spec["path"],
+        "covers": spec["covers"],
+        "tenant": client.tenant,
+        "environment": client.environment,
     }
 
 
@@ -103,6 +212,7 @@ def verify_responsiveness(client: Client, spec: dict[str, Any], states: dict[str
         classification, state = "Not captured", "unavailable"
     base = skipped_signal(spec, "")
     base.pop("skipped_reason")
+    base["smallest_fix"] = None
     base.update(
         classification=classification,
         state_observed=state,
@@ -120,7 +230,7 @@ def skipped_signal(spec: dict[str, Any], reason: str) -> dict[str, Any]:
         "id": spec["id"],
         "group": spec["group"],
         "name": spec["name"],
-        "classification": SKIPPED,
+        "classification": NOT_DETERMINED,
         "state_observed": "unknown",
         "measured_zero_vs_missing": "n/a",
         "unsupported_per_ledger": spec["unsupported_per_ledger"],

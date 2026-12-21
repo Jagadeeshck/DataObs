@@ -128,7 +128,7 @@ def test_owner_required_for_gap_unless_ledger_unsupported():
 
 def test_skipped_requires_reason():
     with pytest.raises(ValueError):
-        results.validate_entry(_signal("Skipped"))
+        results.validate_entry(_signal("Not determined (harness)"))
 
 
 def test_echoed_term_without_entity_record_is_not_captured():

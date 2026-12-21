@@ -16,15 +16,21 @@ class FakeClient(Client):
         super().__init__("http://x", "http://y")
         self.pages, self.es, self.calls = pages, es or {}, 0
 
-    def get_api(self, path: str) -> Probe:
+    def get_api(self, path: str, environment: str | None = None) -> Probe:
         self.calls += 1
         body = self.pages.get(path)
         if body is None:
-            return Probe("api", path, False, "http 404", state="unavailable")
+            return Probe("api", path, False, "http 404", status=404, state="unavailable")
         text = json.dumps(body).lower()
         self.seen_text.append((path, text))
         return Probe(
-            "api", path, True, text, state=body.get("state", "measured") if isinstance(body, dict) else "measured"
+            "api",
+            path,
+            True,
+            text,
+            status=200,
+            payload=body,
+            state=body.get("state", "measured") if isinstance(body, dict) else "measured",
         )
 
     def es_probe(self, index: str, tenant: str = "acme-retail") -> Probe:
@@ -72,7 +78,9 @@ def test_restore_runs_when_injection_raises_and_failure_is_reported():
         SPEC["F01"], make_env(log, fail_inject=True), client, MATRIX, lambda: True, 1, 0, sleep=lambda s: None
     )
     assert "compose up -d --no-deps --no-recreate enrich" in log
-    assert entry["classification"] == "Skipped" and entry["reason"].startswith("harness_error: injection failed")
+    assert entry["classification"] == "Not determined (harness)" and entry["reason"].startswith(
+        "harness_error: injection failed"
+    )
     assert entry["skipped_reason"] and entry["restored_at"] and entry["owner_team"] is None
 
 
@@ -172,7 +180,10 @@ def test_dry_run_writes_schema_valid_results_without_network(tmp_path):
     out = tmp_path / "r.json"
     assert orchestrate.main(["--dry-run", "--out", str(out), "--console-dir", str(tmp_path)]) == 0
     doc = json.loads(out.read_text())
-    assert doc["summary"]["signals"]["skipped"] == len(MATRIX["signals"]) and doc["summary"]["faults"]["skipped"] == 13
+    assert (
+        doc["summary"]["signals"]["not_determined"] == len(MATRIX["signals"])
+        and doc["summary"]["faults"]["not_determined"] == 13
+    )
     assert doc["run"]["release_authorization"] is False
 
 
@@ -206,7 +217,7 @@ def test_client_circuit_breaker_skips_api_after_consecutive_timeouts():
     calls = {"n": 0}
 
     class Session:
-        def get(self, url, timeout):
+        def get(self, url, timeout, headers=None):
             calls["n"] += 1
             raise requests.ReadTimeout("slow")
 
@@ -236,7 +247,10 @@ def test_orchestrate_checkpoints_results_after_each_fault(tmp_path, monkeypatch)
         return entry
 
     monkeypatch.setattr(orchestrate, "make_env", lambda *a: None)
-    monkeypatch.setattr(orchestrate, "verify_signal", lambda c, s, st, con=None: orchestrate.skipped_signal(s, "x"))
+    monkeypatch.setattr(
+        orchestrate, "verify_signal", lambda c, s, st, con=None, ctl=None: orchestrate.skipped_signal(s, "x")
+    )
+    monkeypatch.setattr(orchestrate, "verify_scope_controls", lambda c, m: [])
     monkeypatch.setattr(orchestrate, "verify_responsiveness", lambda c, s, st: orchestrate.skipped_signal(s, "x"))
     monkeypatch.setattr(orchestrate, "run_fault", fake_fault)
     monkeypatch.setattr(

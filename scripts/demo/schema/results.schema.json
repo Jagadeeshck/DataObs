@@ -36,14 +36,16 @@
       "required": ["checked_surfaces", "northstar_leaks", "result"],
       "properties": {"result": {"enum": ["pass", "fail", "skipped"]}}
     },
+    "scope_controls": {"type": "array", "items": {"type": "object", "required": ["id", "path", "result", "tenant", "environment"]}},
+    "retests": {"type": "array", "items": {"type": "object", "required": ["id", "result"]}},
     "gaps": {"type": "array", "items": {"type": "object", "required": ["rank", "id", "title", "owner_team", "smallest_fix", "impact"]}},
     "artifacts": {"type": "object", "required": ["screenshots_dir", "logs_dir"]}
   },
   "$defs": {
-    "classification": {"enum": ["Captured", "Partial", "Not captured", "Skipped"]},
+    "classification": {"enum": ["Captured", "Partial", "Not captured", "Not determined (harness)"]},
     "counts": {
       "type": "object",
-      "required": ["captured", "partial", "not_captured", "skipped"],
+      "required": ["captured", "partial", "not_captured", "not_determined"],
       "additionalProperties": {"type": "integer", "minimum": 0}
     },
     "where": {

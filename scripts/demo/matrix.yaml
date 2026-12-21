@@ -252,7 +252,8 @@ signals:
   ledger_ids:
   - pipeline.openlineage
   api_paths:
-  - /api/v1/lineage
+  - /lineage/nodes
+  - /lineage/edges
   console_routes:
   - /lineage
   indices:
@@ -306,7 +307,7 @@ signals:
   - data.quality_drift
   - monitoring.runtime
   api_paths:
-  - /api/v1/quality/results
+  - /quality/results
   - /api/v1/quality/findings
   - /api/v1/quality/overview
   console_routes:
@@ -322,7 +323,7 @@ signals:
   - fresh
   - schema
   owner_team: team-2
-  smallest_fix: Evaluate quality without monitor-runtime
+  smallest_fix: Find why configured quality checks yield no result (demo now configures them)
   unsupported_per_ledger: false
 - id: P14
   group: pipeline
@@ -982,3 +983,20 @@ faults:
   - field: latency
     direction: up
   in_reduced_profile: true
+scope_controls:
+# Positive control: data the harness itself created (OpenLineage jobs/runs/datasets, pathways) must be returned by the
+# same probe under the explicit tenant + environment. `covers` are path prefixes whose empty answers depend on it.
+- {id: SC-jobs, path: /api/v1/jobs, terms: [orders-ingest], covers: [/api/v1/jobs]}
+- {id: SC-runs, path: /api/v1/runs, terms: [orders-ingest], covers: [/api/v1/runs]}
+- {id: SC-lineage, path: /lineage/nodes, terms: [orders], covers: [/lineage, /api/v1/lineage]}
+- {id: SC-pathways, path: /api/v1/pathways, terms: [orders], covers: [/api/v1/pathways]}
+# No harness-created data exists for these surfaces; the control only shows the explicit scope is accepted (HTTP 2xx).
+- {id: SC-incidents, path: /api/v1/incidents, terms: [], covers: [/api/v1/incidents, /api/v1/incident-correlation]}
+- {id: SC-kafka, path: /api/v1/kafka/clusters, terms: [], covers: [/api/v1/kafka]}
+known_findings:
+- {id: F-API-INGEST, owner_teams: [team-2, team-0], signal_ids: [S03]}
+- {id: XT-472, owner_teams: [team-2, team-0], signal_ids: [P16]}
+- {id: KF-COMMAND-CENTER-FALSE-HEALTHY, owner_teams: [team-5, team-2], signal_ids: [P15]}
+- {id: KF-LINEAGE-500-ES-BLOCK, owner_teams: [team-2, team-0], signal_ids: [P11], fault_ids: [F07]}
+- {id: KF-ES-PLATFORM-UNKNOWN, owner_teams: [team-0], signal_ids: [E01, E02, E03, E04, E05], fault_ids: [F07]}
+- {id: KF-SELF-TELEMETRY, owner_teams: [team-0], signal_ids: [S01, S02, R01], fault_ids: [F08]}

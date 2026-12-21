@@ -1,0 +1,14 @@
+# Quality checks for the demo, read by the quality-worker (DATAOBS_CONFIG). Without quality_rules the worker starts
+# idle ("Registered 0 quality check job(s)"), which left P13 and the quality faults F02, F03, F05 with no baseline.
+# Dataset names match the Postgres demo tables created by scripts/demo/pipeline/seed.py. Whether a result reaches an
+# API or Console view is what the harness measures; this file does not decide it.
+quality_rules:
+- dataset: orders
+  schedule: "* * * * *"
+  checks:
+  - {type: null_check, columns: [customer_id], max_null_pct: 1.0, severity: high, tenant_id: acme-retail, environment: development}
+  - {type: row_count, min_rows: 1, severity: medium, tenant_id: acme-retail, environment: development}
+- dataset: orders_curated
+  schedule: "* * * * *"
+  checks:
+  - {type: row_count, min_rows: 1, severity: medium, tenant_id: acme-retail, environment: development}

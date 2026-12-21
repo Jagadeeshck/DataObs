@@ -22,12 +22,20 @@ _REDACT = [
 MAX_EXCERPT = 2048
 INGEST_PROFILES = ("normal", "reduced")
 F_API_INGEST = (
-    "Finding F-API-INGEST (owners team-2 lineage + team-0 API runtime): at the normal pipeline ingest rate the DataObs "
-    "API stops responding (/health, /readyz and /api/v1/auth/config time out, the Console hangs at its context screen) "
-    "because OpenLineage ingestion does serial Elasticsearch writes with refresh=wait_for. This run used the REDUCED "
-    "ingest profile to keep the API responsive; its results do not show that the finding is fixed."
+    "Finding F-API-INGEST (owners team-2 lineage + team-0 API runtime): at the normal pipeline ingest rate, "
+    "pre-v1.0.2 builds stopped answering (/health, /readyz and /api/v1/auth/config timed out, the Console hung at its "
+    "context screen). The cause was suspected, not shown by a retained trace: OpenLineage ingest doing serial "
+    "Elasticsearch writes with refresh=wait_for on the event loop. v1.0.2 (PR #468) moved ingest off the event loop. "
+    "This run used the REDUCED ingest profile, so its results neither confirm nor refute that fix; run the NORMAL "
+    "profile and read signal S03."
 )
-KEYS = {"Captured": "captured", "Partial": "partial", "Not captured": "not_captured", "Skipped": "skipped"}
+NOT_DETERMINED = "Not determined (harness)"
+KEYS = {
+    "Captured": "captured",
+    "Partial": "partial",
+    "Not captured": "not_captured",
+    NOT_DETERMINED: "not_determined",
+}
 
 
 def redact(text: str) -> str:
@@ -47,15 +55,15 @@ def evidence(kind: str, ref: str, body: str) -> dict[str, Any]:
 
 
 def counts(items: list[dict[str, Any]]) -> dict[str, int]:
-    out = {"captured": 0, "partial": 0, "not_captured": 0, "skipped": 0}
+    out = {"captured": 0, "partial": 0, "not_captured": 0, "not_determined": 0}
     for item in items:
         out[KEYS[item["classification"]]] += 1
     return out
 
 
 def validate_entry(entry: dict[str, Any], unsupported: bool = False) -> None:
-    if entry["classification"] == "Skipped" and not entry.get("skipped_reason"):
-        raise ValueError(f"{entry['id']}: Skipped requires skipped_reason")
+    if entry["classification"] == NOT_DETERMINED and not entry.get("skipped_reason"):
+        raise ValueError(f"{entry['id']}: {NOT_DETERMINED} requires skipped_reason")
     if entry["classification"] in ("Partial", "Not captured") and not entry.get("owner_team") and not unsupported:
         raise ValueError(f"{entry['id']}: owner_team required for {entry['classification']}")
 
@@ -66,6 +74,8 @@ def build(
     faults: list[dict[str, Any]],
     isolation: dict[str, Any],
     artifacts: dict[str, str],
+    scope_controls: list[dict[str, Any]] | None = None,
+    retests: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     run = {**run, "auth_mode": "dev-unauthenticated", "release_authorization": False, "independent_verification": False}
     run.setdefault("ingest_profile", "normal")
@@ -101,6 +111,8 @@ def build(
         "signals": signals,
         "faults": faults,
         "isolation": isolation,
+        "scope_controls": scope_controls or [],
+        "retests": retests or [],
         "gaps": gaps,
         "artifacts": artifacts,
     }

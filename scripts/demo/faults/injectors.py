@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from datetime import datetime, timezone
 from typing import Any, Callable
 
 Sh = Callable[[list[str]], str]
@@ -33,6 +34,10 @@ class Injector:
 
     def restore(self, env: Env) -> None:
         raise NotImplementedError
+
+    def observe(self, env: Env) -> dict[str, Any]:
+        """Ground truth read straight from the faulted system (not from DataObs), taken before restore."""
+        return {}
 
 
 class Control(Injector):
@@ -166,6 +171,22 @@ class F07(Injector):
                     }
                 },
             )
+
+    def observe(self, env: Env) -> dict[str, Any]:
+        """Elasticsearch's own view: was the cluster actually yellow, and were write blocks set?"""
+        health = env.es("GET", "/_cluster/health", None)
+        shards = env.es(
+            "GET", "/_cat/shards/demo-yellow-probe?format=json&h=index,shard,prirep,state,unassigned.reason", None
+        )
+        blocks = env.es("GET", "/_all/_settings/index.blocks*?flat_settings=true&expand_wildcards=all", None)
+        blocked = sorted(i for i, v in blocks.items() if isinstance(v, dict) and v.get("settings"))
+        return {
+            "cluster_status": health.get("status"),
+            "unassigned_shards": health.get("unassigned_shards"),
+            "probe_index_shards": shards.get("rows", []),
+            "indices_with_block_settings": blocked[:20],
+            "observed_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        }
 
     def restore(self, env: Env) -> None:
         env.es("DELETE", "/demo-yellow-probe", None)

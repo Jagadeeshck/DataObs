@@ -13,7 +13,7 @@ from typing import Any
 
 from scripts.demo.lib.results import redact
 
-ORDER = ["Captured", "Partial", "Not captured", "Skipped"]
+ORDER = ["Captured", "Partial", "Not captured", "Not determined (harness)"]
 STATE_NOTE = {
     "measured": "measured value",
     "measured_zero": "measured zero (a real 0)",
@@ -39,7 +39,7 @@ def join(items: list[str]) -> str:
 def counts_line(counts: dict[str, int]) -> str:
     return (
         f"Captured {counts['captured']}, Partial {counts['partial']}, "
-        f"Not captured {counts['not_captured']}, Skipped {counts['skipped']}"
+        f"Not captured {counts['not_captured']}, Not determined (harness) {counts['not_determined']}"
     )
 
 
@@ -101,6 +101,34 @@ def ingest_banner(run: dict[str, Any]) -> list[str]:
     return [*lines, ""]
 
 
+def scope_section(doc: dict[str, Any]) -> list[str]:
+    controls = doc.get("scope_controls", [])
+    if not controls:
+        return []
+    lines = [
+        "## Scope positive controls",
+        "",
+        "| Control | Path | Tenant / environment | Result | Negative control | Note |",
+        "|---|---|---|---|---|---|",
+    ]
+    for c in controls:
+        lines.append(
+            f"| {c['id']} | {cell(c['path'], 60)} | {c['tenant']} / {c['environment']} | {c['result']} "
+            f"| {c.get('negative_control', 'n/a')} | {cell(c.get('note'), 200)} |"
+        )
+    return [*lines, ""]
+
+
+def retest_section(doc: dict[str, Any]) -> list[str]:
+    tests = doc.get("retests", [])
+    if not tests:
+        return []
+    lines = ["## Re-tests against this build", "", "| Finding | Result | Detail |", "|---|---|---|"]
+    for t in tests:
+        lines.append(f"| {cell(t['id'], 60)} | {cell(t['result'], 60)} | {cell(t.get('detail'), 300)} |")
+    return [*lines, ""]
+
+
 def build_report(doc: dict[str, Any]) -> str:
     run, summary = doc["run"], doc["summary"]
     lines = [
@@ -132,6 +160,7 @@ def build_report(doc: dict[str, Any]) -> str:
     for group, title in (("pipeline", "Pipeline signals"), ("platform", "Platform signals")):
         items = [s for s in doc["signals"] if s["group"] == group]
         lines += [f"## {title}", ""] + (signal_table(items) if items else ["No signals in this group."]) + [""]
+    lines += scope_section(doc) + retest_section(doc)
     lines += ["## Faults", ""] + (fault_table(doc["faults"]) if doc["faults"] else ["No faults."]) + [""]
     lines += ["## Missing, stale and unknown versus measured zero", ""]
     special = [s for s in doc["signals"] if s["state_observed"] in ("missing", "stale", "unknown", "unavailable")]
@@ -171,7 +200,7 @@ def build_report(doc: dict[str, Any]) -> str:
             if e.get("owner_team"):
                 lines.append(f"Owner: {cell(e['owner_team'])}. Smallest fix: {cell(e.get('smallest_fix'), 300)}")
             if e.get("skipped_reason"):
-                lines.append(f"Skipped because: {cell(e['skipped_reason'])}")
+                lines.append(f"Not determined because: {cell(e['skipped_reason'])}")
             if kind == "Signal":
                 exp = e["expected_where"]
                 lines.append(

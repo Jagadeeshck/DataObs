@@ -32,6 +32,7 @@ dimensions:
   environment_schema:
     - {version: '1.0', state: compatible_but_unvalidated}
   previous_dataobs:
+    - {version: 1.0.1, state: supported, evidence: team-0-upgrade-certification-v1-evidence}
     - {version: 1.0.0, state: supported, evidence: team-0-upgrade-certification-v1-evidence}
 future_versions_default: unknown
 capability_maturity_is_separate: true

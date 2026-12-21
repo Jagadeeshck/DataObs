@@ -65,7 +65,8 @@ def failed_controls_for(spec: dict[str, Any], controls: list[dict[str, Any]] | N
     return [
         c["id"]
         for c in controls or []
-        if c["result"] == "fail" and any(p.startswith(tuple(c["covers"])) for p in spec["api_paths"])
+        if (c["result"] == "fail" or c.get("negative_control") == "environment_not_enforced")
+        and any(p.startswith(tuple(c["covers"])) for p in spec["api_paths"])
     ]
 
 

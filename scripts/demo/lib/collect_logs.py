@@ -26,6 +26,7 @@ COMPOSE = ["docker", "compose", "-p", "dataobs-demo", "-f", "docker-compose.demo
 PROFILES = ["--profile", "core", "--profile", "full", "--profile", "faults", "--profile", "jobs"]
 MAX_BYTES = 4 * 1024 * 1024
 SECRET_KEYS = ("PASSWORD", "TOKEN", "SECRET", "KEY")
+MIN_SECRET_LEN = 8  # shorter values (e.g. "true", "1") would be replaced everywhere in the logs
 _TS = re.compile(r"(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})")
 _HTTP_5XX = re.compile(r"HTTP 5\d\d")
 
@@ -35,7 +36,7 @@ def secret_values(env_text: str) -> list[str]:
     values = []
     for line in env_text.splitlines():
         key, _, value = line.partition("=")
-        if value and any(word in key.upper() for word in SECRET_KEYS):
+        if len(value) >= MIN_SECRET_LEN and any(word in key.upper() for word in SECRET_KEYS):
             values.append(value)
     return sorted(set(values), key=len, reverse=True)
 
@@ -89,6 +90,20 @@ def decoy_500_windows(decoy_log: str, faults: list[dict[str, Any]]) -> dict[str,
     return out
 
 
+_REGISTERED = re.compile(r"Registered (\d+) quality check job")
+
+
+def quality_worker_facts(log: str) -> dict[str, Any]:
+    """Separate facts from the quality-worker log: jobs registered, check executions that errored, check FAILs."""
+    registered = [int(n) for n in _REGISTERED.findall(log)]
+    return {
+        "registered_jobs": registered[-1] if registered else None,
+        "registration_line_seen": bool(registered),
+        "check_errors": log.count("Error running check"),
+        "check_fail_lines": len(re.findall(r"\bFAIL — dataset", log)),
+    }
+
+
 def sh(args: list[str], env_file: Path) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
         [*COMPOSE, "--env-file", str(env_file), *PROFILES, *args],
@@ -112,6 +127,11 @@ def collect(env_file: Path, out: Path, results: Path | None = None, max_bytes: i
         text = bound(text, max_bytes)
         (out / f"{service}.log").write_text(text)
         sizes[service] = len(text.encode())
+    qlog = out / "quality-worker.log"
+    if qlog.exists():
+        (out / "quality-worker-facts.json").write_text(
+            json.dumps(quality_worker_facts(qlog.read_text()), indent=2, sort_keys=True)
+        )
     decoy = out / "decoy.log"
     if decoy.exists() and results and results.exists():
         faults = json.loads(results.read_text()).get("faults", [])

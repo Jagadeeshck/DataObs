@@ -61,3 +61,10 @@ Each signal (pipeline `P*`, platform `B*`) and fault (`F*`) has one classificati
 - **Logs**: `scripts/demo/lib/collect_logs.py` keeps one file per service (newest 4 MiB, `--timestamps`, generated secrets scrubbed) plus `decoy-500-windows.json`, which places each decoy HTTP 5xx against every fault window.
 - **Re-tests** (`retests`): F-API-INGEST (signal S03, ingest profile stated), cross-tenant fix #472 (isolation and collision probe), Command Center false healthy, lineage 500 under Elasticsearch blocks, Elasticsearch platform signals, self-telemetry. Each restates this run's own results.
 - F07 records Elasticsearch's own cluster status, unassigned shards and index blocks during the fault, so the yellow half is reported from Elasticsearch, apart from what DataObs shows.
+
+## Quality worker and scope-control limits (review follow-up)
+
+- `quality-demo.yaml` registers `row_count` jobs only. The engine runs checks with `connection=None`, and `row_count` and `null_check` read SQL tables through that connection, so results may be error results. `quality-worker-facts.json` (from `collect_logs`) reports jobs registered, `Error running check` count and check FAIL lines as separate facts.
+- A scope control whose negative probe (non-existent environment) still returns the harness entity (`environment_not_enforced`) gates the covered signals to Not determined (harness), the same as a failed positive control.
+- SC-incidents and SC-kafka are scope-accepted-only (HTTP 2xx). The report states this; an empty answer there is not proven in scope.
+- Log scrubbing ignores secret values shorter than 8 characters.

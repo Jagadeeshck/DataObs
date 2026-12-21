@@ -116,6 +116,14 @@ def scope_section(doc: dict[str, Any]) -> list[str]:
             f"| {c['id']} | {cell(c['path'], 60)} | {c['tenant']} / {c['environment']} | {c['result']} "
             f"| {c.get('negative_control', 'n/a')} | {cell(c.get('note'), 200)} |"
         )
+    weak = [c["id"] for c in controls if c.get("kind") == "scope_accepted_only"]
+    if weak:
+        lines += [
+            "",
+            "Scope accepted only (HTTP 2xx, no harness-created record, so an empty answer is not proven in scope): "
+            + ", ".join(weak)
+            + ".",
+        ]
     return [*lines, ""]
 
 

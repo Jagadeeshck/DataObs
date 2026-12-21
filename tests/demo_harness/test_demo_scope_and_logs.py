@@ -213,3 +213,45 @@ def test_decoy_500_windows_counts_inside_and_outside_with_measured_range():
 def test_workflow_retains_full_logs_not_last_200_lines():
     text = (ROOT / ".github/workflows/demo-pipeline.yml").read_text()
     assert "scripts.demo.lib.collect_logs" in text and "--tail=200" not in text
+
+
+def test_short_secret_values_are_not_scrubbed():
+    from scripts.demo.lib.collect_logs import secret_values
+
+    assert secret_values("API_KEY=true\nDB_PASSWORD=averylongsecret1\n") == ["averylongsecret1"]
+
+
+def test_quality_worker_facts_separate_registration_from_errors():
+    from scripts.demo.lib.collect_logs import quality_worker_facts
+
+    log = "Registered 2 quality check job(s)\nError running check 'row_count' for dataset 'orders'\n"
+    facts = quality_worker_facts(log)
+    assert facts["registered_jobs"] == 2 and facts["check_errors"] == 1 and facts["check_fail_lines"] == 0
+    assert quality_worker_facts("nothing")["registration_line_seen"] is False
+
+
+def test_environment_leak_gates_signals():
+    from scripts.demo.verify.signals import failed_controls_for
+
+    ctl = [
+        {"id": "SC-jobs", "result": "pass", "negative_control": "environment_not_enforced", "covers": ["/api/v1/jobs"]}
+    ]
+    assert failed_controls_for({"api_paths": ["/api/v1/jobs"]}, ctl) == ["SC-jobs"]
+
+
+def test_report_flags_scope_accepted_only_surfaces():
+    from scripts.demo.report import scope_section
+
+    doc = {
+        "scope_controls": [
+            {
+                "id": "SC-incidents",
+                "path": "/x",
+                "tenant": "t",
+                "environment": "e",
+                "result": "pass",
+                "kind": "scope_accepted_only",
+            }
+        ]
+    }
+    assert "Scope accepted only" in "\n".join(scope_section(doc))

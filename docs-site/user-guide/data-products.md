@@ -16,6 +16,15 @@ A data product groups assets with an owner and service levels. Trust scores comb
 
 Read the score, confidence and coverage together. A high observed score with low confidence means incomplete evidence, not proven reliability. Start with an applied cap and negative factors, then open the linked SLO, monitor, contract, job, dbt, schema, lineage or ownership record. Missing monitoring, contracts, lineage or ownership are coverage gaps to fix. Compare immutable history and component deltas. Schema events are temporal correlations, not causes.
 
+## Trust and SLO scorecard
+The Overview tab of a data product shows three panels, built from `GET /api/v1/data-products/{product_id}/impact`. Each panel carries a state chip with an icon and a text label, so state does not depend on colour.
+
+- **Trust:** the API returns evidence coverage and missing evidence, not a trust score. The Console shows "No trust score computed" and never marks trust healthy.
+- **SLO burn:** no data-product SLO or error-budget endpoint exists. The panel shows Unavailable, which is neither a measured zero nor healthy. The SLOs tab shows the same panel.
+- **Consumers:** the impact endpoint lists active members and upstream products only. Downstream consumers show as Unavailable, not zero. Member and upstream counts show a measured zero only when the response is not truncated.
+
+If the impact request fails, the panels show Error.
+
 ## API
 
 Data product endpoints include `/api/v1/data-products` and `/api/v1/data-products/{product_id}/impact`.

@@ -1,21 +1,22 @@
 schema_version: '1.0'
 states: [supported, requires_validation, blocked, unsupported, unknown]
 current_evidence:
-  supported_predecessor: '1.0.0'
+  supported_predecessor: '1.0.1'
   status: supported_predecessor_certified
-  upgrade_source: '1.0.0'
+  upgrade_source: '1.0.1'
   rollback_policy: application_only_no_migration_change
   evidence:
     workflow: "team-0-upgrade-certification-v1.yml"
     artifact: "team-0-upgrade-certification-v1-evidence"
-    run_id: "50140607914"
+    run_id: "50743680735"
     run_attempt: 1
-    sha: "57252e5d0a291d501a890c856bbb72985b88d08e"
-    source_version: "1.0.0"
-    target_version: "1.0.1"
-    source_release_manifest_sha256: "9719972bf70e0f27938ea9bed91b29ef0167acc35f3cd59be2b879015fe2552a"
+    sha: "5cf59e95c5b788d1627c79791ada6da46af35258"
+    source_version: "1.0.1"
+    target_version: "1.0.2"
+    source_release_manifest_sha256: "7cedaf164a63e2d61f0419025e4af4588e73b9b10e5c125fcb9a2fdc712d332b"
     status: "pass"
 paths:
+  - {source: 1.0.1, target: 1.0.2, state: supported, evidence: team-0-upgrade-certification-v1-evidence}
   - {source: 1.0.0, target: 1.0.1, state: supported, evidence: team-0-upgrade-certification-v1-evidence}
   - {source: '0.2.x', target: '0.2.y', state: requires_validation, requires: [exact_sha_certification, fresh_backup_manifest, restore_validation, migration_validation]}
   - {source: '0.2.x', target: '0.3.x', state: unknown, reason: no_retained_evidence}

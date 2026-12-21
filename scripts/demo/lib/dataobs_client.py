@@ -6,12 +6,14 @@ import json
 import time
 from dataclasses import dataclass, field
 from typing import Any, Callable
+from urllib.parse import urlencode
 
 import requests
 
 from scripts.demo.lib.classify import Probe, payload_state
 
 TENANT = "acme-retail"
+ENVIRONMENT = "development"  # DATAOBS_DEVELOPMENT_ENVIRONMENT in docker-compose.demo-pipeline.yml
 DECOY = "northstar"
 DEFAULT_CONTEXT = {"cluster_id": "demo-kafka", "group_id": "orders-enricher"}
 _ID_KEYS = {
@@ -53,17 +55,34 @@ class Client:
     cooldown_s: float = 60.0
     _failures: int = 0
     _open_until: float = 0.0
+    tenant: str = TENANT
+    environment: str = ENVIRONMENT
     context: dict[str, str] = field(default_factory=lambda: dict(DEFAULT_CONTEXT))
+    unresolved: dict[str, str] = field(default_factory=dict)  # template -> why an id placeholder was not filled
     seen_text: list[tuple[str, str]] = field(default_factory=list)  # (ref, text) for the isolation scan
     session: Any = field(default_factory=requests.Session)
 
-    def get_api(self, path: str) -> Probe:
+    def scope_headers(self, environment: str | None = None) -> dict[str, str]:
+        return {"X-DataObs-Tenant": self.tenant, "X-DataObs-Environment": environment or self.environment}
+
+    def scoped(self, path: str, environment: str | None = None) -> str:
+        """Add the explicit environment query parameter every probe carries (many routes require it)."""
+        if "environment=" in path:
+            return path
+        return f"{path}{'&' if '?' in path else '?'}{urlencode({'environment': environment or self.environment})}"
+
+    def get_api(self, path: str, environment: str | None = None) -> Probe:
+        """GET with the demo tenant and environment sent explicitly (headers and `environment` query)."""
         if time.monotonic() < self._open_until:
             return Probe(
                 "api", path, False, text="request skipped: API unresponsive (circuit open)", state="unavailable"
             )
         try:
-            resp = self.session.get(self.api_url + path, timeout=self.timeout)
+            resp = self.session.get(
+                self.api_url + self.scoped(path, environment),
+                headers=self.scope_headers(environment),
+                timeout=self.timeout,
+            )
         except requests.RequestException as exc:
             self._failures += 1
             if self._failures >= self.trip_after:
@@ -71,19 +90,23 @@ class Client:
             return Probe("api", path, False, text=f"request failed: {type(exc).__name__}", state="error")
         self._failures = 0
         if resp.status_code // 100 != 2:
-            return Probe("api", path, False, text=f"http {resp.status_code}", state="unavailable")
+            return Probe(
+                "api", path, False, text=f"http {resp.status_code}", status=resp.status_code, state="unavailable"
+            )
         try:
             body = resp.json()
         except ValueError:
             body = resp.text
         text = json.dumps(body, sort_keys=True, default=str).lower() if not isinstance(body, str) else body.lower()
         self.seen_text.append((path, text))
-        return Probe("api", path, True, text=text, state=payload_state(body), payload=body)
+        return Probe("api", path, True, text=text, status=resp.status_code, state=payload_state(body), payload=body)
 
     def timed_get(self, path: str, timeout: float) -> tuple[int | None, float]:
         start = time.monotonic()
         try:
-            status: int | None = self.session.get(self.api_url + path, timeout=timeout).status_code
+            status: int | None = self.session.get(
+                self.api_url + self.scoped(path), headers=self.scope_headers(), timeout=timeout
+            ).status_code
         except requests.RequestException:
             status = None
         return status, time.monotonic() - start
@@ -115,10 +138,9 @@ class Client:
                 found = None
                 probe = self.get_api(_DISCOVERY[name])
                 if probe.ok:
-                    found = first_id(
-                        json.loads(probe.text) if probe.text.startswith(("{", "[")) else None, _ID_KEYS[name]
-                    )
+                    found = first_id(probe.payload, _ID_KEYS[name])
                 if not found:
+                    self.unresolved[template] = probe.text if not probe.ok else "empty list: no id to discover"
                     return None
                 self.context[name] = found
         for key, value in self.context.items():

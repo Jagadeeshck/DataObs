@@ -5,7 +5,7 @@
 * **Candidate frozen:** no; current HEAD assessment is emitted in the Gate 0 workflow artifact
 * **Terminal migration:** `0041_privileged_access_grants`
 * **Application / chart:** `1.0.2` / `1.0.2`
-* **Release decision:** **GO** for v1.0.0, v1.0.1 (recorded by the GitHub release; release.yml run 49838825153, 50165536242)
-* **Supported platforms:** `ephemeral-ci` (evidence `57252e5d0a291d501a890c856bbb72985b88d08e`, run 50133773192), `ephemeral-ci` (evidence `d3e7ed4935b549e91957e793ca776e059bbc1f60`, run 49811688762)
+* **Release decision:** **GO** for v1.0.0, v1.0.1, v1.0.2 (recorded by the GitHub release; release.yml run 49838825153, 50165536242, 50763401797)
+* **Supported platforms:** `ephemeral-ci` (evidence `5cf59e95c5b788d1627c79791ada6da46af35258`, run 50740378679), `ephemeral-ci` (evidence `57252e5d0a291d501a890c856bbb72985b88d08e`, run 50133773192), `ephemeral-ci` (evidence `d3e7ed4935b549e91957e793ca776e059bbc1f60`, run 49811688762)
 
 This bounded active view is evidence-derived. Historical audit documents are not rewritten. Implemented or locally tested does not mean hosted tested, certified, supported, or releasable.

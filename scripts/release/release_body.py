@@ -24,6 +24,10 @@ GENERIC_PRERELEASE_BODY = (
 )
 
 
+# An unfilled template slot such as "[ADVISORY LINK: the owner inserts ...]" must never reach a published release.
+PLACEHOLDER = re.compile(r"\[[A-Z][A-Z0-9 _-]{2,}:[^\]\n]*\]|\bTODO\b|\bTBD\b")
+
+
 class ReleaseBodyError(ValueError):
     """Raised when a release body cannot be produced safely."""
 
@@ -42,6 +46,9 @@ def release_body(tag: str, root: Path = ROOT) -> tuple[bool, str]:
     text = notes.read_text(encoding="utf-8")
     if "DRAFT" in text:
         raise ReleaseBodyError(f"{notes.relative_to(root)} still contains DRAFT")
+    placeholder = PLACEHOLDER.search(text)
+    if placeholder:
+        raise ReleaseBodyError(f"{notes.relative_to(root)} still contains a placeholder: {placeholder.group(0)[:80]}")
     section = SEPARATE_SECTION.search(text)
     body = (text[: section.start()] if section else text).rstrip() + "\n"
     if not body.strip():

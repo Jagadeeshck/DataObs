@@ -114,3 +114,32 @@ def test_v101_cli_writes_body_file(tmp_path: Path) -> None:
         check=True,
     )
     assert out.read_text().startswith("# DataObs v1.0.1")
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "# Notes\nSecurity advisory: [ADVISORY LINK: the owner inserts the advisory URL here]\n",
+        "# Notes\nsee [LINK: fill in]\n",
+        "# Notes\nTODO write this\n",
+        "# Notes\nTBD\n",
+    ],
+)
+def test_notes_with_an_unfilled_placeholder_fail(tmp_path: Path, text: str) -> None:
+    """Regression for v1.0.2 verification: an '[ADVISORY LINK: ...]' slot would have been published as is."""
+    notes(tmp_path, "v1.2.3", text)
+    with pytest.raises(ReleaseBodyError, match="placeholder"):
+        release_body("v1.2.3", tmp_path)
+
+
+def test_ordinary_brackets_and_words_are_not_placeholders(tmp_path: Path) -> None:
+    notes(tmp_path, "v1.2.3", "# Notes\n[link text](https://example.com) and a [x] checklist; CVE-2026-1 (sqlite)\n")
+    assert release_body("v1.2.3", tmp_path)[1].startswith("# Notes")
+
+
+@pytest.mark.parametrize("path", sorted((ROOT / "docs/release").glob("v*-release-notes.md")), ids=lambda p: p.name)
+def test_every_committed_release_notes_file_is_publishable(path: Path) -> None:
+    tag = path.name.removesuffix("-release-notes.md")
+    if "-" in tag.removeprefix("v"):
+        pytest.skip("prerelease notes are not published as GA bodies")
+    release_body(tag)

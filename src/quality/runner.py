@@ -63,7 +63,11 @@ class QualityRunner:
             if check.check_type == "ml_anomaly":
                 # Authoritative scope comes from the runner, never from operator-supplied config.
                 config = {**config, "tenant_id": tenant_id, "environment": environment}
-            result = check.run(config, connection)
+            if check.requires_connection and connection is None:
+                # Not measured: never call run() and never feed findings/incidents (only FAIL does).
+                result = check._not_configured(dataset, "no data-source connection is resolved for this check type")
+            else:
+                result = check.run(config, connection)
             span.set_attribute("dataobs.check.status", result.status)
             span.set_attribute("dataobs.check.severity", result.severity)
             trace_id = format(span.get_span_context().trace_id, "032x")

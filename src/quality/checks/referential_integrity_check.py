@@ -19,6 +19,7 @@ logger = logging.getLogger(__name__)
 
 class ReferentialIntegrityCheck(BaseCheck):
     check_type = "referential_integrity"
+    requires_connection = True
 
     def run(self, config: dict, connection: Any) -> CheckResult:
         dataset = config["dataset"]

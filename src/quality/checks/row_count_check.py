@@ -22,6 +22,7 @@ logger = logging.getLogger(__name__)
 
 class RowCountCheck(BaseCheck):
     check_type = "row_count"
+    requires_connection = True
 
     def __init__(self, es_client: Optional[Elasticsearch] = None):
         self.es = es_client

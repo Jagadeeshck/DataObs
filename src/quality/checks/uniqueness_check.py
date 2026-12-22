@@ -19,6 +19,7 @@ logger = logging.getLogger(__name__)
 
 class UniquenessCheck(BaseCheck):
     check_type = "uniqueness"
+    requires_connection = True
 
     def run(self, config: dict, connection: Any) -> CheckResult:
         dataset = config["dataset"]

@@ -17,7 +17,7 @@ from typing import Any, Dict, Optional
 class CheckResult:
     check_type: str
     dataset: str
-    status: str  # PASS | FAIL | ERROR | WARN
+    status: str  # PASS | FAIL | ERROR | WARN | NOT_CONFIGURED
     severity: str  # critical | high | medium | low
     message: str
     checked_at: datetime = field(default_factory=lambda: datetime.now(timezone.utc))
@@ -51,6 +51,8 @@ class BaseCheck(ABC):
     """
 
     check_type: str = "base"
+    # True when run() needs a live SQL connection. Without one the runner reports NOT_CONFIGURED.
+    requires_connection: bool = False
 
     @abstractmethod
     def run(self, config: dict, connection: Any) -> CheckResult: ...
@@ -83,4 +85,15 @@ class BaseCheck(ABC):
             severity="critical",
             message=f"Check execution failed: {exc}",
             details={"exception": str(exc)},
+        )
+
+    def _not_configured(self, dataset: str, reason: str) -> CheckResult:
+        """Distinct from ERROR (execution failed), FAIL (measured violation) and a measured zero."""
+        return CheckResult(
+            check_type=self.check_type,
+            dataset=dataset,
+            status="NOT_CONFIGURED",
+            severity="low",
+            message=f"Check not configured: {reason}",
+            details={"reason": reason},
         )

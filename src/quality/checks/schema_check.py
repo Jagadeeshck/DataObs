@@ -19,6 +19,7 @@ logger = logging.getLogger(__name__)
 
 class SchemaCheck(BaseCheck):
     check_type = "schema_change"
+    requires_connection = True
 
     def __init__(self, es_client: Elasticsearch):
         self.es = es_client

@@ -19,6 +19,7 @@ logger = logging.getLogger(__name__)
 
 class ValueRangeCheck(BaseCheck):
     check_type = "value_range"
+    requires_connection = True
 
     def run(self, config: dict, connection: Any) -> CheckResult:
         dataset = config["dataset"]

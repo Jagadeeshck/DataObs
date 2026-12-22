@@ -11,7 +11,9 @@ import {
   type Suppression,
 } from "../../api/quality";
 import { useProductContext } from "../../state/context";
+import { TimeSeries, VisualizationState } from "../../visualization";
 import { shown } from "./Evidence";
+import { buildMonitorChart, isStale } from "./monitorSeries";
 const sections = [
   "overview",
   "configuration",
@@ -348,11 +350,76 @@ export function Monitor360() {
             <button disabled={submitting}>Create suppression</button>
           </form>
         )}
+        {(tab === "evaluations" || tab === "observations") && (
+          <MonitorChart
+            section={tab}
+            items={items}
+            interval={monitor.schedule.interval}
+            unavailable={error}
+          />
+        )}
         {!["overview", "configuration", "runtime"].includes(tab) && (
           <EvidenceTable section={tab} items={items} />
         )}
       </div>
     </section>
+  );
+}
+function MonitorChart({
+  section,
+  items,
+  interval,
+  unavailable,
+}: {
+  section: "observations" | "evaluations";
+  items: unknown[];
+  interval: string;
+  unavailable: string;
+}) {
+  const chart = buildMonitorChart(
+    section,
+    items,
+    section === "evaluations"
+      ? "Observed value vs expected range"
+      : "Observed value",
+  );
+  if (!chart)
+    return unavailable ? (
+      <VisualizationState
+        state="unavailable"
+        detail={`${section} could not be loaded: ${unavailable}`}
+      />
+    ) : null;
+  const stale = isStale(chart.latestTime, interval);
+  const hasBand = chart.series.points.some((p) => p.expectedLower != null);
+  return (
+    <div className="monitor-band">
+      {stale && (
+        <VisualizationState
+          state="stale"
+          detail={`Latest evidence is older than two schedule intervals (${interval}).`}
+        />
+      )}
+      {chart.truncated && (
+        <VisualizationState
+          state="partial"
+          detail="Showing the most recent points only."
+        />
+      )}
+      {section === "observations" && (
+        <p>
+          Observations carry no expected range. See Evaluations for the expected
+          range and breaches.
+        </p>
+      )}
+      {section === "evaluations" && !hasBand && (
+        <p>
+          No expected range was reported for these evaluations (for example
+          while the baseline is learning). None is estimated.
+        </p>
+      )}
+      <TimeSeries series={[chart.series]} label={chart.series.label} />
+    </div>
   );
 }
 function Overview({
@@ -448,7 +515,12 @@ function EvidenceTable({
       </p>
     );
   return (
-    <div className="table-scroll">
+    <div
+      className="table-scroll"
+      tabIndex={0}
+      role="region"
+      aria-label={`${section} evidence table`}
+    >
       <table>
         <caption>{section} evidence</caption>
         <thead>

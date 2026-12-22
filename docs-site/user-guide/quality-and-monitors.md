@@ -30,6 +30,11 @@ An unavailable card means the provider or request is unavailable. Unknown means 
 - Tenant and environment come from the authenticated context, not form fields.
 - API paths include `/api/v1/quality/monitors` and `/api/v1/quality/overview`.
 
+## Reading the Monitor 360 chart
+Open **Evaluations** to see observed values against the expected range. The shaded band is the range the evaluation reported (`expected_minimum` to `expected_maximum`). Where an evaluation reports no range, for example while the baseline is learning, the band is absent. Nothing is estimated. Breach markers appear only where the evaluation says `breached`. **Observations** shows values only.
+
+Each state has its own icon and text under the chart, so colour is never the only cue: **✖** breach, **0** measured zero (a real reading of zero), **∅** no observation (a gap in the line), **◐** partial coverage (evaluation had missing inputs), **◷** stale (latest evidence is older than two schedule intervals; no claim is made for schedules the Console cannot read) and **⊘** unavailable (the section could not be loaded). An accessible data table lists every point with its evidence state, breach flag and expected range.
+
 ## Adaptive baselines
 
 Start with balanced sensitivity, at least 14 eligible observations, a window of up to 60 observations or 90 days, and relevant hourly or weekday seasonality. Breaches, backfills, maintenance, stale or incomplete evidence and exclusions do not train the baseline. Check stale or degraded state before reading a pass. Reset needs the monitor permission, a reason and `If-Match`, and creates a new generation without deleting history. Recommendations are accepted, rejected or deferred by a person. Policy is never changed automatically.

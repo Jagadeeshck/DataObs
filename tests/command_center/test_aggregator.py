@@ -125,3 +125,17 @@ def test_full_completeness_when_all_sources_answer():
     )
     assert s["data_status"]["complete"] is True
     assert s["data_status"]["source_coverage"] == 100
+
+
+def test_sources_answering_with_nothing_observed_is_unknown_not_healthy():
+    # Regression (v1.0.2 demo P15): every source answered but returned zero entities.
+    s = aggregate_summary(
+        "acme",
+        "production",
+        sources_available={k: True for k in ("incidents", "quality", "freshness", "lineage", "streams")},
+    )
+    for pid in ("platform", "data_pipeline", "data"):
+        p = _pillar(s, pid)
+        assert p["health"] == "unknown"
+        assert p["issues"] is None  # not a measured zero
+    assert s["overall_health"] == "unknown"

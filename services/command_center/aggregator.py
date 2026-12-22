@@ -52,9 +52,9 @@ def _worst_health(states: Iterable[str]) -> str:
 def _health_from_counts(total: int, unhealthy: int) -> str:
     """Derive a pillar health band from observed counts (total observed, unhealthy)."""
     if total == 0:
-        # Observed estate is empty — a real measured zero, reported healthy only when
-        # we genuinely observed and found nothing wrong.
-        return "healthy"
+        # Nothing was observed: there is no evidence of health, so report unknown,
+        # never healthy. A measured zero of *problems* needs observed entities (total > 0).
+        return "unknown"
     ratio = unhealthy / total
     if ratio == 0:
         return "healthy"
@@ -94,7 +94,7 @@ def _pillar(
         "metric": metric,
         "trend": None,
         "coverage": coverage,
-        "issues": unhealthy,
+        "issues": unhealthy if total > 0 else None,
         "observed_at": observed_at or _now(),
     }
 

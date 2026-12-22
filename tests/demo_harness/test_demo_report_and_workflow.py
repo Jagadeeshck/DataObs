@@ -60,12 +60,18 @@ def doc():
         signal("P03", "Not captured", state="missing", found=NOWHERE, measured_zero_vs_missing="conflated"),
         signal("B01", "Not captured", group="platform", state="unknown", unsupported=True, found=NOWHERE),
         signal("P04", "Captured", state="measured_zero"),
-        signal("P05", "Skipped", state="unavailable", found=NOWHERE, skipped_reason="dry_run"),
+        signal("P05", "Not determined (harness)", state="unavailable", found=NOWHERE, skipped_reason="dry_run"),
     ]
     faults = [
         fault("F01", "Captured"),
         fault("F02", "Not captured", detection_latency_s=None, owner_team="Team 2", smallest_fix="emit event"),
-        fault("F09", "Skipped", recovered=False, skipped_reason="reduced_profile", detection_latency_s=None),
+        fault(
+            "F09",
+            "Not determined (harness)",
+            recovered=False,
+            skipped_reason="reduced_profile",
+            detection_latency_s=None,
+        ),
     ]
     run = {
         "run_id": "r1",
@@ -90,7 +96,7 @@ def test_report_lists_every_id_and_class():
     text = report.build_report(d)
     for e in d["signals"] + d["faults"]:
         assert e["id"] in text
-    for cls in ("Captured", "Partial", "Not captured", "Skipped"):
+    for cls in ("Captured", "Partial", "Not captured", "Not determined (harness)"):
         assert cls in text
     assert "Not captured (expected, per ledger)" in text
     assert "Expected gaps per ledger" in text
@@ -172,7 +178,7 @@ def test_reduced_ingest_profile_records_and_flags_f_api_ingest():
     assert d["run"]["known_findings"][0]["id"] == "F-API-INGEST"
     text = report.build_report(d)
     head = text[: text.index("## Run")]
-    assert "REDUCED INGEST PROFILE" in head and "F-API-INGEST" in head and "stops responding" in head
+    assert "REDUCED INGEST PROFILE" in head and "F-API-INGEST" in head and "suspected" in head and "v1.0.2" in head
 
 
 def test_workflow_ingest_profile_input_defaults_to_normal():

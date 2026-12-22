@@ -3,13 +3,29 @@ export function Sparkline({
   values,
   label,
   maxPoints = 50,
+  emptyLabel,
 }: {
   values: readonly (number | null)[];
   label: string;
   maxPoints?: number;
+  /** When set and no value was observed, shows a dashed baseline and this visible text instead of an empty chart. */
+  emptyLabel?: string;
 }) {
   const data = values.slice(-maxPoints);
   const observed = data.filter((v): v is number => v !== null);
+  if (emptyLabel && observed.length === 0)
+    return (
+      <figure className="viz-sparkline viz-sparkline--empty">
+        <svg
+          viewBox="0 0 100 24"
+          role="img"
+          aria-label={`${label}. ${emptyLabel}`}
+        >
+          <path d="M0 12 L100 12" vectorEffect="non-scaling-stroke" />
+        </svg>
+        <figcaption>{emptyLabel}</figcaption>
+      </figure>
+    );
   const min = Math.min(...observed),
     max = Math.max(...observed),
     span = max - min || 1;

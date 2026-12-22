@@ -1539,6 +1539,8 @@ header {
 }
 .pillar > div {
   display: flex;
+  flex-wrap: wrap;
+  gap: 2px 8px;
   justify-content: space-between;
 }
 .health {
@@ -3070,6 +3072,56 @@ time[title] {
 }
 .theme-toggle {
   white-space: nowrap;
+}
+
+.viz-sparkline--empty path {
+  stroke: var(--state-missing);
+  stroke-dasharray: 4 3;
+}
+.viz-sparkline--empty figcaption {
+  color: var(--color-text-muted);
+  font-size: 9px;
+}
+.pillar .viz-sparkline {
+  margin-top: 8px;
+}
+.saved-view {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+  margin: 0 0 16px;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--color-surface-1);
+  font-size: 11px;
+}
+.saved-view__note {
+  color: var(--color-text-muted);
+}
+.command-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr));
+  gap: 14px;
+  margin-bottom: 14px;
+}
+.impacted-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.impacted-list li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 4px 10px;
+  padding: 10px 0;
+  border-top: 1px solid var(--border);
+  font-size: 11px;
+}
+.impacted-list li small {
+  grid-column: 1 / -1;
+  color: var(--color-text-muted);
 }
 .viz-state-key {
   display: flex;

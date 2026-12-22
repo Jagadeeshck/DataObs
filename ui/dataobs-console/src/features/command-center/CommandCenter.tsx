@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { api, ApiError } from "../../api";
 import type {
@@ -16,6 +16,8 @@ import {
 } from "../../components/Evidence";
 import { timeRangeBounds, useProductContext } from "../../state/context";
 import { useAbortableRequest } from "../../hooks/useAbortableRequest";
+import { Sparkline } from "../../visualization/Sparkline";
+import { readView, topImpactedAssets, writeView } from "./model";
 
 const unknown = "Unknown";
 const itemLink = (item: PriorityItem) =>
@@ -32,6 +34,8 @@ export function CommandCenter() {
   const [data, setData] = useState<CommandCenterModel>();
   const [error, setError] = useState<ApiError | Error>();
   const [loading, setLoading] = useState(true);
+  const [viewRevision, setViewRevision] = useState(0);
+  const [viewNote, setViewNote] = useState("");
   const load = useCallback(() => {
     if (!tenant || !environment) return;
     setLoading(true);
@@ -51,8 +55,16 @@ export function CommandCenter() {
       .finally(() => setLoading(false));
   }, [environment, request, tenant, timeRange]);
   // The effect deliberately starts an abortable external API synchronisation.
-  // eslint-disable-next-line react-hooks/set-state-in-effect
   useEffect(load, [load, refreshGeneration]);
+  const savedView = useMemo(
+    () =>
+      data && tenant && environment
+        ? readView(tenant, environment, data)
+        : undefined,
+    // viewRevision re-reads storage after a save or clear.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [data, tenant, environment, viewRevision],
+  );
   const pillar = params.get("pillar") ?? "all";
   const severity = params.get("severity") ?? "all";
   const updateFilter = (key: string, value: string) => {
@@ -68,6 +80,7 @@ export function CommandCenter() {
         (pillar === "all" || item.service === pillar),
     )
     .slice(0, 50);
+  const impacted = topImpactedAssets(data?.priority_items ?? [], itemLink);
   if (loading && !data)
     return (
       <div className="page">
@@ -86,6 +99,32 @@ export function CommandCenter() {
       </div>
     );
   if (!data) return null;
+  const saveView = () => {
+    const ok =
+      !!tenant &&
+      !!environment &&
+      writeView(tenant, environment, { pillar, severity });
+    setViewNote(
+      ok
+        ? "View saved in this browser for this tenant and environment."
+        : "The view could not be saved; browser storage is unavailable.",
+    );
+    setViewRevision((n) => n + 1);
+  };
+  const clearView = () => {
+    if (tenant && environment) writeView(tenant, environment, undefined);
+    setViewNote("Saved view cleared.");
+    setViewRevision((n) => n + 1);
+  };
+  const applyView = () => {
+    if (!savedView) return;
+    const next = new URLSearchParams(params);
+    for (const [key, value] of Object.entries(savedView))
+      if (value === "all") next.delete(key);
+      else next.set(key, value);
+    setParams(next);
+    setViewNote("Saved view applied.");
+  };
   const evidenceState = data.data_status.complete
     ? data.overall_health
     : "partial";
@@ -168,6 +207,26 @@ export function CommandCenter() {
           />
         </div>
       </section>
+      <section className="saved-view" aria-label="Saved view">
+        <span>
+          <b>Saved view</b>{" "}
+          {savedView
+            ? `Pillar: ${savedView.pillar}; severity: ${savedView.severity}.`
+            : "None saved. Filters are kept in the page address only."}
+        </span>
+        <button type="button" onClick={saveView}>
+          Save current filters
+        </button>
+        <button type="button" onClick={applyView} disabled={!savedView}>
+          Apply saved view
+        </button>
+        <button type="button" onClick={clearView} disabled={!savedView}>
+          Clear saved view
+        </button>
+        <span role="status" className="saved-view__note">
+          {viewNote}
+        </span>
+      </section>
       <div className="section-head">
         <div>
           <h2>Health across six pillars</h2>
@@ -199,8 +258,17 @@ export function CommandCenter() {
             >
               <div>
                 <HealthBadge state={item.health} />
-                <em>{item.trend ?? "No trend evidence"}</em>
+                <em>
+                  {item.trend ? `Trend ${item.trend}` : "No trend evidence"}
+                </em>
               </div>
+              {/* The Command Center contract carries no per-pillar time series, so the
+                  sparkline shows its honest no-evidence state until one exists. */}
+              <Sparkline
+                values={[]}
+                label={`${item.name} trend`}
+                emptyLabel="No trend series reported"
+              />
               <h3>{item.name}</h3>
               <strong>{item.metric ?? unknown}</strong>
               <p>
@@ -223,6 +291,54 @@ export function CommandCenter() {
             </Link>
           ))}
       </section>
+      <div className="command-grid">
+        <section className="panel impacted" aria-labelledby="impacted-title">
+          <div className="section-head">
+            <div>
+              <h2 id="impacted-title">Top impacted assets</h2>
+              <p>
+                Entities with open priority items, ordered by reported severity
+                then item count. Impact is shown as reported, never inferred.
+              </p>
+            </div>
+          </div>
+          {impacted.length ? (
+            <ol className="impacted-list">
+              {impacted.map((asset) => (
+                <li key={asset.entity}>
+                  <Link to={asset.href}>{asset.entity}</Link>
+                  <span className={`severity ${asset.severity.toLowerCase()}`}>
+                    {asset.severity}
+                  </span>
+                  <small>
+                    {asset.count} open {asset.count === 1 ? "item" : "items"} ·
+                    Impact: {asset.impact ?? unknown} · Owner:{" "}
+                    {asset.owner ?? unknown}
+                  </small>
+                </li>
+              ))}
+            </ol>
+          ) : (
+            <EmptyState title="No priority items report an impacted asset" />
+          )}
+        </section>
+        <section className="panel changes" aria-labelledby="changes-title">
+          <h2 id="changes-title">What changed</h2>
+          {data.recent_changes.length ? (
+            data.recent_changes.map((change) => (
+              <article key={change.id}>
+                <div>
+                  <b>{change.title}</b>
+                  <p>{change.detail}</p>
+                </div>
+                <RelativeTime value={change.time} />
+              </article>
+            ))
+          ) : (
+            <EmptyState title="No changes were reported for this time range" />
+          )}
+        </section>
+      </div>
       <section className="panel queue">
         <div className="section-head">
           <div>
@@ -285,20 +401,6 @@ export function CommandCenter() {
           <EmptyState title="No priority work matches these filters" />
         )}
       </section>
-      {data.recent_changes.length > 0 && (
-        <section className="panel changes">
-          <h2>Recent changes</h2>
-          {data.recent_changes.map((change) => (
-            <article key={change.id}>
-              <div>
-                <b>{change.title}</b>
-                <p>{change.detail}</p>
-              </div>
-              <RelativeTime value={change.time} />
-            </article>
-          ))}
-        </section>
-      )}
       {data.data_status.missing_inputs?.length ||
       data.data_status.warnings.length ? (
         <DataStatusBanner state="partial">

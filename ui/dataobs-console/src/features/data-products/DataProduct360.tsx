@@ -3,6 +3,7 @@ import { useParams, useSearchParams } from "react-router-dom";
 import { api, type DataProduct } from "../../api/client";
 import { useProductContext } from "../../state/context";
 import { ProductEvidenceTabs } from "./ProductEvidenceTabs";
+import { ProductScorecard } from "./ProductScorecard";
 const tabs = [
   "Overview",
   "Outputs",
@@ -68,6 +69,23 @@ export function DataProduct360() {
       <section role="tabpanel" aria-labelledby={`tab-${active}`}>
         <h2 id={`tab-${active}`}>{active}</h2>
         {active === "Overview" && (
+          <ProductScorecard
+            key={`${tenant}/${environment}/${productId}`}
+            tenant={tenant}
+            environment={environment}
+            productId={productId}
+          />
+        )}
+        {active === "SLOs" && (
+          <ProductScorecard
+            key={`${tenant}/${environment}/${productId}`}
+            tenant={tenant}
+            environment={environment}
+            productId={productId}
+            only="slo"
+          />
+        )}
+        {active === "Overview" && (
           <dl className="asset-facts">
             <div>
               <dt>Domain</dt>
@@ -112,6 +130,7 @@ export function DataProduct360() {
         )}
         {active !== "Overview" &&
           active !== "Outputs" &&
+          active !== "SLOs" &&
           !["Members", "Lineage", "Dependencies", "Revisions"].includes(
             active,
           ) && (

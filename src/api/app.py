@@ -12,6 +12,7 @@ from typing import Any, Dict, List, Literal, Optional
 
 import anyio
 import anyio.to_thread
+from elasticsearch import ApiError as ElasticsearchApiError
 from elasticsearch import Elasticsearch
 from fastapi import Depends, FastAPI, Header, HTTPException, Query, Request, Response
 from fastapi.exceptions import RequestValidationError
@@ -276,6 +277,17 @@ def _as_dict(model: DataObsModel) -> Dict[str, Any]:
 
 def _error_payload(code: str, message: str, request_id: str, details: Dict[str, Any] | None = None) -> Dict[str, Any]:
     return {"error": {"code": code, "message": message, "details": details or {}}, "request_id": request_id}
+
+
+_ES_WRITE_BLOCK_RETRY_AFTER_SECONDS = 30
+
+
+def _is_elasticsearch_write_block(exc: ElasticsearchApiError) -> bool:
+    """True when Elasticsearch refused a write because of a cluster/index block or write back-pressure."""
+    if exc.status_code in (429, 503):
+        return True
+    marker = f"{exc.message} {exc.body}".lower()
+    return "cluster_block_exception" in marker or "read-only" in marker or "read_only" in marker
 
 
 def _request_id(request: Request) -> str:
@@ -1908,6 +1920,19 @@ def create_app(*, settings: AppSettings | None = None, store_bundle: StoreBundle
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         except OpenLineageConflictError as exc:
             raise HTTPException(status_code=409, detail=str(exc)) from exc
+        except ElasticsearchApiError as exc:
+            if not _is_elasticsearch_write_block(exc):
+                raise
+            # Log the cause server side only; the client gets a stable code and no Elasticsearch internals.
+            logger.warning("OpenLineage ingest rejected: Elasticsearch write blocked (status=%s)", exc.status_code)
+            raise HTTPException(
+                status_code=503,
+                detail={
+                    "code": "storage_write_unavailable",
+                    "message": "Storage is temporarily not accepting writes. Retry the event later.",
+                },
+                headers={"Retry-After": str(_ES_WRITE_BLOCK_RETRY_AFTER_SECONDS)},
+            ) from exc
 
     @app.post("/api/v1/openlineage/events", status_code=202, dependencies=[Depends(require_auth)])
     async def canonical_openlineage_ingest(

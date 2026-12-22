@@ -15,6 +15,12 @@ The Command Center is the home page of the Console. It links to the other areas 
 | `/activity` | Activity. |
 | `/flow` | Data Flow. |
 
+## What the Command Center shows
+- **Health across six pillars.** Each card shows the pillar's evidence state (text and a symbol, not only colour), its metric, when it was observed and any trend text the server reports. A dashed baseline with "No trend series reported" means the API sent no time series for that pillar. It does not mean the trend is flat. The Command Center API currently returns no per-pillar series, so every card shows this state.
+- **Top impacted assets.** Up to five entities from the server's priority items, ordered by reported severity and then item count. Severity, impact and owner are copied from the highest-severity item. Missing values read "Unknown". Nothing is inferred.
+- **What changed.** Recent changes reported by the server, with relative times. The full ISO time is the tooltip. An empty list reads "No changes were reported for this time range".
+- **Saved view.** **Save current filters** stores the pillar and severity filters in this browser, scoped to the tenant and environment. **Apply saved view** restores them and **Clear saved view** removes them. Values that no longer match the data are ignored. Nothing is sent to the server.
+
 ## Operational dashboards
 
 Open **Operational Dashboards** from the Command Center or at `/dashboards`. Choose one of six built-in dashboards or clone one into a private browser view. The header's trusted tenant, environment and time range stay authoritative, with manual refresh and auto-refresh that pauses when the page is hidden.

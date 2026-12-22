@@ -1,0 +1,140 @@
+/* Data product scorecard. Colours come only from the semantic state tokens. */
+.dp-scorecard {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: var(--space-3, 12px);
+  margin: 12px 0;
+}
+.dp-panel {
+  background: var(--surface, transparent);
+  border: 1px solid var(--border, currentColor);
+  border-left-width: 4px;
+  border-radius: 6px;
+  padding: 12px 14px;
+}
+.dp-panel h3 {
+  margin: 0 0 6px;
+  font-size: 0.95rem;
+}
+.dp-panel dl {
+  margin: 8px 0 0;
+}
+.dp-panel dl div {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 3px 0;
+}
+.dp-panel dt {
+  color: var(--muted);
+}
+.dp-panel dd {
+  margin: 0;
+  text-align: right;
+}
+.dp-headline {
+  font-weight: 600;
+}
+.dp-chip {
+  display: inline-block;
+  padding: 0 8px;
+  border-radius: 10px;
+  font-size: 0.8rem;
+  border: 1px solid currentColor;
+  white-space: nowrap;
+}
+.dp-chip--error {
+  border-style: double;
+  border-width: 3px;
+}
+.dp-chip--unavailable {
+  border-style: dashed;
+}
+.dp-chip--missing {
+  border-style: dotted;
+}
+.dp-chip--stale {
+  border-style: dashed;
+  border-width: 2px;
+}
+.dp-chip--partial {
+  border-style: solid;
+  border-width: 2px;
+}
+.dp-chip--unknown {
+  border-style: dotted;
+  border-width: 2px;
+}
+.dp-chip--measured-zero {
+  border-style: solid;
+}
+.dp-chip--healthy {
+  color: var(--state-healthy);
+  background: var(--state-healthy-fill, transparent);
+}
+.dp-panel--healthy {
+  border-left-color: var(--state-healthy);
+}
+.dp-chip--warning {
+  color: var(--state-warning);
+  background: var(--state-warning-fill, transparent);
+}
+.dp-panel--warning {
+  border-left-color: var(--state-warning);
+}
+.dp-chip--critical {
+  color: var(--state-critical);
+  background: var(--state-critical-fill, transparent);
+}
+.dp-panel--critical {
+  border-left-color: var(--state-critical);
+}
+.dp-chip--measured-zero {
+  color: var(--state-measured-zero);
+  background: var(--state-measured-zero-fill, transparent);
+}
+.dp-panel--measured-zero {
+  border-left-color: var(--state-measured-zero);
+}
+.dp-chip--missing {
+  color: var(--state-missing);
+  background: var(--state-missing-fill, transparent);
+}
+.dp-panel--missing {
+  border-left-color: var(--state-missing);
+}
+.dp-chip--stale {
+  color: var(--state-stale);
+  background: var(--state-stale-fill, transparent);
+}
+.dp-panel--stale {
+  border-left-color: var(--state-stale);
+}
+.dp-chip--unavailable {
+  color: var(--state-unavailable);
+  background: var(--state-unavailable-fill, transparent);
+}
+.dp-panel--unavailable {
+  border-left-color: var(--state-unavailable);
+}
+.dp-chip--partial {
+  color: var(--state-partial);
+  background: var(--state-partial-fill, transparent);
+}
+.dp-panel--partial {
+  border-left-color: var(--state-partial);
+}
+.dp-chip--unknown {
+  color: var(--state-unknown);
+  background: var(--state-unknown-fill, transparent);
+}
+.dp-panel--unknown {
+  border-left-color: var(--state-unknown);
+}
+.dp-chip--error {
+  color: var(--state-error);
+  background: var(--state-error-fill, transparent);
+}
+.dp-panel--error {
+  border-left-color: var(--state-error);
+}

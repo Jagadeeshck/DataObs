@@ -17,6 +17,9 @@ Stream 360 pages show one topic or one consumer group with partition, lag and he
 - Detail requests are cancelled when you leave the view or change tenant or environment.
 - Polling, when the host enables it, refreshes every 30 seconds. It is not live streaming and is not described as such.
 - Partition health and lag heatmaps have keyboard-focusable labelled cells and a table alternative. Charts include a text summary of the latest value and sample count.
+- The topic **Data Flow** tab draws producers, the topic and its consumer groups as a left-to-right graph. Each group edge shows its total lag. The producer edge shows the topic's producer rate. An accessible relationship table lists every edge with its measurement and evidence state, and works without the canvas.
+- Edge and node states use an icon and a label as well as colour: healthy, warning, critical, measured zero, no observation, stale, unavailable, partial coverage, unknown and error. A lag of 0 is a measured zero. A null lag is Unknown. Lag size alone is never rated, only the severity the API reports (retention risk) is shown.
+- Per-producer and per-group throughput are not provided by the API. Producers are listed only when the application list marks them as producers; otherwise one "Producers (not itemised)" node carries the topic total.
 - Only safe topic configuration keys are displayed. Credentials, JAAS configuration, arbitrary client metadata, message inspection and write actions are excluded.
 
 ## Reading values

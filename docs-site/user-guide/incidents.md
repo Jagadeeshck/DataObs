@@ -30,6 +30,13 @@ Findings are normalized into versioned contracts, deterministically deduplicated
 - HTTP 409: the incident changed after you read it. Refresh, review the new revision and retry on purpose.
 - HTTP 400 on a mutation with no `Idempotency-Key` is intended. Use one key for every retry of the same operation.
 
+## Incident detail investigation layout
+`/incidents/:incidentId` opens a dense investigation view. A summary strip shows occurrences, affected assets, evidence confidence and last observation. The main column holds the overview, the impact graph, the timeline and collaboration. The side column holds evidence confidence, findings, affected assets, related changes and automation.
+- **Evidence confidence** maps the incident's data status and coverage onto the seven states: measured zero, missing, stale, unavailable, partial, unknown and error. A complete result with evidence items shows as Complete. Each state has its own icon and label, so colour is never the only cue. Wording the Console does not recognise shows as Unknown, never as Complete.
+- **Impact graph** reads the tenant-scoped lineage graph (`/api/v1/lineage/assets/{asset_id}/graph`) for the first affected asset, bounded to 200 nodes and 500 edges. The downstream list below the graph is the accessible alternative, and selecting an item highlights it in the graph. A 404 shows Missing, any other failure shows Unavailable, and neither is shown as zero impact.
+- **Related changes** lists lineage edges that carry a job, run or observation time, newest first. A missing confidence reads "Confidence unknown", not 0%.
+- **Timeline** is ordered oldest first. An event without a valid time is kept and marked "Time unknown".
+- **Automation** stays preview-only. The Console cannot execute an action, and approval is required before any execution elsewhere.
 ## Event storms
 
 `/incidents/event-storms` shows state, a representative incident, rates and counts, affected topology, suppression count and the current notification intent. Read the timeline and bypass reason codes before responding. Correlation is associative, not causal, and the member list can be a bounded sample. Flood control never rejects findings or incidents. A coalesced decision changes notification intent only. Critical and impact bypasses stay visible. Delivery by a provider is outside this runtime.

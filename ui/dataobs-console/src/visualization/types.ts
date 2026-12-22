@@ -35,6 +35,8 @@ export interface TimePoint {
   availability?: EvidenceAvailability;
   expectedLower?: number;
   expectedUpper?: number;
+  /** True only when the source evaluation reported a breach; never derived from the chart. */
+  breached?: boolean;
 }
 export interface TimeSeriesModel {
   id: string;

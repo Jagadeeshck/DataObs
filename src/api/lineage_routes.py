@@ -69,8 +69,31 @@ def create_lineage_router(repository_dependency: Callable[..., Any], auth_depend
             "observed_at": utc_now(),
         }
 
-    @router.get("/assets/{asset_id}")
-    @router.get("/assets/{asset_id}/graph")
+    # Asset IDs contain "/", so these are `:path` parameters. Starlette takes the first matching route and stacked
+    # decorators register bottom-up: the bare route must register last or it swallows the suffix into the asset ID.
+    @router.get("/assets/{asset_id:path}/columns/{column}/impact")
+    @router.get("/assets/{asset_id:path}/columns/{column}")
+    def column(
+        asset_id: str,
+        column: str,
+        request: Request,
+        repository: Any = Depends(repository_dependency),
+        direction: str = "both",
+        depth: int = Query(3, ge=1, le=10),
+    ):
+        return graph(asset_id, request, repository, direction, depth, 200, 500, column)
+
+    @router.get("/assets/{asset_id:path}/impact")
+    def asset_impact(
+        asset_id: str,
+        request: Request,
+        repository: Any = Depends(repository_dependency),
+        depth: int = Query(5, ge=1, le=10),
+    ):
+        return graph(asset_id, request, repository, "downstream", depth, 200, 500)
+
+    @router.get("/assets/{asset_id:path}")
+    @router.get("/assets/{asset_id:path}/graph")
     def asset(
         asset_id: str,
         request: Request,
@@ -93,27 +116,6 @@ def create_lineage_router(repository_dependency: Callable[..., Any], auth_depend
             include_stale=include_stale,
             as_of=as_of,
         )
-
-    @router.get("/assets/{asset_id}/impact")
-    def asset_impact(
-        asset_id: str,
-        request: Request,
-        repository: Any = Depends(repository_dependency),
-        depth: int = Query(5, ge=1, le=10),
-    ):
-        return graph(asset_id, request, repository, "downstream", depth, 200, 500)
-
-    @router.get("/assets/{asset_id}/columns/{column}")
-    @router.get("/assets/{asset_id}/columns/{column}/impact")
-    def column(
-        asset_id: str,
-        column: str,
-        request: Request,
-        repository: Any = Depends(repository_dependency),
-        direction: str = "both",
-        depth: int = Query(3, ge=1, le=10),
-    ):
-        return graph(asset_id, request, repository, direction, depth, 200, 500, column)
 
     @router.get("/jobs/{job_id}")
     def job(job_id: str, request: Request, repository: Any = Depends(repository_dependency)):

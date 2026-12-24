@@ -8,6 +8,8 @@ from .models import LineageEdge, SchemaVersion
 class LineageRepository(Protocol):
     """Tenant scope is mandatory at the persistence boundary."""
 
+    edge_warnings: tuple[str, ...]  # limitations that apply to every edge this repository returns
+
     def get_asset_node(self, tenant_id: str, environment: str, asset_id: str) -> dict | None: ...
     def get_edge(self, tenant_id: str, environment: str, edge_id: str) -> LineageEdge | None: ...
     def list_adjacent_edges(
@@ -36,6 +38,8 @@ class LineageRepository(Protocol):
 
 class MemoryLineageRepository:
     """Deterministic test repository; production wiring must use Elasticsearch."""
+
+    edge_warnings: tuple[str, ...] = ()
 
     def __init__(self) -> None:
         self.nodes: dict[tuple[str, str, str], dict] = {}

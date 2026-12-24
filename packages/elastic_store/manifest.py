@@ -3043,6 +3043,28 @@ PRIVILEGED_ACCESS_GRANTS_MIGRATION = Migration(
 )
 
 
+KAFKA_OBSERVER_LEASE_MAPPING_MIGRATION = Migration(
+    "0042_kafka_observer_lease_mapping_fields",
+    "Map fencing_token and renewed_at on the strict Kafka observer lease index so the first lease "
+    "acquisition persists instead of failing strict dynamic mapping and silently stopping all observer collection",
+    "v1",
+    dependencies=["0041_privileged_access_grants"],
+    rollback_strategy=(
+        "stop the Kafka Observer and snapshot dataobs-kafka-observer-leases-v1. The fields are additive; "
+        "Elasticsearch cannot remove mapped fields, so they are retained after rollback. Lease documents are "
+        "ephemeral coordination state and expire on their own."
+    ),
+    operations={
+        "mapping_updates": {
+            "dataobs-kafka-observer-leases-v1": {
+                "fencing_token": {"type": "long"},
+                "renewed_at": {"type": "date"},
+            }
+        },
+    },
+)
+
+
 def migrations() -> List[Migration]:
     return [
         FOUNDATION_MIGRATION,
@@ -3086,6 +3108,7 @@ def migrations() -> List[Migration]:
         KAFKA_OBSERVER_STRICT_MAPPING_MIGRATION,
         SECURITY_EVENT_AUDIT_FIELDS_MIGRATION,
         PRIVILEGED_ACCESS_GRANTS_MIGRATION,
+        KAFKA_OBSERVER_LEASE_MAPPING_MIGRATION,
     ]
 
 

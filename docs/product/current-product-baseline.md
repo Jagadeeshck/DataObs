@@ -14,7 +14,7 @@ Certification definitions pin Elasticsearch and Kibana **9.5.7**. Compatibility 
 
 ## 3. Storage migrations
 
-The released forward-only migration registry spans `0001_product_foundation` through the executable terminal migration `0041_privileged_access_grants`. Previously released migrations remain immutable; corrections require a new additive migration. Registry checksum validation and comparison against the audited branch base are mandatory release gates.
+The released forward-only migration registry spans `0001_product_foundation` through the executable terminal migration `0042_kafka_observer_lease_mapping_fields`. Previously released migrations remain immutable; corrections require a new additive migration. Registry checksum validation and comparison against the audited branch base are mandatory release gates.
 
 ## 4. Streams and pathway observability
 

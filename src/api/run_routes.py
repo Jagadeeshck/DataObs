@@ -49,7 +49,7 @@ def create_run_router(service_dependency: Callable[..., Any], auth_dependency: C
         has_incident: bool | None = None,
         limit: int = Query(50, ge=1, le=200),
     ):
-        items = [x for x in getattr(service.store, "_dataobs_job_runs", {}).values() if visible(x, request)]
+        items = [x for x in service.search_job_runs(limit=1000) if visible(x, request)]
         filters = {"job_id": job_id, "state": state, "platform": platform}
         for key, value in filters.items():
             if value is not None:

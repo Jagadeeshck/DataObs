@@ -512,9 +512,9 @@ def upsert_dataobs_lineage_edge(self: InMemoryStore, edge: Dict[str, Any]) -> Di
     return edge
 
 
-def get_dataobs_lineage(self: InMemoryStore, asset_id: str) -> Dict[str, Any]:
+def get_dataobs_lineage(self: InMemoryStore, asset_id: str, environment: Optional[str] = None) -> Dict[str, Any]:
     _ensure_dataobs(self)
-    edges = list(self._dataobs_edges.values())
+    edges = [e for e in self._dataobs_edges.values() if e.get("environment") == environment]
     return {
         "asset_id": asset_id,
         "upstream": [e for e in edges if e.get("target_asset_id") == asset_id],

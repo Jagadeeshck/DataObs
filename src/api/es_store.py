@@ -21,7 +21,7 @@ import logging
 import os
 import uuid
 from datetime import datetime, timezone
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Sequence
 
 from elasticsearch import Elasticsearch, NotFoundError
 
@@ -580,8 +580,18 @@ def _es_upsert(self, short: str, doc_id: str, doc: Dict[str, Any]) -> Dict[str, 
     return full
 
 
-def _es_search(self, short: str, limit: int = 100, offset: int = 0, **filters: Any) -> List[Dict[str, Any]]:
-    must = [{"term": {"tenant_id": self._tenant}}]
+def environment_clause(environment: str | None) -> Dict[str, Any]:
+    """Exact environment scope. No environment selects only documents recorded without one (fail closed)."""
+    if environment is None:
+        return {"bool": {"must_not": [{"exists": {"field": "environment"}}]}}
+    # `environment` is dynamically mapped as text: only the keyword subfield keeps prod apart from eu-prod.
+    return {"term": {"environment.keyword": environment}}
+
+
+def _es_search(
+    self, short: str, limit: int = 100, offset: int = 0, clauses: Sequence[Dict[str, Any]] = (), **filters: Any
+) -> List[Dict[str, Any]]:
+    must = [{"term": {"tenant_id": self._tenant}}, *clauses]
     for k, v in filters.items():
         if v is None or k in {"q", "limit", "offset", "date_from", "date_to"}:
             continue
@@ -654,11 +664,12 @@ def upsert_dataobs_lineage_edge(self, edge):
     return _es_upsert(self, "lineage-edges", edge["edge_id"], edge)
 
 
-def get_dataobs_lineage(self, asset_id):
+def get_dataobs_lineage(self, asset_id, environment=None):
+    scope = [environment_clause(environment)]
     return {
         "asset_id": asset_id,
-        "upstream": _es_search(self, "lineage-edges", target_asset_id=asset_id),
-        "downstream": _es_search(self, "lineage-edges", source_asset_id=asset_id),
+        "upstream": _es_search(self, "lineage-edges", clauses=scope, target_asset_id=asset_id),
+        "downstream": _es_search(self, "lineage-edges", clauses=scope, source_asset_id=asset_id),
     }
 
 

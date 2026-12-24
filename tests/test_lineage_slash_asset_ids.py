@@ -19,7 +19,8 @@ NAMESPACE = "postgres://db:5432"
 SOURCE = f"{NAMESPACE}:public.orders"
 # A name ending like a route suffix.
 TARGET = f"{NAMESPACE}:exports/impact"
-HEADERS = {"Authorization": "Bearer default", "X-DataObs-Environment": "prod"}
+TENANT = "default"
+HEADERS = {"Authorization": f"Bearer {TENANT}", "X-DataObs-Environment": "prod"}
 
 
 @pytest.fixture(scope="module")

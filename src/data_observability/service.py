@@ -186,17 +186,21 @@ class DataObservabilityService:
         return self.store.upsert_dataobs_column_lineage_edge(document)
 
     def get_lineage(self, asset_id: str) -> Dict[str, Any]:
-        return self.store.get_dataobs_lineage(asset_id)
+        return self.store.get_dataobs_lineage(asset_id, environment=self.environment)
 
     def traverse_lineage(self, asset_id: str, direction: str, depth: int) -> Dict[str, Any]:
         if direction not in {"upstream", "downstream"}:
             raise ValueError("direction must be upstream or downstream")
-        return self.store.traverse_dataobs_lineage(asset_id, direction=direction, depth=depth)
+        return self.store.traverse_dataobs_lineage(
+            asset_id, direction=direction, depth=depth, environment=self.environment
+        )
 
     def get_column_lineage(self, asset_id: str, column: str, direction: str = "upstream") -> Dict[str, Any]:
         if direction not in {"upstream", "downstream"}:
             raise ValueError("direction must be upstream or downstream")
-        return self.store.get_dataobs_column_lineage(asset_id, column, direction=direction)
+        return self.store.get_dataobs_column_lineage(
+            asset_id, column, direction=direction, environment=self.environment
+        )
 
     def update_asset_health(self, asset_id: Optional[str]) -> str:
         if not asset_id:

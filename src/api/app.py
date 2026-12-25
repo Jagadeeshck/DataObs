@@ -1980,29 +1980,30 @@ def create_app(*, settings: AppSettings | None = None, store_bundle: StoreBundle
             raise HTTPException(status_code=404, detail=f"Dataset '{asset_id}' not found")
         return asset
 
-    @app.get("/api/v1/lineage/{asset_id}/upstream", dependencies=[Depends(require_auth)])
+    # `:path` because asset IDs contain "/". The column route goes first so `/upstream` cannot swallow it.
+    @app.get("/api/v1/lineage/{asset_id:path}/columns/{column}/upstream", dependencies=[Depends(require_auth)])
+    async def openlineage_column_upstream(
+        asset_id: str, column: str, service: DataObservabilityService = Depends(dataobs_service)
+    ) -> Dict[str, Any]:
+        return service.get_column_lineage(asset_id, column, "upstream")
+
+    @app.get("/api/v1/lineage/{asset_id:path}/upstream", dependencies=[Depends(require_auth)])
     async def openlineage_upstream(
         asset_id: str, depth: int = Query(5, ge=1, le=20), service: DataObservabilityService = Depends(dataobs_service)
     ) -> Dict[str, Any]:
         return service.traverse_lineage(asset_id, "upstream", depth)
 
-    @app.get("/api/v1/lineage/{asset_id}/downstream", dependencies=[Depends(require_auth)])
+    @app.get("/api/v1/lineage/{asset_id:path}/downstream", dependencies=[Depends(require_auth)])
     async def openlineage_downstream(
         asset_id: str, depth: int = Query(5, ge=1, le=20), service: DataObservabilityService = Depends(dataobs_service)
     ) -> Dict[str, Any]:
         return service.traverse_lineage(asset_id, "downstream", depth)
 
-    @app.get("/api/v1/lineage/{asset_id}/impact", dependencies=[Depends(require_auth)])
+    @app.get("/api/v1/lineage/{asset_id:path}/impact", dependencies=[Depends(require_auth)])
     async def openlineage_impact(
         asset_id: str, depth: int = Query(5, ge=1, le=20), service: DataObservabilityService = Depends(dataobs_service)
     ) -> Dict[str, Any]:
         return service.traverse_lineage(asset_id, "downstream", depth)
-
-    @app.get("/api/v1/lineage/{asset_id}/columns/{column}/upstream", dependencies=[Depends(require_auth)])
-    async def openlineage_column_upstream(
-        asset_id: str, column: str, service: DataObservabilityService = Depends(dataobs_service)
-    ) -> Dict[str, Any]:
-        return service.get_column_lineage(asset_id, column, "upstream")
 
     def cm(request: Request) -> CollectionManagerService:
         return request.app.state.collection_manager

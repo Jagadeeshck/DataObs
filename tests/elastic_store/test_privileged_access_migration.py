@@ -21,7 +21,7 @@ def migration():
 
 def test_0041_is_terminal_linear_and_additive_only():
     registry = migrations()
-    assert registry[-1].migration_id == "0041_privileged_access_grants"
+    assert registry[-2].migration_id == "0041_privileged_access_grants"
     assert migration().dependencies == ["0040_security_event_audit_fields"]
     operations = migration().operations
     assert set(operations) == {"mutable_indices", "mapping_updates", "data_streams"}

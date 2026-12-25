@@ -1,7 +1,7 @@
 <!-- Generated from the machine-readable capability ledger. Do not edit manually. -->
 
 
-Source: `docs/release/beta-1-certification-manifest.yaml`. Target Elasticsearch `9.5.7`, terminal migration `0041_privileged_access_grants`.
+Source: `docs/release/beta-1-certification-manifest.yaml`. Target Elasticsearch `9.5.7`, terminal migration `0042_kafka_observer_lease_mapping_fields`.
 
 | Capability | Owning team | Workflow | Mandatory for beta |
 |---|---|---|---|

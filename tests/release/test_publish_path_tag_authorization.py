@@ -36,7 +36,14 @@ def non_dry_fixture() -> dict:
     assert document["dry_run"] is True  # the committed artifact is the real dry run
     platform = json.loads((FIXTURE / "supported-platform.json").read_text())
     # The real S5 authorization predates the chart binding; add the digest the S5 platform run staged.
-    return {**document, "dry_run": False, "staged_chart": {"digest": platform["chart_digest"]}}
+    # The frozen S5 evidence records the terminal migration of that run; bind the test document to the current
+    # registry terminal so the evidence files stay untouched when a forward migration is added.
+    return {
+        **document,
+        "dry_run": False,
+        "staged_chart": {"digest": platform["chart_digest"]},
+        "terminal_migration": vra.terminal_migration(),
+    }
 
 
 def accept(document: dict, *, sha: str = SHA, tag: str = TAG, run_id: str = AUTH_RUN) -> None:

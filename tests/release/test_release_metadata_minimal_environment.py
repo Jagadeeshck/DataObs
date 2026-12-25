@@ -27,7 +27,7 @@ builtins.__import__ = guarded_import
 from scripts.release.release_metadata import ELASTICSEARCH_VERSION, terminal_migration
 
 assert ELASTICSEARCH_VERSION == "9.5.7"
-assert terminal_migration() == "0041_privileged_access_grants"
+assert terminal_migration() == "0042_kafka_observer_lease_mapping_fields"
 """.format(root=str(ROOT))
     result = subprocess.run(
         [sys.executable, "-I", "-c", script],

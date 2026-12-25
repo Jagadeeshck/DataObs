@@ -143,6 +143,27 @@ def _service(
     )
 
 
+def _log_collection_error(capability: str, error: Exception, consecutive_failures: int) -> None:
+    """Emit one bounded line per failed cycle. Only the exception class and an Elasticsearch status/error type are
+    printed; messages and payloads are never logged because they can embed document content or credentials."""
+    detail = {
+        "schema_version": "1.0",
+        "event": "collection_failed",
+        "capability": capability[:64],
+        "error_category": type(error).__name__[:100],
+        "consecutive_failures": consecutive_failures,
+    }
+    status = getattr(error, "status_code", None)
+    if isinstance(status, int):
+        detail["status_code"] = status
+    body = getattr(error, "body", None)
+    if isinstance(body, dict) and isinstance(body.get("error"), dict):
+        reason = body["error"].get("type")
+        if isinstance(reason, str):
+            detail["reason_type"] = reason[:100]
+    print(json.dumps(detail, sort_keys=True), flush=True)
+
+
 def _emit(command: str, result: Any) -> None:
     print(json.dumps({"command": command, "schema_version": "1.0", "result": result}, sort_keys=True))
 
@@ -237,6 +258,7 @@ def main() -> int:
                 str(uuid.uuid4()),
                 lease_seconds=config.lease_duration_seconds,
                 renewal_seconds=config.lease_renewal_seconds,
+                on_error=_log_collection_error,
             )
             signal.signal(signal.SIGTERM, lambda *_: scheduler.stop())
             signal.signal(signal.SIGINT, lambda *_: scheduler.stop())

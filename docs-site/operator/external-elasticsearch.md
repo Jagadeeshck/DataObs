@@ -13,7 +13,7 @@ See [`docs/production/configuration.md`](https://github.com/Jagadeeshck/DataObs/
 
 ## Migrations
 
-Migrations are forward-only and immutable. The registry runs from `0001_product_foundation` to `0041_privileged_access_grants`. The Helm hook applies them before workloads change. From the CLI (`docs/operations/elasticsearch-migrations.md`):
+Migrations are forward-only and immutable. The registry runs from `0001_product_foundation` to `0042_kafka_observer_lease_mapping_fields`. The Helm hook applies them before workloads change. From the CLI (`docs/operations/elasticsearch-migrations.md`):
 
 ```sh
 dataobs elastic plan

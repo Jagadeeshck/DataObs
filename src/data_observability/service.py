@@ -144,6 +144,9 @@ class DataObservabilityService:
     def get_job_run(self, run_id: str) -> Optional[Dict[str, Any]]:
         return self.store.get_dataobs_job_run(run_id)
 
+    def search_jobs(self, limit: int = 1000) -> List[Dict[str, Any]]:
+        return self.store.search_dataobs_jobs(limit=limit)
+
     def get_job(self, namespace: str, name: str) -> Optional[Dict[str, Any]]:
         platform = infer_job_type(namespace)
         scoped = self.store.get_dataobs_job(

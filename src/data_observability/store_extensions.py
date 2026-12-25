@@ -13,7 +13,7 @@ from typing import Any, Dict, Iterable, List
 
 from elasticsearch import ConflictError, NotFoundError
 
-from src.api.es_store import ElasticsearchStore
+from src.api.es_store import ElasticsearchStore, environment_clause
 from src.api.store import InMemoryStore
 from src.data_observability.refresh_scope import deferred_refresh, flush, get_retrying_recovery, refresh_arg_for
 
@@ -106,10 +106,17 @@ def memory_get_column_edge(self, edge_id):
 
 
 def memory_search_column_edges(
-    self, limit=1000, offset=0, source_asset_id=None, source_column=None, target_asset_id=None, target_column=None
+    self,
+    limit=1000,
+    offset=0,
+    source_asset_id=None,
+    source_column=None,
+    target_asset_id=None,
+    target_column=None,
+    environment=None,
 ):
     _ensure_memory(self)
-    edges = list(self._dataobs_column_edges.values())
+    edges = [edge for edge in self._dataobs_column_edges.values() if edge.get("environment") == environment]
     for key, value in {
         "source_asset_id": source_asset_id,
         "source_column": source_column,
@@ -156,16 +163,17 @@ def _traverse_edges(edges, asset_id, direction, depth):
     }
 
 
-def memory_traverse_lineage(self, asset_id, direction="downstream", depth=5):
+def memory_traverse_lineage(self, asset_id, direction="downstream", depth=5, environment=None):
     _ensure_memory(self)
-    return _traverse_edges(self._dataobs_edges.values(), asset_id, direction, depth)
+    edges = [edge for edge in self._dataobs_edges.values() if edge.get("environment") == environment]
+    return _traverse_edges(edges, asset_id, direction, depth)
 
 
-def memory_column_lineage(self, asset_id, column, direction="upstream"):
+def memory_column_lineage(self, asset_id, column, direction="upstream", environment=None):
     edges = (
-        memory_search_column_edges(self, target_asset_id=asset_id, target_column=column)
+        memory_search_column_edges(self, target_asset_id=asset_id, target_column=column, environment=environment)
         if direction == "upstream"
-        else memory_search_column_edges(self, source_asset_id=asset_id, source_column=column)
+        else memory_search_column_edges(self, source_asset_id=asset_id, source_column=column, environment=environment)
     )
     return {"asset_id": asset_id, "column": column, "direction": direction, "edges": edges, "count": len(edges)}
 
@@ -209,8 +217,8 @@ def _upsert(store, short, doc_id, document):
     return stored
 
 
-def _search(store, short, limit=100, offset=0, sort=None, filters=None):
-    must = [{"term": {"tenant_id": store._tenant}}]
+def _search(store, short, limit=100, offset=0, sort=None, filters=None, clauses=()):
+    must = [{"term": {"tenant_id": store._tenant}}, *clauses]
     for key, value in (filters or {}).items():
         if value is not None:
             must.append({"term": {key: value}})
@@ -279,7 +287,14 @@ def es_get_column_edge(self, edge_id):
 
 
 def es_search_column_edges(
-    self, limit=1000, offset=0, source_asset_id=None, source_column=None, target_asset_id=None, target_column=None
+    self,
+    limit=1000,
+    offset=0,
+    source_asset_id=None,
+    source_column=None,
+    target_asset_id=None,
+    target_column=None,
+    environment=None,
 ):
     return _search(
         self,
@@ -292,10 +307,11 @@ def es_search_column_edges(
             "target_asset_id": target_asset_id,
             "target_column": target_column,
         },
+        clauses=[environment_clause(environment)],
     )
 
 
-def es_traverse_lineage(self, asset_id, direction="downstream", depth=5):
+def es_traverse_lineage(self, asset_id, direction="downstream", depth=5, environment=None):
     lookup_field, neighbour_field = (
         ("target_asset_id", "source_asset_id") if direction == "upstream" else ("source_asset_id", "target_asset_id")
     )
@@ -309,7 +325,15 @@ def es_traverse_lineage(self, asset_id, direction="downstream", depth=5):
         try:
             response = self._es.search(
                 index=_index(self, "lineage-edges"),
-                query={"bool": {"must": [{"term": {"tenant_id": self._tenant}}, {"terms": {lookup_field: frontier}}]}},
+                query={
+                    "bool": {
+                        "must": [
+                            {"term": {"tenant_id": self._tenant}},
+                            environment_clause(environment),
+                            {"terms": {lookup_field: frontier}},
+                        ]
+                    }
+                },
                 size=1000,
             )
         except NotFoundError:
@@ -334,11 +358,11 @@ def es_traverse_lineage(self, asset_id, direction="downstream", depth=5):
     }
 
 
-def es_column_lineage(self, asset_id, column, direction="upstream"):
+def es_column_lineage(self, asset_id, column, direction="upstream", environment=None):
     edges = (
-        es_search_column_edges(self, target_asset_id=asset_id, target_column=column)
+        es_search_column_edges(self, target_asset_id=asset_id, target_column=column, environment=environment)
         if direction == "upstream"
-        else es_search_column_edges(self, source_asset_id=asset_id, source_column=column)
+        else es_search_column_edges(self, source_asset_id=asset_id, source_column=column, environment=environment)
     )
     return {"asset_id": asset_id, "column": column, "direction": direction, "edges": edges, "count": len(edges)}
 

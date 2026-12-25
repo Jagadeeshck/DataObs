@@ -165,7 +165,14 @@ class ElasticsearchLineageRepository:
         self.client.create(
             index="logs-dataobs.lineage-impact-evaluation-default",
             id=evaluation["analysis_id"],
-            document={**evaluation, "tenant_id": tenant_id, "environment": environment},
+            document={
+                **evaluation,
+                "@timestamp": evaluation["evaluated_at"],  # required by the data stream
+                # `paths` is mapped `flattened`, which takes objects only, not arrays of strings.
+                "paths": [{"asset_ids": list(path)} for path in evaluation["paths"]],
+                "tenant_id": tenant_id,
+                "environment": environment,
+            },
         )
 
     def get_impact_evaluation(self, tenant_id: str, environment: str, analysis_id: str) -> dict | None:
@@ -175,4 +182,9 @@ class ElasticsearchLineageRepository:
             query={"bool": {"filter": [*self._scope(tenant_id, environment), {"term": {"analysis_id": analysis_id}}]}},
         )
         hits = result["hits"]["hits"]
-        return dict(hits[0]["_source"]) if hits else None
+        if not hits:
+            return None
+        evaluation = dict(hits[0]["_source"])
+        evaluation.pop("@timestamp", None)
+        evaluation["paths"] = [path["asset_ids"] for path in evaluation.get("paths", [])]
+        return evaluation

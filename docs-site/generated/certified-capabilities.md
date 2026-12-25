@@ -1,7 +1,7 @@
 <!-- Generated from the machine-readable capability ledger. Do not edit manually. -->
 
 
-Source: `docs/release/beta-1-certification-manifest.yaml`. Target Elasticsearch `9.5.7`, terminal migration `0042_kafka_observer_lease_mapping_fields`.
+Source: `docs/release/beta-1-certification-manifest.yaml`. Target Elasticsearch `9.5.7`, terminal migration `0043_lineage_impact_evaluation_mapping_fields`.
 
 | Capability | Owning team | Workflow | Mandatory for beta |
 |---|---|---|---|

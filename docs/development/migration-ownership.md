@@ -57,3 +57,4 @@ Register a new migration by adding its row in the same PR that adds it to the ma
 | `0040_security_event_audit_fields` | Team 0 |
 | `0041_privileged_access_grants` | Team 0 |
 | `0042_kafka_observer_lease_mapping_fields` | Team 0 |
+| `0043_lineage_impact_evaluation_mapping_fields` | Team 0 |

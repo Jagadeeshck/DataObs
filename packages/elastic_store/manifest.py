@@ -3065,6 +3065,57 @@ KAFKA_OBSERVER_LEASE_MAPPING_MIGRATION = Migration(
 )
 
 
+# The impact-analysis write path (services/lineage_intelligence/impact.py::analyse) stores the whole
+# evaluation on logs-dataobs.lineage-impact-evaluation-*, whose 0029 strict component template does not
+# map these fields, so POST /api/v1/lineage/impact-analyses failed with strict_dynamic_mapping_exception.
+LINEAGE_IMPACT_EVALUATION_PROPERTIES: Dict[str, Any] = {
+    **TEAM2_DATA_INTELLIGENCE_PROPERTIES,
+    **{
+        key: {"type": "keyword"}
+        for key in [
+            "analysis_id",
+            "triggering_change",
+            "affected_columns",
+            "affected_jobs",
+            "affected_data_products",
+            "affected_quality_monitors",
+            "affected_owners",
+            "linked_incidents",
+            "cycles",
+            "warnings",
+            "missing_evidence",
+        ]
+    },
+    "root_entity": {"properties": {"asset_id": {"type": "keyword"}, "column": {"type": "keyword"}}},
+    "affected_assets": {"type": "flattened"},
+    "directly_affected_count": {"type": "integer"},
+    "transitively_affected_count": {"type": "integer"},
+    "truncated": {"type": "boolean"},
+}
+LINEAGE_IMPACT_EVALUATION_MAPPING_MIGRATION = Migration(
+    "0043_lineage_impact_evaluation_mapping_fields",
+    "Map the impact-analysis evaluation fields on the strict lineage-impact-evaluation data stream and roll "
+    "over an existing stream so impact analyses persist instead of failing strict dynamic mapping",
+    "v1",
+    dependencies=["0042_kafka_observer_lease_mapping_fields"],
+    rollback_strategy=(
+        "stop impact-analysis writes and snapshot logs-dataobs.lineage-impact-evaluation-*. The fields are "
+        "additive; Elasticsearch cannot remove mapped fields, so they are retained on backing indices created "
+        "after 0043 and the rolled-over index is kept."
+    ),
+    operations={
+        "data_stream_contracts": {
+            "logs-dataobs.lineage-impact-evaluation-*": {
+                "retention": "365d",
+                "properties": LINEAGE_IMPACT_EVALUATION_PROPERTIES,
+            }
+        },
+        # A write attempted before 0043 already created the stream; its backing index keeps the old mapping.
+        "data_stream_rollovers": ["logs-dataobs.lineage-impact-evaluation-default"],
+    },
+)
+
+
 def migrations() -> List[Migration]:
     return [
         FOUNDATION_MIGRATION,
@@ -3109,6 +3160,7 @@ def migrations() -> List[Migration]:
         SECURITY_EVENT_AUDIT_FIELDS_MIGRATION,
         PRIVILEGED_ACCESS_GRANTS_MIGRATION,
         KAFKA_OBSERVER_LEASE_MAPPING_MIGRATION,
+        LINEAGE_IMPACT_EVALUATION_MAPPING_MIGRATION,
     ]
 
 

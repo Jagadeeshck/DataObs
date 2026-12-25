@@ -277,3 +277,14 @@ def test_lineage_explorer_reads_the_ingested_edges_live(monkeypatch):
     assert {e["level"] for e in get(f"/assets/{a}/columns/id")["edges"]} == {"column"}
     assert len(get(f"/jobs/{graph['edges'][0]['job_id']}")["edges"]) == 1
     assert len(get(f"/runs/{run_id}")["edges"]) == 2
+
+    created = client.post(
+        "/api/v1/lineage/impact-analyses",
+        json={"root_asset_id": a},
+        headers={**headers, "Idempotency-Key": f"live-{suffix}"},
+    )
+    assert created.status_code == 201, created.text
+    assert [item["asset_id"] for item in created.json()["affected_assets"]] == [b, c]
+    es.indices.refresh(index="logs-dataobs.lineage-impact-evaluation-*")  # the write does not wait for refresh
+    stored = get(f"/impact-analyses/{created.json()['analysis_id']}")
+    assert stored == {**created.json(), "tenant_id": tenant, "environment": "prod"}

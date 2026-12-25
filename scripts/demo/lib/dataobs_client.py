@@ -1,4 +1,5 @@
-"""Read-only DataObs readers (API + Elasticsearch). Nothing here writes product state."""
+"""DataObs readers (API + Elasticsearch). Elasticsearch is only read. The one writer is `post_api`, used by the route
+probes (scripts/demo/verify/routes.py) for their own lineage events and impact analysis."""
 
 from __future__ import annotations
 
@@ -73,16 +74,30 @@ class Client:
 
     def get_api(self, path: str, environment: str | None = None) -> Probe:
         """GET with the demo tenant and environment sent explicitly (headers and `environment` query)."""
+        return self._call(path, environment)
+
+    def post_api(self, path: str, body: dict[str, Any], headers: dict[str, str] | None = None) -> Probe:
+        """POST with the same explicit scope and the same outcome model as `get_api`."""
+        return self._call(path, None, body, headers)
+
+    def _call(
+        self,
+        path: str,
+        environment: str | None,
+        body: dict[str, Any] | None = None,
+        extra_headers: dict[str, str] | None = None,
+    ) -> Probe:
         if time.monotonic() < self._open_until:
             return Probe(
                 "api", path, False, text="request skipped: API unresponsive (circuit open)", state="unavailable"
             )
+        url = self.api_url + self.scoped(path, environment)
+        headers = {**self.scope_headers(environment), **(extra_headers or {})}
         try:
-            resp = self.session.get(
-                self.api_url + self.scoped(path, environment),
-                headers=self.scope_headers(environment),
-                timeout=self.timeout,
-            )
+            if body is None:
+                resp = self.session.get(url, headers=headers, timeout=self.timeout)
+            else:
+                resp = self.session.post(url, json=body, headers=headers, timeout=self.timeout)
         except requests.RequestException as exc:
             self._failures += 1
             if self._failures >= self.trip_after:
@@ -94,12 +109,12 @@ class Client:
                 "api", path, False, text=f"http {resp.status_code}", status=resp.status_code, state="unavailable"
             )
         try:
-            body = resp.json()
+            data = resp.json()
         except ValueError:
-            body = resp.text
-        text = json.dumps(body, sort_keys=True, default=str).lower() if not isinstance(body, str) else body.lower()
+            data = resp.text
+        text = json.dumps(data, sort_keys=True, default=str).lower() if not isinstance(data, str) else data.lower()
         self.seen_text.append((path, text))
-        return Probe("api", path, True, text=text, status=resp.status_code, state=payload_state(body), payload=body)
+        return Probe("api", path, True, text=text, status=resp.status_code, state=payload_state(data), payload=data)
 
     def timed_get(self, path: str, timeout: float) -> tuple[int | None, float]:
         start = time.monotonic()

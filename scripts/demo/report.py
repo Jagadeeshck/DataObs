@@ -127,6 +127,23 @@ def scope_section(doc: dict[str, Any]) -> list[str]:
     return [*lines, ""]
 
 
+def probe_section(doc: dict[str, Any]) -> list[str]:
+    probes = doc.get("product_probes", [])
+    if not probes:
+        return []
+    lines = [
+        "## Product route probes",
+        "",
+        "Pass/fail checks of specific routes. They are separate from the signal classifications above.",
+        "",
+        "| Probe | Check | Result | Note |",
+        "|---|---|---|---|",
+    ]
+    for p in probes:
+        lines.append(f"| {p['id']} | {cell(p['title'])} | {p['result']} | {cell(p['note'], 300)} |")
+    return [*lines, ""]
+
+
 def retest_section(doc: dict[str, Any]) -> list[str]:
     tests = doc.get("retests", [])
     if not tests:
@@ -168,7 +185,7 @@ def build_report(doc: dict[str, Any]) -> str:
     for group, title in (("pipeline", "Pipeline signals"), ("platform", "Platform signals")):
         items = [s for s in doc["signals"] if s["group"] == group]
         lines += [f"## {title}", ""] + (signal_table(items) if items else ["No signals in this group."]) + [""]
-    lines += scope_section(doc) + retest_section(doc)
+    lines += scope_section(doc) + probe_section(doc) + retest_section(doc)
     lines += ["## Faults", ""] + (fault_table(doc["faults"]) if doc["faults"] else ["No faults."]) + [""]
     lines += ["## Missing, stale and unknown versus measured zero", ""]
     special = [s for s in doc["signals"] if s["state_observed"] in ("missing", "stale", "unknown", "unavailable")]

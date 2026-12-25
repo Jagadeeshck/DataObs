@@ -19,6 +19,11 @@ const staticRoutes = [
   "/administration/platform",
   "/administration/system",
 ];
+// Lineage explorer with a root selected: the harness's own `orders` table and the topic its ingest job writes.
+const lineageKey = "/lineage?root=demo-asset";
+const lineageRoot = "postgres://postgres:5432:orders";
+const lineageDownstream =
+  "kafka://kafka-1:9092,kafka-2:9092,kafka-3:9092:orders.raw";
 const templates: Record<string, { list: string; keys: string[] }> = {
   "/pathways/{pathway_id}": {
     list: "/api/v1/pathways",
@@ -85,6 +90,7 @@ test("console routes render demo evidence and never leak the decoy tenant", asyn
   try {
     const targets: [string, string | null][] = [
       ...staticRoutes.map((r): [string, string | null] => [r, r]),
+      [lineageKey, `/lineage?root=${encodeURIComponent(lineageRoot)}`],
       ...(await Promise.all(
         Object.keys(templates).map(
           async (t): Promise<[string, string | null]> => [t, await discover(t)],
@@ -110,6 +116,12 @@ test("console routes render demo evidence and never leak the decoy tenant", asyn
         await page
           .waitForLoadState("networkidle", { timeout: 15_000 })
           .catch(() => undefined);
+        if (key === lineageKey)
+          await page
+            .getByRole("cell", { name: lineageDownstream })
+            .first()
+            .waitFor({ timeout: 30_000 })
+            .catch(() => undefined);
       } catch (err) {
         await page
           .screenshot({ path: join(outDir, shot), fullPage: true })
@@ -129,14 +141,20 @@ test("console routes render demo evidence and never leak the decoy tenant", asyn
         /something went wrong|failed to load|unexpected error|not found/i.test(
           text,
         );
-      const ok = (resp?.ok() ?? false) && text.length > 200 && !errored;
+      // The explorer form alone is over 200 characters, so the rooted view must also show the downstream asset.
+      const noEvidence =
+        key === lineageKey && !text.includes(lineageDownstream);
+      const ok =
+        (resp?.ok() ?? false) && text.length > 200 && !errored && !noEvidence;
       results[key] = {
         ok,
         reason: ok
           ? "rendered content"
           : errored
             ? "error state shown"
-            : "empty or minimal page",
+            : noEvidence
+              ? "lineage for the selected root does not show the downstream asset"
+              : "empty or minimal page",
         northstar: /northstar/i.test(text),
         screenshot: shot,
         url,

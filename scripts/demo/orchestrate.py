@@ -1,4 +1,5 @@
-"""Run signal verification and fault injection, write results.json. DataObs is only read; the harness changes its own pipeline.
+"""Run signal verification and fault injection, write results.json. The harness changes its own pipeline; in DataObs it
+only reads, apart from the route probes' own lineage events and impact analysis (verify/routes.py).
 
 python -m scripts.demo.orchestrate --profile reduced --out scripts/demo/run-output/results.json [--dry-run]
 """
@@ -20,6 +21,7 @@ from scripts.demo.faults.injectors import Env
 from scripts.demo.lib import results
 from scripts.demo.lib.dataobs_client import DECOY, Client, poll
 from scripts.demo.verify.faults import run_fault, skipped_fault
+from scripts.demo.verify.routes import STAGING, run_route_probes
 from scripts.demo.verify.signals import (
     ROOT,
     ledger_states,
@@ -123,6 +125,7 @@ def main(argv: list[str] | None = None) -> int:
     run_id = str(uuid.uuid4())
 
     scope_controls: list[dict[str, Any]] = []
+    product_probes: list[dict[str, Any]] = []
     head_sha, head_branch = git("rev-parse", "HEAD"), git(
         "rev-parse", "--abbrev-ref", "HEAD"
     )  # once: each call forks git
@@ -153,6 +156,7 @@ def main(argv: list[str] | None = None) -> int:
             {"screenshots_dir": str(args.console_dir), "logs_dir": str(args.out.parent / "logs")},
             scope_controls,
             build_retests(matrix, sigs, fl, iso, run["ingest_profile"]),
+            product_probes,
         )
         results.write_atomic(args.out, doc)
         return doc
@@ -188,6 +192,12 @@ def main(argv: list[str] | None = None) -> int:
         ]
         by_fault = {f["id"]: f for f in matrix["faults"]}
         progress(f"signals: done ({len(signals)})")
+        # After the signals, so the probes' own lineage events cannot feed signal evidence.
+        staging = Client(
+            os.environ.get("STAGING_API_URL", "http://127.0.0.1:8082"), es_url, es_auth, environment=STAGING
+        )
+        product_probes.extend(run_route_probes(client, staging, console))
+        progress("route probes: " + ", ".join(f"{p['id']}={p['result']}" for p in product_probes))
 
         def sink_count() -> int:
             return int(

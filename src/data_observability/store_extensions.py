@@ -70,6 +70,11 @@ def memory_upsert_job(self, job):
     return self._dataobs_jobs[job_id]
 
 
+def memory_search_jobs(self, limit=1000, offset=0):
+    _ensure_memory(self)
+    return _page(self._dataobs_jobs.values(), limit, offset)
+
+
 def memory_get_job(self, job_id):
     _ensure_memory(self)
     return self._dataobs_jobs.get(job_id)
@@ -245,6 +250,14 @@ def es_upsert_job(self, job):
     return _upsert(self, "jobs", job["job_id"], job)
 
 
+def es_search_jobs(self, limit=1000, offset=0):
+    """Tenant-scoped job definitions; environment is filtered by the caller. A missing index is a measured zero."""
+    try:
+        return _search(self, "jobs", limit, offset)
+    except NotFoundError:
+        return []
+
+
 def es_get_job(self, job_id):
     return _document(self, "jobs", job_id)
 
@@ -352,6 +365,7 @@ def install_store_extensions():
         "get_dataobs_lineage_event": memory_get_lineage_event,
         "search_dataobs_lineage_events": memory_search_lineage_events,
         "upsert_dataobs_job": memory_upsert_job,
+        "search_dataobs_jobs": memory_search_jobs,
         "get_dataobs_job": memory_get_job,
         "get_dataobs_job_run": memory_get_job_run,
         "get_dataobs_lineage_edge": memory_get_lineage_edge,
@@ -368,6 +382,7 @@ def install_store_extensions():
         "get_dataobs_lineage_event": es_get_lineage_event,
         "search_dataobs_lineage_events": es_search_lineage_events,
         "upsert_dataobs_job": es_upsert_job,
+        "search_dataobs_jobs": es_search_jobs,
         "get_dataobs_job": es_get_job,
         "get_dataobs_job_run": es_get_job_run,
         "get_dataobs_lineage_edge": es_get_lineage_edge,

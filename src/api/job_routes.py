@@ -35,10 +35,9 @@ def create_job_router(service_dependency: Callable[..., Any], auth_dependency: C
     router = APIRouter(prefix="/api/v1/jobs", tags=["jobs"], dependencies=[Depends(auth_dependency)])
 
     def visible(request: Request, service: Any) -> list[dict[str, Any]]:
-        values = getattr(service.store, "_dataobs_jobs", {}).values()
         return [
             x
-            for x in values
+            for x in service.search_jobs()
             if x.get("tenant_id") == request.state.tenant_id and x.get("environment") == request.state.environment
         ]
 
@@ -90,11 +89,15 @@ def create_job_router(service_dependency: Callable[..., Any], auth_dependency: C
         job_id: str, request: Request, service: Any = Depends(service_dependency), limit: int = Query(50, ge=1, le=200)
     ):
         one(job_id, request, service)
-        values = getattr(service.store, "_dataobs_job_runs", {}).values()
+        values = service.search_job_runs(job_id=job_id, limit=limit)
         return {
-            "items": [x for x in values if x.get("job_id") == job_id and x.get("tenant_id") == request.state.tenant_id][
-                :limit
-            ]
+            "items": [
+                x
+                for x in values
+                if x.get("job_id") == job_id
+                and x.get("tenant_id") == request.state.tenant_id
+                and x.get("environment") == request.state.environment
+            ][:limit]
         }
 
     @router.get("/{job_id}/schedule")
@@ -141,7 +144,7 @@ def create_job_router(service_dependency: Callable[..., Any], auth_dependency: C
         item = one(job_id, request, service)
         runs = [
             x
-            for x in getattr(service.store, "_dataobs_job_runs", {}).values()
+            for x in service.search_job_runs(job_id=job_id, limit=1000)
             if x.get("tenant_id") == request.state.tenant_id
             and x.get("environment") == request.state.environment
             and x.get("job_id") == job_id

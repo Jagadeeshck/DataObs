@@ -76,6 +76,7 @@ def build(
     artifacts: dict[str, str],
     scope_controls: list[dict[str, Any]] | None = None,
     retests: list[dict[str, Any]] | None = None,
+    product_probes: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     run = {**run, "auth_mode": "dev-unauthenticated", "release_authorization": False, "independent_verification": False}
     run.setdefault("ingest_profile", "normal")
@@ -113,6 +114,7 @@ def build(
         "isolation": isolation,
         "scope_controls": scope_controls or [],
         "retests": retests or [],
+        "product_probes": product_probes or [],
         "gaps": gaps,
         "artifacts": artifacts,
     }

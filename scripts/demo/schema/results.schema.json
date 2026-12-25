@@ -38,6 +38,14 @@
     },
     "scope_controls": {"type": "array", "items": {"type": "object", "required": ["id", "path", "result", "tenant", "environment"]}},
     "retests": {"type": "array", "items": {"type": "object", "required": ["id", "result"]}},
+    "product_probes": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "title", "result", "note"],
+        "properties": {"result": {"enum": ["pass", "fail", "not_determined"]}}
+      }
+    },
     "gaps": {"type": "array", "items": {"type": "object", "required": ["rank", "id", "title", "owner_team", "smallest_fix", "impact"]}},
     "artifacts": {"type": "object", "required": ["screenshots_dir", "logs_dir"]}
   },

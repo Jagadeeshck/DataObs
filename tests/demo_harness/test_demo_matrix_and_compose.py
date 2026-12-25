@@ -67,6 +67,7 @@ def test_compose_model():
     for name in (
         "api",
         "api-northstar",
+        "api-staging",
         "command-center-projector",
         "kafka-observer",
         "pathway-worker",

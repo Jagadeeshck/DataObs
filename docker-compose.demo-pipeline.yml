@@ -137,6 +137,20 @@ services:
       api: {condition: service_healthy}
     <<: *hardened
     restart: unless-stopped
+  # Second environment for the lineage isolation probes: same tenant and store, its own dev-auth environment.
+  # Telemetry is off so this process cannot feed the self-telemetry signals.
+  api-staging:
+    image: dataobs-demo-api:local
+    pull_policy: never
+    profiles: [core, full]
+    environment: {<<: *dataobs-env, DATAOBS_DEVELOPMENT_ENVIRONMENT: staging, OTEL_SDK_DISABLED: "true"}
+    ports: ["127.0.0.1:8082:8080"]
+    healthcheck: {test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8080/health')"], interval: 10s, timeout: 5s, retries: 30, start_period: 60s}
+    depends_on:
+      # Start after api so the two do not race creating the same shared indices on bootstrap.
+      api: {condition: service_healthy}
+    <<: *hardened
+    restart: unless-stopped
   command-center-projector:
     image: dataobs-demo-api:local
     pull_policy: never

@@ -3,7 +3,7 @@ release: beta-1
 release_candidate: rc1
 repository: Jagadeeshck/DataObs
 target_elasticsearch_version: 9.5.7
-terminal_migration: 0042_kafka_observer_lease_mapping_fields
+terminal_migration: 0043_lineage_impact_evaluation_mapping_fields
 orchestration_model: two-phase
 capabilities:
 - capability_id: team0.identity-security

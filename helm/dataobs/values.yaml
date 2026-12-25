@@ -546,7 +546,7 @@ migrationJob:
   - -m
   - packages.elastic_store.cli
   - apply
-  terminalMigration: 0042_kafka_observer_lease_mapping_fields
+  terminalMigration: 0043_lineage_impact_evaluation_mapping_fields
   activeDeadlineSeconds: 900
   backoffLimit: 2
   ttlSecondsAfterFinished: 86400

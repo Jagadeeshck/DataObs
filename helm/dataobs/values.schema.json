@@ -1230,7 +1230,7 @@
           }
         },
         "terminalMigration": {
-          "const": "0042_kafka_observer_lease_mapping_fields"
+          "const": "0043_lineage_impact_evaluation_mapping_fields"
         }
       }
     },

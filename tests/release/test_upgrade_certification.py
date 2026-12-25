@@ -19,7 +19,7 @@ SHA = "a" * 40
 REPO = "Jagadeeshck/DataObs"
 PLATFORM_RUN = "111"
 RUN_ID, ATTEMPT = "222", "1"
-TERMINAL = "0042_kafka_observer_lease_mapping_fields"
+TERMINAL = "0043_lineage_impact_evaluation_mapping_fields"
 WORKFLOW = {
     "name": vuc.WORKFLOW_NAME,
     "run_id": RUN_ID,

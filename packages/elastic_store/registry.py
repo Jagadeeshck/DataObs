@@ -542,6 +542,12 @@ def _ensure_transform(es: Elasticsearch, definition: Any) -> None:
             raise
 
 
+def _rollover_data_stream(es: Elasticsearch, stream: str) -> None:
+    """Start a new backing index, from the current template, on a data stream that already exists."""
+    if es.indices.exists(index=stream):
+        es.indices.rollover(alias=stream)
+
+
 def _selected_migrations(through_migration_id: str | None = None) -> list[Any]:
     """Return a dependency-complete released prefix, optionally bounded by ID."""
     released = migrations()
@@ -646,6 +652,8 @@ def apply(es: Elasticsearch, *, through_migration_id: str | None = None) -> List
                 priority=250,
                 template={"settings": {"index.lifecycle.name": policy}},
             )
+        for stream in m.operations.get("data_stream_rollovers", []):
+            _rollover_data_stream(es, stream)
         doc = {
             "migration_id": m.migration_id,
             "schema_version": m.schema_version,

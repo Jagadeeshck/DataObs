@@ -7,12 +7,15 @@ Events go through the real ingest service; a fake Elasticsearch serves the resul
 import fnmatch
 import re
 import uuid
+from unittest.mock import Mock
 
 import pytest
 from elasticsearch import ConnectionError as ESConnectionError
 from elasticsearch import NotFoundError
 from fastapi.testclient import TestClient
 
+from packages.elastic_store import registry
+from packages.elastic_store.manifest import migrations
 from services.lineage_intelligence.elasticsearch_repository import ElasticsearchLineageRepository
 from src.api.app import StoreBundle, create_app
 from src.api.store import InMemoryStore
@@ -202,7 +205,35 @@ def test_impact_analysis_lists_the_downstream_asset_and_can_be_read_back(es, api
         "/impact-analyses", method="post", json={"root_asset_id": "wh:a"}, headers={"Idempotency-Key": "test-1"}
     )
     assert [item["asset_id"] for item in created["affected_assets"]] == ["wh:b"]
-    assert api(f"/impact-analyses/{created['analysis_id']}")["analysis_id"] == created["analysis_id"]
+    stored = api(f"/impact-analyses/{created['analysis_id']}")
+    assert stored == {**created, "tenant_id": "tenant-a", "environment": "prod"}
+
+
+def test_stored_impact_evaluation_fits_the_installed_data_stream_mapping(es, api):
+    """The data stream is dynamic:strict; the last migration to declare its contract wins on install."""
+    ingest(es, "tenant-a", "prod", ["a"], ["b"])
+    api("/impact-analyses", method="post", json={"root_asset_id": "wh:a"}, headers={"Idempotency-Key": "test-2"})
+    (document,) = es.indices["logs-dataobs.lineage-impact-evaluation-default"]
+    mapped: dict = {}
+    for migration in migrations():
+        contracts = migration.operations.get("data_stream_contracts", {})
+        if contract := contracts.get("logs-dataobs.lineage-impact-evaluation-*"):
+            mapped = contract["properties"]
+    assert set(document) <= set(mapped), sorted(set(document) - set(mapped))
+    assert set(document["root_entity"]) <= set(mapped["root_entity"]["properties"])
+    assert "@timestamp" in document  # required by every data stream
+    for field, value in document.items():
+        if mapped[field].get("type") == "flattened":  # objects only, not strings or nested arrays
+            values = value if isinstance(value, list) else [value]
+            assert all(isinstance(item, dict) for item in values), field
+
+
+@pytest.mark.parametrize("exists", [True, False])
+def test_migration_rolls_over_only_an_existing_impact_evaluation_stream(exists):
+    client = Mock()
+    client.indices.exists.return_value = exists
+    registry._rollover_data_stream(client, "logs-dataobs.lineage-impact-evaluation-default")
+    assert client.indices.rollover.call_count == int(exists)
 
 
 def test_elasticsearch_failure_is_not_reported_as_empty(es):

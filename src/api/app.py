@@ -8,7 +8,7 @@ import uuid
 from collections import deque
 from dataclasses import dataclass
 from datetime import datetime, timedelta
-from typing import Any, Dict, List, Literal, Optional
+from typing import Any, Callable, Dict, List, Literal, Optional
 
 import anyio
 import anyio.to_thread
@@ -48,6 +48,7 @@ from services.incident_manager.repository import VersionConflict
 from services.monitoring.elasticsearch_repository import ElasticsearchMonitorRepository
 from services.product_query import ElasticsearchConsoleRepository
 from services.product_query.path_search import search_paths
+from services.product_query.stream_repository import StreamRepository
 from services.security.audit_repository import AuditEvent
 from services.security.role_binding_repository import (
     LastAdministratorError,
@@ -1803,35 +1804,35 @@ def create_app(*, settings: AppSettings | None = None, store_bundle: StoreBundle
         return service.get_lineage(asset_id)
 
     # Kafka DSM projections deliberately expose product state, never message payloads.
-    app.state.kafka_dsm = {
-        "clusters": [],
-        "topics": [],
-        "consumer_groups": [],
-        "nodes": [],
-        "edges": [],
-        "pathways": [],
-        "slos": {},
-    }
+    def kafka_inventory_scope(
+        request: Request, repository: ElasticsearchConsoleRepository = Depends(get_console_repository)
+    ) -> Callable[..., List[Dict[str, Any]]]:
+        environment = request.state.environment
+        if not environment:
+            raise HTTPException(status_code=400, detail={"code": "environment_selection_required"})
+        return functools.partial(
+            StreamRepository(repository.es).kafka_inventory_clusters, request.state.tenant_id, environment
+        )
 
-    def tenant_items(request: Request, resource: str) -> List[Dict[str, Any]]:
-        return [
-            item for item in request.app.state.kafka_dsm[resource] if item.get("tenant_id") == request.state.tenant_id
-        ]
-
+    # Plain "def" handlers: the Elasticsearch client is synchronous, so FastAPI runs them off the event loop.
     @app.get("/api/v1/kafka/clusters", dependencies=[Depends(require_auth)])
-    async def kafka_clusters(request: Request, limit: int = Query(100, ge=1, le=1000), cursor: int = Query(0, ge=0)):
-        items = sorted(tenant_items(request, "clusters"), key=lambda item: item["id"])
-        return {
-            "items": items[cursor : cursor + limit],
-            "next_cursor": cursor + limit if cursor + limit < len(items) else None,
-        }
+    def kafka_clusters(
+        limit: int = Query(100, ge=1, le=1000),
+        cursor: int = Query(0, ge=0),
+        clusters: Callable[..., List[Dict[str, Any]]] = Depends(kafka_inventory_scope),
+    ):
+        # Offset paging is bounded by the Elasticsearch result window.
+        if cursor >= 10_000:
+            raise HTTPException(status_code=400, detail={"code": "cursor_out_of_range"})
+        items = clusters(size=min(limit + 1, 10_000 - cursor), offset=cursor)
+        return {"items": items[:limit], "next_cursor": cursor + limit if len(items) > limit else None}
 
     @app.get("/api/v1/kafka/clusters/{cluster_id}", dependencies=[Depends(require_auth)])
-    async def kafka_cluster(cluster_id: str, request: Request):
-        item = next((item for item in tenant_items(request, "clusters") if item["id"] == cluster_id), None)
-        if not item:
+    def kafka_cluster(cluster_id: str, clusters: Callable[..., List[Dict[str, Any]]] = Depends(kafka_inventory_scope)):
+        items = clusters(cluster_id=cluster_id, size=1)
+        if not items:
             raise HTTPException(status_code=404, detail="Kafka cluster not found")
-        return item
+        return items[0]
 
     @app.get("/api/data-observability/assets/{asset_id:path}/health", dependencies=[Depends(require_auth)])
     async def dataobs_get_health(

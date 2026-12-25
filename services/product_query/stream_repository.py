@@ -3,7 +3,7 @@ from __future__ import annotations
 from datetime import datetime, timedelta, timezone
 from typing import Any, Literal
 
-from elasticsearch import Elasticsearch
+from elasticsearch import Elasticsearch, NotFoundError
 
 from .filters import isolation_filters
 
@@ -282,6 +282,35 @@ class StreamRepository:
         )
         hits = response["hits"]["hits"]
         return hits[0].get("_source", {}) if hits else None
+
+    def kafka_inventory_clusters(
+        self, tenant: str, environment: str, *, cluster_id: str | None = None, size: int = 100, offset: int = 0
+    ) -> list[dict[str, Any]]:
+        """Read the Kafka observer's cluster projection for one tenant and environment.
+
+        A missing index is an empty result. Every other Elasticsearch failure, including a partial shard
+        failure, propagates so that unavailable storage never reads as "no clusters".
+        """
+        filters = isolation_filters(tenant, environment)
+        if cluster_id is not None:
+            # cluster_id is mapped as a keyword without a ".keyword" subfield.
+            filters.append({"term": {"cluster_id": cluster_id}})
+        try:
+            response = self.es.search(
+                index=STREAM_ALIASES["clusters"],
+                from_=offset,
+                size=size,
+                query={"bool": {"filter": filters}},
+                sort=[{"cluster_id": "asc"}],
+                source=["tenant_id", "environment", *CLUSTER_SAFE_SOURCE],
+                allow_partial_search_results=False,
+                request_timeout=self.timeout,
+            )
+        except NotFoundError as exc:
+            if exc.error != "index_not_found_exception":
+                raise
+            return []
+        return [hit["_source"] | {"id": hit["_source"]["cluster_id"]} for hit in response["hits"]["hits"]]
 
     def get_connector(self, connector_id: str, tenant: str, environment: str) -> dict[str, Any] | None:
         return self.get("connectors", connector_id, tenant, environment)

@@ -1230,7 +1230,7 @@
           }
         },
         "terminalMigration": {
-          "const": "0041_privileged_access_grants"
+          "const": "0042_kafka_observer_lease_mapping_fields"
         }
       }
     },

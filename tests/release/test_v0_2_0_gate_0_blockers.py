@@ -127,7 +127,7 @@ def test_backup_restore_evidence_validator_is_fail_closed(tmp_path: Path):
         "duration_seconds": 60.0,
         "status": "pass",
         "elasticsearch_version": "9.5.7",
-        "terminal_migration": "0041_privileged_access_grants",
+        "terminal_migration": "0042_kafka_observer_lease_mapping_fields",
         "tenant_isolation": "pass",
         "redaction_status": "pass",
         "resources": {"dataobs-incidents-v1": {"count": 2, "sha256": "a" * 64}},

@@ -1,5 +1,5 @@
 schema_version: "1"
-terminal_migration: 0041_privileged_access_grants
+terminal_migration: 0042_kafka_observer_lease_mapping_fields
 compatibility: application-backward-compatible
 notes: >-
   The terminal migration additively maps the OpenLineage ingest flat fields (event_id, content_fingerprint,

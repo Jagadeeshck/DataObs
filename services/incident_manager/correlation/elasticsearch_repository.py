@@ -9,8 +9,8 @@ from .contracts import CorrelationDecision, CorrelationGroup
 from .repository import MAX_CANDIDATES, MAX_PAGE_SIZE, CorrelationRepository, DeferredEvaluation, StoredGroup
 from .storage import decision_to_api, decision_to_document, document_to_decision, document_to_group, group_to_document
 
-GROUP_ALIAS = "dataobs-incident-correlations-write"
-GROUP_READ_ALIAS = "dataobs-incident-correlations-read"
+GROUP_ALIAS = "dataobs-incident-correlations-v1-write"
+GROUP_READ_ALIAS = "dataobs-incident-correlations-v1-read"
 EVENT_STREAM = "logs-dataobs.correlation_event-default"
 EVENT_PATTERN = "logs-dataobs.correlation_event-*"
 

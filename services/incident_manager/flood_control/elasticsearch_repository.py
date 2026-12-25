@@ -8,8 +8,8 @@ from .contracts import FloodDecision
 from .repository import FloodRepository, NotificationDecision, StoredFlood
 from .storage import document_to_flood, flood_to_document
 
-FLOOD_ALIAS = "dataobs-incident-suppressions-write"
-FLOOD_READ_ALIAS = "dataobs-incident-suppressions-read"
+FLOOD_ALIAS = "dataobs-incident-suppressions-v1-write"
+FLOOD_READ_ALIAS = "dataobs-incident-suppressions-v1-read"
 STREAM = "logs-dataobs.incident_suppression-default"
 PATTERN = "logs-dataobs.incident_suppression-*"
 

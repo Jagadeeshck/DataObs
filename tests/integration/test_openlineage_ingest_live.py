@@ -212,3 +212,68 @@ def test_two_tenants_one_app_are_isolated_live(monkeypatch):
         assert _count(es, f"dataobs-job-runs-v1-{tenant}", tenant) == 1
         assert _count(es, f"dataobs-lineage-edges-v1-{tenant}", tenant) == 1
         assert _count(es, "logs-dataobs.openlineage-default", tenant) == 1
+
+
+def test_lineage_explorer_reads_the_ingested_edges_live(monkeypatch):
+    """Proves the real mappings accept the sort and the `.keyword` filters the lineage repository uses."""
+    from dataclasses import replace
+
+    from elasticsearch import Elasticsearch
+
+    from packages.elastic_store.registry import apply
+    from src.security.roles import permissions_for_roles
+
+    password = os.getenv("DATAOBS_OL_ES_PASSWORD")
+    es = Elasticsearch(
+        os.environ["DATAOBS_OL_ES_URL"],
+        basic_auth=(os.getenv("DATAOBS_OL_ES_USER", "elastic"), password) if password else None,
+    )
+    apply(es)
+    suffix = uuid.uuid4().hex[:8]
+    tenant = f"olive-l-{suffix}"
+    client = _app(monkeypatch, tenant)
+    roles = frozenset({"platform_admin"})  # reading lineage needs more than the ingest permission
+    client.app.state.authenticator.authenticate.return_value = replace(
+        _principal(tenant), roles=roles, permissions=permissions_for_roles(roles)
+    )
+    headers = {"X-DataObs-Tenant": tenant, "X-DataObs-Environment": "prod"}
+    a, b, c = (f"ln{suffix}:{name}" for name in "abc")
+    run_id = str(uuid.uuid4())
+
+    def get(path, **kwargs):
+        response = client.get(f"/api/v1/lineage{path}", headers=headers, **kwargs)
+        assert response.status_code == 200, (path, response.text)
+        return response.json()
+
+    empty_paths = (f"/assets/{a}/graph", f"/assets/{a}/columns/id", "/jobs/none", f"/runs/{run_id}")
+    for path in empty_paths:  # nothing ingested: the tenant indices do not exist yet
+        assert get(path)["data_status"] == "missing", path
+
+    def dataset(asset_id, facets=None):
+        namespace, name = asset_id.split(":")
+        return {"namespace": namespace, "name": name, "facets": facets or {}}
+
+    for source, target in ((a, b), (b, c)):
+        namespace, name = source.split(":")
+        columns = {"fields": {"id": {"inputFields": [{"namespace": namespace, "name": name, "field": "id"}]}}}
+        event = {
+            "eventId": str(uuid.uuid4()),
+            "eventType": "COMPLETE",
+            "eventTime": "2026-07-08T00:05:00Z",
+            "producer": "https://dataobs.example/openlineage/live-lineage-read",
+            "run": {"runId": run_id},
+            "job": {"namespace": "dbt", "name": f"job_{name}_{suffix}"},
+            "inputs": [dataset(source)],
+            "outputs": [dataset(target, {"columnLineage": columns})],
+        }
+        response = client.post("/api/v1/openlineage/events", json=event, headers=headers)
+        assert response.status_code == 202, response.text
+
+    graph = get(f"/assets/{a}/graph?depth=2")
+    assert {(e["source_asset_id"], e["target_asset_id"]) for e in graph["edges"]} == {(a, b), (b, c)}
+    assert graph["data_status"] == "available" and graph["warnings"]
+    assert len(get(f"/assets/{a}/graph?depth=1")["edges"]) == 1
+    assert get("/path", params={"source_asset_id": a, "target_asset_id": c})["paths"] == [[a, b, c]]
+    assert {e["level"] for e in get(f"/assets/{a}/columns/id")["edges"]} == {"column"}
+    assert len(get(f"/jobs/{graph['edges'][0]['job_id']}")["edges"]) == 1
+    assert len(get(f"/runs/{run_id}")["edges"]) == 2

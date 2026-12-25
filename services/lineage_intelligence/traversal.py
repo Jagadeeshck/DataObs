@@ -69,6 +69,8 @@ def traverse(
                     nodes.append({"id": target, "asset_id": target, "depth": depth + 1})
                     queue.append((target, depth + 1, target_path))
     warnings = ("bounded graph is partial; do not interpret it as a complete blast radius",) if truncated else ()
+    if edges:
+        warnings = (*warnings, *repository.edge_warnings)
     return TraversalResult(
         tuple(nodes),
         tuple(asdict(e) for e in sorted(edges.values(), key=lambda x: x.edge_id)),

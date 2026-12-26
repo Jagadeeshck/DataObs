@@ -76,6 +76,7 @@ from src.core.pillars import PILLAR_REGISTRY
 from src.data_observability.openlineage import OpenLineageValidationError
 from src.data_observability.service import DataObservabilityService, OpenLineageConflictError
 from src.platform_lifecycle import PlatformLifecycleService
+from src.platform_operations.elasticsearch_health import ElasticsearchHealthProbe
 from src.platform_operations.health import Criticality, HealthCheck, HealthState, aggregate
 from src.platform_operations.slo import evaluate_error_budget
 from src.platform_operations.supportability import (
@@ -1146,6 +1147,19 @@ def create_app(*, settings: AppSettings | None = None, store_bundle: StoreBundle
         )
         return payload
 
+    es_health_probe = ElasticsearchHealthProbe()
+
+    async def _es_state(request: Request) -> Dict[str, str]:
+        # Cluster-wide health is not tenant data: only platform administrators get the measured state.
+        if Permission.PLATFORM_ADMIN not in request.state.principal.permissions:
+            return {"state": "unknown", "reason_code": "platform_scope_required"}
+        factory = (
+            (lambda: make_es_client(resolved_settings))
+            if resolved_settings.store_backend.lower() == "elasticsearch"
+            else None
+        )
+        return await anyio.to_thread.run_sync(es_health_probe.check, factory)
+
     @app.get("/api/v1/platform/{section}", dependencies=[Depends(require_auth)], tags=["platform-operations"])
     async def platform_operations(section: str, request: Request) -> Dict[str, Any]:
         if section not in {
@@ -1170,7 +1184,7 @@ def create_app(*, settings: AppSettings | None = None, store_bundle: StoreBundle
         if section == "support":
             payload = support_view()
         elif section == "diagnostics":
-            payload = diagnostic_view()
+            payload = diagnostic_view(await _es_state(request))
         elif section == "configuration":
             payload = configuration_view(
                 {
@@ -1208,7 +1222,12 @@ def create_app(*, settings: AppSettings | None = None, store_bundle: StoreBundle
                 "support_matrix": {"state": "unvalidated"},
             }
         elif section == "components":
-            payload = {"items": [{"component": "api", "state": "healthy"}, {"component": "elasticsearch", **unknown}]}
+            payload = {
+                "items": [
+                    {"component": "api", "state": "healthy"},
+                    {"component": "elasticsearch", **await _es_state(request)},
+                ]
+            }
         elif section == "error-budgets":
             payload = {
                 "items": [

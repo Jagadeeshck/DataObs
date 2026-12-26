@@ -178,7 +178,7 @@ def support_view() -> dict[str, Any]:
     }
 
 
-def diagnostic_view() -> dict[str, Any]:
+def diagnostic_view(elasticsearch: dict[str, str] | None = None) -> dict[str, Any]:
     now = datetime.now(UTC).isoformat()
     definitions = (
         ("application_identity", "healthy", "SEV4", "APPLICATION_IDENTITY_AVAILABLE", "NONE"),
@@ -208,6 +208,15 @@ def diagnostic_view() -> dict[str, Any]:
         }
         for i, state, severity, reason, remediation in definitions
     ]
+    if elasticsearch is not None:
+        severity_by_state = {"healthy": "SEV4", "degraded": "SEV3", "unhealthy": "SEV1"}
+        for check in checks:
+            if check["id"] == "elasticsearch_connectivity":
+                check["state"] = elasticsearch["state"]
+                check["reason_code"] = elasticsearch["reason_code"].upper()
+                check["severity"] = severity_by_state.get(elasticsearch["state"], check["severity"])
+                if elasticsearch["state"] == "healthy":
+                    check["remediation_code"] = "NONE"
     return {"state": "degraded", "checks": checks}
 
 

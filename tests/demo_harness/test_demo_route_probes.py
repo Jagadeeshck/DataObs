@@ -16,12 +16,14 @@ from scripts.demo.lib import results
 from scripts.demo.lib.dataobs_client import Client
 from scripts.demo.verify import routes
 from services.lineage_intelligence.elasticsearch_repository import ElasticsearchLineageRepository
+from services.product_query import ElasticsearchConsoleRepository
 from src.api.app import StoreBundle, create_app
 from src.api.store import InMemoryStore
 from src.config.settings import TenantSettings
 from src.security.models import Principal, TenantAccess
 from src.security.roles import permissions_for_roles
 from tests.lineage_intelligence.test_elasticsearch_edge_reads import FakeElasticsearch
+from tests.stream_360.test_kafka_cluster_read_path import _fake_es, _observe
 from tests.test_data_observability import settings
 
 ROOT = Path(__file__).parents[2]
@@ -52,7 +54,10 @@ class AppSession:
         app = create_app(settings=app_settings, store_bundle=StoreBundle(store=self.store))
         app.state.authenticator = Authenticator()
         app.state.lineage_repository = ElasticsearchLineageRepository(self.es)  # type: ignore[arg-type]
-        app.state.kafka_dsm["clusters"] = list(kafka_items)
+        kafka_es = _fake_es()  # the observer's persisted cluster projection, which /api/v1/kafka/clusters reads
+        for item in kafka_items:
+            _observe(kafka_es, item["tenant_id"], ENVIRONMENTS[0], item["id"])
+        app.state.console_repository = ElasticsearchConsoleRepository(kafka_es)
         self.http = TestClient(app)
 
     def get(self, url, headers=None, timeout=None):

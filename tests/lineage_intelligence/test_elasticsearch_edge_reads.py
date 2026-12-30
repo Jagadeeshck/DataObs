@@ -168,7 +168,7 @@ def test_tenants_stay_separate_including_the_shared_column_index(es, api):
         assert pairs(api(path, tenant="tenant-b")) == {("wh:a", "wh:mine")}
 
 
-@pytest.mark.parametrize("tenant", ["*", "tenant-a,tenant-b"])
+@pytest.mark.parametrize("tenant", ["*", "tenant-a,tenant-b", "te?nt", "a:b", "a/b", "a b", "", "../x"])
 def test_tenant_id_cannot_widen_the_index_name(es, tenant):
     with pytest.raises(ValueError):
         ElasticsearchLineageRepository(es).list_adjacent_edges(tenant, "prod", ("wh:a",), "both")  # type: ignore[arg-type]

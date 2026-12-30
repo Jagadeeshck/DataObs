@@ -3679,7 +3679,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Platform Operations */
+        /**
+         * Platform Operations
+         * @description Platform operations sections. Component and Elasticsearch health `state` values are: healthy, degraded, unhealthy, unavailable, unknown. `unknown` means not measured; `unavailable` means the probe could not reach the component.
+         */
         get: operations["platform_operations_api_v1_platform__section__get"];
         put?: never;
         post?: never;
@@ -6557,6 +6560,26 @@ export interface components {
                 [key: string]: unknown;
             }[];
         };
+        /** ErrorInfo */
+        ErrorInfo: {
+            /** Code */
+            code: string;
+            /**
+             * Details
+             * @default {}
+             */
+            details: {
+                [key: string]: unknown;
+            };
+            /** Message */
+            message: string;
+        };
+        /** ErrorResponse */
+        ErrorResponse: {
+            error: components["schemas"]["ErrorInfo"];
+            /** Request Id */
+            request_id: string;
+        };
         /** ExecutionRequestBody */
         ExecutionRequestBody: {
             /** Approval Id */
@@ -7125,7 +7148,10 @@ export interface components {
             otel_trace_id?: string | null;
             /** Score */
             score?: number | null;
-            /** Status */
+            /**
+             * Status
+             * @description Check outcome: PASS, FAIL, ERROR, WARN, or NOT_CONFIGURED. NOT_CONFIGURED means the check could not run (for example no connection) and is not a measured result.
+             */
             status?: string | null;
             /** Table */
             table?: string | null;
@@ -7633,6 +7659,17 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Storage is temporarily not accepting writes (error.code `storage_write_unavailable`). Retry the same event after the `Retry-After` interval. */
+            503: {
+                headers: {
+                    /** @description Seconds to wait before retrying the event. */
+                    "Retry-After"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };
@@ -13162,6 +13199,17 @@ export interface operations {
                     "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
+            /** @description Storage is temporarily not accepting writes (error.code `storage_write_unavailable`). Retry the same event after the `Retry-After` interval. */
+            503: {
+                headers: {
+                    /** @description Seconds to wait before retrying the event. */
+                    "Retry-After"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
         };
     };
     asset_api_v1_lineage_assets__asset_id__get: {
@@ -14509,6 +14557,17 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+            /** @description Storage is temporarily not accepting writes (error.code `storage_write_unavailable`). Retry the same event after the `Retry-After` interval. */
+            503: {
+                headers: {
+                    /** @description Seconds to wait before retrying the event. */
+                    "Retry-After"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
                 };
             };
         };

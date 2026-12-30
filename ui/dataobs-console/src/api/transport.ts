@@ -7,6 +7,7 @@ export async function read<T>(
   path: string,
   tenant: string,
   signal?: AbortSignal,
+  environment?: string,
 ): Promise<T> {
   const token = await accessToken();
   const response = await instrumentedFetch(path, {
@@ -14,6 +15,7 @@ export async function read<T>(
     credentials: "include",
     headers: {
       "X-DataObs-Tenant": tenant,
+      ...(environment ? { "X-DataObs-Environment": environment } : {}),
       "X-Request-ID": requestId(),
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
     },

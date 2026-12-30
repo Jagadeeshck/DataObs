@@ -11,6 +11,7 @@ from .models import LineageEdge
 DATASET_EDGES_PREFIX = "dataobs-lineage-edges-v1-"  # one index per tenant
 COLUMN_EDGES = "dataobs-column-lineage-edges-v1"  # shared by all tenants; the tenant_id filter isolates them
 JOB_RUNS_PREFIX = "dataobs-job-runs-v1-"  # one index per tenant
+OPENLINEAGE_DECLARED = "produces"  # written by src/data_observability/service.py for dataset edges
 RELATIONSHIP_TYPES = frozenset({"direct", "correlated", "inferred", "unknown"})
 
 
@@ -43,8 +44,10 @@ class ElasticsearchLineageRepository:
         values = {key: value for key, value in source.items() if key in allowed}
         values["evidence_refs"] = tuple(values.get("evidence_refs", ()))
         values["level"] = "column" if column else "dataset"
-        if values.get("relationship_type") not in RELATIONSHIP_TYPES:
-            values["relationship_type"] = "unknown"
+        declared = values.get("relationship_type")
+        if declared == OPENLINEAGE_DECLARED or (column and declared is None):
+            declared = "direct"  # OpenLineage ingest is the only writer of these edges; they are declared, not inferred
+        values["relationship_type"] = declared if declared in RELATIONSHIP_TYPES else "unknown"
         return LineageEdge(**values)
 
     def _search_edges(self, tenant_id: str, *, column: bool, **search: Any) -> list[LineageEdge]:

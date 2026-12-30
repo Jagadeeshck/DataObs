@@ -24,6 +24,7 @@ from scripts.release.local_evidence import LOCAL_MARKERS, MARKER_FILE
 
 ROOT = Path(__file__).resolve().parents[2]
 ROLLBACK_APPLICATION_ONLY = "application_only_no_migration_change"
+ROLLBACK_ADDITIVE_RETAINED = "application_only_additive_migrations_retained"
 ROLLBACK_UNVALIDATED = "unvalidated"
 LIMITS = [
     "kind-single-node",
@@ -43,6 +44,11 @@ def build_identity(
         "target_sha": target_sha,
         "terminal_migration": migration.get("terminal_migration"),
         "migration_count": migration.get("migration_count"),
+        **(
+            {"ordered_migration_ids": migration["ordered_migration_ids"]}
+            if "ordered_migration_ids" in migration
+            else {}
+        ),
         "registry_checksum": migration.get("registry_checksum"),
         "chart_version": str(chart["version"]),
         "chart_app_version": str(chart["appVersion"]),
@@ -52,6 +58,12 @@ def build_identity(
 
 def _passed(doc: dict[str, Any] | None, name: str) -> bool:
     return bool(doc) and any(c.get("name") == name and c.get("state") == "pass" for c in doc.get("checks", []))
+
+
+def _rollback_class(established: bool, migrations_unchanged: bool) -> str:
+    if not established:
+        return ROLLBACK_UNVALIDATED
+    return ROLLBACK_APPLICATION_ONLY if migrations_unchanged else ROLLBACK_ADDITIVE_RETAINED
 
 
 def build(
@@ -99,23 +111,11 @@ def build(
     identity = docs.get(vuc.IDENTITY_FILE, {})
     upgrade = docs.get(f"phase-{vuc.UPGRADE_PHASE}.json", {})
     details = upgrade.get("details", {}) if isinstance(upgrade.get("details"), dict) else {}
-    migrations_unchanged = (
-        bool(details)
-        and len(
-            {
-                details.get(k)
-                for k in (
-                    "terminal_migration_before",
-                    "terminal_migration_after",
-                    "terminal_migration_after_rollback",
-                    "terminal_migration_after_reupgrade",
-                    "terminal_migration_after",
-                )
-            }
-            | {identity.get("terminal_migration")}
-        )
-        == 1
+    migrations_ok = bool(details) and not vuc.migration_stage_failures(details, identity)
+    migrations_unchanged = migrations_ok and details.get("terminal_migration_before") == identity.get(
+        "terminal_migration"
     )
+    applied_by_upgrade = details.get("migrations_applied_by_upgrade") if migrations_ok else None
     object_equal = all(_passed(upgrade, f"seed object unchanged {label}") for label in vuc.LABELS)
     denied = _passed(upgrade, "seed object denied to another tenant before the upgrade") and all(
         _passed(upgrade, f"seed object denied to another tenant {label}") for label in vuc.LABELS
@@ -129,9 +129,9 @@ def build(
                 "seed object unchanged after-rollback",
             )
         )
-        and migrations_unchanged
+        and migrations_ok
     )
-    if not (migrations_unchanged and object_equal and denied):
+    if not (migrations_ok and object_equal and denied):
         reasons.append("retention, cross-tenant or migration facts are not all established")
     passed = not reasons
     candidate = {c["component"]: c for c in supply.get("components", []) if isinstance(c, dict)}
@@ -167,9 +167,11 @@ def build(
             "terminal_after": details.get("terminal_migration_after"),
             "terminal_at_sha": identity.get("terminal_migration"),
             "unchanged": migrations_unchanged,
+            "additive_forward_only": migrations_ok and not migrations_unchanged,
+            "applied_by_upgrade": applied_by_upgrade if isinstance(applied_by_upgrade, list) else [],
         },
         "retention": {"object_hash_equal": object_equal, "cross_tenant_denied_before_and_after": denied},
-        "rollback": {"classification": ROLLBACK_APPLICATION_ONLY if rollback_ok and passed else ROLLBACK_UNVALIDATED},
+        "rollback": {"classification": _rollback_class(rollback_ok and passed, migrations_unchanged)},
         "phases": {
             p: {
                 "status": docs.get(f"phase-{p}.json", {}).get("status"),

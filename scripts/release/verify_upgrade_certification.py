@@ -96,11 +96,46 @@ def required_checks() -> list[str]:
             f"tokens obtained {label}",
             f"seed object unchanged {label}",
             f"seed object denied to another tenant {label}",
-            f"terminal migration and checksums unchanged {label}",
+            f"additive forward migrations only {label}",
             f"index document counts not lower {label}",
             f"health endpoints ready {label}",
         ]
     return names
+
+
+STAGE_MESSAGE = "terminal migration changed or differs from the registry terminal at the target sha"
+AFTER_STAGES = ("terminal_migration_after", "terminal_migration_after_rollback", "terminal_migration_after_reupgrade")
+
+
+def migration_stage_failures(details: dict[str, Any], identity: dict[str, Any]) -> list[str]:
+    """Additive forward migrations only: after upgrade, rollback and re-upgrade the terminal is the target registry
+    terminal (Elasticsearch migrations are not reversed); the terminal before is that terminal or a strict registry-order
+    ancestor of it. Without the registry order in the identity only the same-terminal upgrade can pass."""
+    terminal = identity.get("terminal_migration")
+    ordered = identity.get("ordered_migration_ids")
+    failures: list[str] = []
+    if not terminal or any(details.get(k) != terminal for k in AFTER_STAGES):
+        failures.append(STAGE_MESSAGE)
+    before = details.get("terminal_migration_before")
+    if ordered is not None:
+        if (
+            not isinstance(ordered, list)
+            or not ordered
+            or len(set(ordered)) != len(ordered)
+            or not all(isinstance(i, str) for i in ordered)
+            or ordered[-1] != terminal
+        ):
+            failures.append("identity migration order is invalid or does not end at the terminal migration")
+        elif before != terminal and before not in ordered[:-1]:
+            failures.append(
+                "terminal migration before the upgrade is neither the registry terminal nor one of its ancestors"
+            )
+    elif before != terminal:
+        failures.append(STAGE_MESSAGE)
+    applied = details.get("migrations_applied_by_upgrade")
+    if applied is not None and (not isinstance(applied, list) or bool(applied) != (before != terminal)):
+        failures.append("migrations applied by the upgrade are inconsistent with the terminal before and after")
+    return list(dict.fromkeys(failures))
 
 
 def sha256_file(path: Path) -> str:
@@ -252,17 +287,7 @@ def verify(
             failures.append("target version differs from the chart version at the target sha")
         if details.get("target_sha") != target_sha:
             failures.append("phase details are bound to a different sha")
-        stages = [
-            details.get(k)
-            for k in (
-                "terminal_migration_before",
-                "terminal_migration_after",
-                "terminal_migration_after_rollback",
-                "terminal_migration_after_reupgrade",
-            )
-        ]
-        if not terminal or any(s != terminal for s in stages):
-            failures.append("terminal migration changed or differs from the registry terminal at the target sha")
+        failures += migration_stage_failures(details, identity if isinstance(identity, dict) else {})
         revisions = [
             details.get(k)
             for k in ("revision_before", "revision_after", "revision_after_rollback", "revision_after_reupgrade")

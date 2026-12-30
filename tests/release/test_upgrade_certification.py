@@ -196,6 +196,8 @@ def test_passing_bundle_verifies_and_certifies(bundle: Bundle) -> None:
         "terminal_after": TERMINAL,
         "terminal_at_sha": TERMINAL,
         "unchanged": True,
+        "additive_forward_only": False,
+        "applied_by_upgrade": [],
     }
     assert document["retention"] == {"object_hash_equal": True, "cross_tenant_denied_before_and_after": True}
     assert document["rollback"]["classification"] == "application_only_no_migration_change"
@@ -519,3 +521,66 @@ def test_cli_roundtrip_and_identity(bundle: Bundle, tmp_path: Path) -> None:
     )
     assert json.loads((out / "upgrade-certification.json").read_text())["status"] == "pass"
     assert upgrade_source.load(SOURCE_PATH)
+
+
+ORDERED = ["0040_x", "0041_privileged_access_grants", "0042_observer_lease_mapping", TERMINAL]
+
+
+def _additive(bundle: Bundle, before: str = ORDERED[1]) -> None:
+    bundle.identity["ordered_migration_ids"] = ORDERED
+    bundle.details["terminal_migration_before"] = before
+    bundle.details["migrations_applied_by_upgrade"] = ORDERED[ORDERED.index(before) + 1 :]
+
+
+def test_additive_upgrade_0041_to_0043_verifies_and_is_classified(bundle: Bundle) -> None:
+    _additive(bundle)
+    verification = bundle.verify()
+    assert verification["failures"] == [] and verification["status"] == "pass"
+    document = bundle.certify(verification)
+    assert document["status"] == "pass"
+    assert document["migrations"]["unchanged"] is False
+    assert document["migrations"]["additive_forward_only"] is True
+    assert document["migrations"]["applied_by_upgrade"] == ORDERED[2:]
+    assert document["rollback"]["classification"] == "application_only_additive_migrations_retained"
+
+
+def test_same_terminal_upgrade_with_registry_order_keeps_the_old_class(bundle: Bundle) -> None:
+    bundle.identity["ordered_migration_ids"] = ORDERED
+    bundle.details["migrations_applied_by_upgrade"] = []
+    document = bundle.certify(bundle.verify())
+    assert document["migrations"]["unchanged"] is True and document["migrations"]["additive_forward_only"] is False
+    assert document["rollback"]["classification"] == "application_only_no_migration_change"
+
+
+@pytest.mark.parametrize(
+    "stage", ["terminal_migration_after", "terminal_migration_after_rollback", "terminal_migration_after_reupgrade"]
+)
+def test_additive_upgrade_requires_the_target_terminal_after_every_stage(bundle: Bundle, stage: str) -> None:
+    _additive(bundle)
+    bundle.details[stage] = ORDERED[2]
+    _expect_fail(bundle.verify(), "terminal migration changed")
+
+
+@pytest.mark.parametrize("before", ["0099_unknown", "0044_beyond_the_terminal", None])
+def test_before_must_be_a_registry_ancestor(bundle: Bundle, before) -> None:
+    _additive(bundle)
+    bundle.details["terminal_migration_before"] = before
+    _expect_fail(bundle.verify(), "neither the registry terminal nor one of its ancestors")
+
+
+def test_applied_list_must_agree_with_the_terminals(bundle: Bundle) -> None:
+    _additive(bundle)
+    bundle.details["migrations_applied_by_upgrade"] = []
+    _expect_fail(bundle.verify(), "inconsistent")
+
+
+def test_registry_order_must_end_at_the_terminal(bundle: Bundle) -> None:
+    _additive(bundle)
+    bundle.identity["ordered_migration_ids"] = ORDERED[:-1]
+    _expect_fail(bundle.verify(), "migration order is invalid")
+
+
+def test_additive_phase_check_name_is_required(bundle: Bundle) -> None:
+    _additive(bundle)
+    bundle.upgrade_checks = [c for c in bundle.upgrade_checks if c != "additive forward migrations only after-upgrade"]
+    _expect_fail(bundle.verify(), "additive forward migrations only after-upgrade")

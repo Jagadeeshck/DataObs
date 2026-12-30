@@ -286,10 +286,19 @@ class StreamRepository:
     def kafka_inventory_clusters(
         self, tenant: str, environment: str, *, cluster_id: str | None = None, size: int = 100, offset: int = 0
     ) -> list[dict[str, Any]]:
+        """Cluster documents only; a missing projection is indistinguishable from empty here (see the status read)."""
+        return self.kafka_inventory_clusters_with_status(
+            tenant, environment, cluster_id=cluster_id, size=size, offset=offset
+        )[0]
+
+    def kafka_inventory_clusters_with_status(
+        self, tenant: str, environment: str, *, cluster_id: str | None = None, size: int = 100, offset: int = 0
+    ) -> tuple[list[dict[str, Any]], bool]:
         """Read the Kafka observer's cluster projection for one tenant and environment.
 
-        A missing index is an empty result. Every other Elasticsearch failure, including a partial shard
-        failure, propagates so that unavailable storage never reads as "no clusters".
+        Returns ``(clusters, projection_missing)``. A missing index returns ``([], True)`` so callers can report
+        "not collected" instead of an observed empty result. Every other Elasticsearch failure, including a
+        partial shard failure, propagates so that unavailable storage never reads as "no clusters".
         """
         filters = isolation_filters(tenant, environment)
         if cluster_id is not None:
@@ -309,8 +318,8 @@ class StreamRepository:
         except NotFoundError as exc:
             if exc.error != "index_not_found_exception":
                 raise
-            return []
-        return [hit["_source"] | {"id": hit["_source"]["cluster_id"]} for hit in response["hits"]["hits"]]
+            return [], True
+        return [hit["_source"] | {"id": hit["_source"]["cluster_id"]} for hit in response["hits"]["hits"]], False
 
     def get_connector(self, connector_id: str, tenant: str, environment: str) -> dict[str, Any] | None:
         return self.get("connectors", connector_id, tenant, environment)

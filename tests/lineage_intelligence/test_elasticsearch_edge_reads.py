@@ -253,7 +253,8 @@ def test_multi_environment_principal_must_select_an_environment_header(es):
     app.state.lineage_repository = ElasticsearchLineageRepository(es)  # type: ignore[arg-type]
     client = TestClient(app)
     url = "/api/v1/lineage/assets/wh:a/graph"
-    auth = {"Authorization": "Bearer tenant-a"}
+    tenant = "tenant-a"
+    auth = {"Authorization": f"Bearer {tenant}"}
     missing = client.get(url, headers=auth)
     assert missing.status_code >= 400 and "environment_selection_required" in missing.text
     for selected in (

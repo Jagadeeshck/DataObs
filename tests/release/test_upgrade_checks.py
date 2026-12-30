@@ -97,3 +97,48 @@ def test_only_terminating_pods_for_a_component_is_a_mismatch():
     leaving["metadata"]["deletionTimestamp"] = "2026-12-17T13:00:00Z"
     pods = {"items": [_pod(c, d) for c, d in D.items() if c != "api"] + [leaving]}
     assert uc.digest_mismatches(uc.running_digests(pods), _chain(**D)) == ["api"]
+
+
+REG = ["0040_a", "0041_b", "0042_c", "0043_d"]
+
+
+def _applied(*ids, **override):
+    return {i: override.get(i, f"sum-{i}") for i in ids}
+
+
+def test_additive_upgrade_0041_to_0043_passes():
+    assert uc.additive_forward_violations(_applied(*REG[:2]), _applied(*REG), REG) == []
+
+
+def test_same_terminal_upgrade_still_passes():
+    assert uc.additive_forward_violations(_applied(*REG), _applied(*REG), REG) == []
+
+
+def test_changed_prior_checksum_fails():
+    after = _applied(*REG, **{"0041_b": "other"})
+    assert any("0041_b" in p for p in uc.additive_forward_violations(_applied(*REG[:2]), after, REG))
+
+
+def test_removed_prior_migration_fails():
+    after = _applied("0040_a", "0042_c", "0043_d")
+    assert any("0041_b" in p for p in uc.additive_forward_violations(_applied(*REG[:2]), after, REG))
+
+
+def test_target_terminal_not_reached_fails():
+    assert any("not applied" in p for p in uc.additive_forward_violations(_applied(*REG[:2]), _applied(*REG[:3]), REG))
+
+
+def test_unknown_migration_fails():
+    extra = _applied(*REG, **{})
+    extra["0044_x"] = "z"
+    assert any("0044_x" in p for p in uc.additive_forward_violations(_applied(*REG[:2]), extra, REG))
+    assert any("0099_y" in p for p in uc.additive_forward_violations(_applied(*REG[:2], "0099_y"), _applied(*REG), REG))
+
+
+def test_a_gap_or_reordered_before_set_fails():
+    gap = _applied("0040_a", "0042_c")
+    assert any("leading run" in p for p in uc.additive_forward_violations(gap, _applied(*REG), REG))
+
+
+def test_empty_registry_fails():
+    assert uc.additive_forward_violations({}, {}, [])

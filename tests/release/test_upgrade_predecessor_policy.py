@@ -531,3 +531,48 @@ def test_validator_rejects_an_earlier_predecessor_without_its_own_path(repo: Pat
         "\n".join(line for line in text.splitlines() if "source: 1.0.0, target: 1.0.1" not in line) + "\n"
     )
     assert any("earlier predecessor 1.0.0" in e for e in _errors(repo))
+
+
+def _additive(e: dict[str, Any]) -> None:
+    e["migrations"] = {
+        "unchanged": False,
+        "additive_forward_only": True,
+        "terminal_before": "0041_a",
+        "terminal_at_sha": "0043_c",
+    }
+    e["rollback"]["classification"] = "application_only_additive_migrations_retained"
+
+
+@pytest.mark.parametrize(
+    ("mutate", "needle"),
+    [
+        (
+            lambda e: (_additive(e), e["rollback"].update(classification="application_only_no_migration_change")),
+            "migrations ran",
+        ),
+        (
+            lambda e: e["rollback"].update(classification="application_only_additive_migrations_retained"),
+            "no migration ran",
+        ),
+        (
+            lambda e: e["migrations"].update(unchanged=True, terminal_before="0041_a", terminal_at_sha="0043_c"),
+            "terminal moved",
+        ),
+        (lambda e: e["migrations"].update(unchanged=False), "migrations"),
+    ],
+)
+def test_rollback_class_must_match_whether_migrations_ran(repo: Path, mutate, needle) -> None:
+    evidence = _evidence(repo)
+    mutate(evidence)
+    epath, vpath = _write(repo, evidence)
+    with pytest.raises(rec.RecordError) as error:
+        _record(repo, epath, vpath)
+    assert needle in str(error.value)
+
+
+def test_additive_evidence_is_accepted_and_the_class_validates(repo: Path) -> None:
+    evidence = _evidence(repo)
+    _additive(evidence)
+    epath, vpath = _write(repo, evidence)
+    _record(repo, epath, vpath)
+    assert "application_only_additive_migrations_retained" in policy.ROLLBACK_CLASSES

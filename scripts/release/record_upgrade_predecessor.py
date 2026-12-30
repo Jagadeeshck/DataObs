@@ -95,8 +95,18 @@ def check_evidence(
     ):
         reasons.append("source does not match the pinned release source")
     migrations = evidence.get("migrations", {})
-    if migrations.get("unchanged") is not True:
-        reasons.append("migrations are not established as unchanged")
+    classification = evidence.get("rollback", {}).get("classification")
+    unchanged = migrations.get("unchanged")
+    if unchanged is True:
+        if migrations.get("terminal_before") != migrations.get("terminal_at_sha"):
+            reasons.append("migrations claimed unchanged but the terminal moved")
+        if classification == "application_only_additive_migrations_retained":
+            reasons.append("additive migrations class recorded although no migration ran")
+    elif unchanged is False and migrations.get("additive_forward_only") is True:
+        if classification == "application_only_no_migration_change":
+            reasons.append("no-migration-change class recorded although migrations ran")
+    else:
+        reasons.append("migrations are not established as unchanged or additive forward only")
     retention = evidence.get("retention", {})
     if (
         retention.get("object_hash_equal") is not True

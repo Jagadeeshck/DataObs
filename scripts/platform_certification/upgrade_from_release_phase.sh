@@ -171,6 +171,7 @@ json.dump({
     "chart_digest_source": pulled,
     "revision_before": int(r0), "revision_after": int(r1), "revision_after_rollback": int(r2), "revision_after_reupgrade": int(r3),
     "terminal_migration_before": seed.get("terminal_migration"),
+    "migrations_applied_by_upgrade": after("after-upgrade").get("migrations_applied_by_upgrade"),
     "terminal_migration_after": after("after-upgrade").get("terminal_migration_after"),
     "terminal_migration_after_rollback": after("after-rollback").get("terminal_migration_after"),
     "terminal_migration_after_reupgrade": after("after-reupgrade").get("terminal_migration_after"),

@@ -22,7 +22,11 @@ UPGRADE_WORKFLOW = "team-0-upgrade-certification-v1.yml"
 UPGRADE_ARTIFACT = "team-0-upgrade-certification-v1-evidence"
 CERTIFIED = "supported_predecessor_certified"
 NO_PREDECESSOR = "no_supported_predecessor"
-ROLLBACK_CLASSES = {"application_only_no_migration_change", "unvalidated"}
+ROLLBACK_CLASSES = {
+    "application_only_no_migration_change",
+    "application_only_additive_migrations_retained",
+    "unvalidated",
+}
 EVIDENCE_KEYS = {
     "workflow",
     "artifact",

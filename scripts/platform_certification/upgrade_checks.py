@@ -63,6 +63,30 @@ def migration_drift(before: dict[str, str], after: dict[str, str]) -> list[str]:
     return sorted(m for m, checksum in before.items() if after.get(m) != checksum)
 
 
+def additive_forward_violations(before: dict[str, str], after: dict[str, str], registry_ids: list[str]) -> list[str]:
+    """Why an upgrade is not "additive forward migrations only" (empty list means it is).
+
+    ``registry_ids`` is the executable registry order of the target. Every migration applied before must still be applied
+    with an identical checksum; the applied set before must be a leading run of the registry (a missing, reordered or
+    unknown id fails); the applied set after must be exactly the registry, so its terminal is the target terminal.
+    """
+    if not registry_ids:
+        return ["the target migration registry is empty"]
+    problems = [f"applied migration changed or disappeared: {m}" for m in migration_drift(before, after)]
+    problems += [
+        f"applied before the upgrade but not in the target registry: {m}"
+        for m in sorted(set(before) - set(registry_ids))
+    ]
+    problems += [f"applied after but not in the target registry: {m}" for m in sorted(set(after) - set(registry_ids))]
+    leading = set(registry_ids[: len(before)])
+    if before and set(before) != leading:
+        problems.append("migrations applied before the upgrade are not a leading run of the registry order")
+    missing = [m for m in registry_ids if m not in after]
+    if missing:
+        problems.append(f"target registry migrations not applied: {missing}")
+    return problems
+
+
 def cross_tenant_denied(status: int, text: str) -> bool:
     return status == 403 and error_code(text) == "tenant_access_denied"
 
@@ -225,18 +249,25 @@ def verify(env: dict[str, Any], api_url: str, rec: Any, work_dir: Path, label: s
     rec.run(f"seed object denied to another tenant {label}", denied)
 
     def migrations() -> str:
+        from packages.elastic_store.manifest import migrations as registry
+
+        registry_ids = [m.migration_id for m in registry()]
         after = applied_migrations(env)
         out["migrations_after"] = after
         out["terminal_migration_after"] = terminal_migration(after)
-        drift = migration_drift(state["migrations"], after)
-        require(not drift, f"applied migrations changed or disappeared: {drift}")
+        problems = additive_forward_violations(state["migrations"], after, registry_ids)
+        require(not problems, "; ".join(problems))
         require(
-            out["terminal_migration_after"] == state["terminal_migration"],
-            f"terminal migration moved from {state['terminal_migration']} to {out['terminal_migration_after']}",
+            out["terminal_migration_after"] == registry_ids[-1],
+            f"terminal migration {out['terminal_migration_after']} is not the target registry terminal {registry_ids[-1]}",
         )
-        return f"terminal {out['terminal_migration_after']}, checksums unchanged"
+        out["migrations_applied_by_upgrade"] = [m for m in registry_ids if m not in state["migrations"]]
+        return (
+            f"terminal {out['terminal_migration_after']}, prior checksums identical, "
+            f"{len(out['migrations_applied_by_upgrade'])} additive migration(s) since the seed"
+        )
 
-    rec.run(f"terminal migration and checksums unchanged {label}", migrations)
+    rec.run(f"additive forward migrations only {label}", migrations)
 
     def counts() -> str:
         after = index_counts(env)

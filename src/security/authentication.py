@@ -9,6 +9,7 @@ from .errors import SecurityError
 from .models import Principal, TenantAccess
 from .oidc import OIDCValidator
 from .roles import permissions_for_roles
+from .tenant_context import IDENTIFIER
 
 
 def _strings(value: Any, claim: str) -> frozenset[str]:
@@ -17,6 +18,12 @@ def _strings(value: Any, claim: str) -> frozenset[str]:
     if not isinstance(value, list) or not all(isinstance(item, str) and item for item in value):
         raise SecurityError("mandatory_claim_malformed", f"Configured {claim} claim is malformed")
     return frozenset(value)
+
+
+def _identifier(value: str, what: str, *, allow_wildcard: bool = False) -> str:
+    if (allow_wildcard and value == "*") or IDENTIFIER.fullmatch(value):
+        return value
+    raise SecurityError("mandatory_claim_malformed", f"Configured tenant claim contains an invalid {what}")
 
 
 def principal_from_claims(claims: dict[str, Any], settings: AuthSettings) -> Principal:
@@ -31,9 +38,15 @@ def principal_from_claims(claims: dict[str, Any], settings: AuthSettings) -> Pri
     access: set[TenantAccess] = set()
     for entry in access_claim:
         if isinstance(entry, str):
-            access.add(TenantAccess(entry, frozenset()))
+            access.add(TenantAccess(_identifier(entry, "tenant id", allow_wildcard=True), frozenset()))
         elif isinstance(entry, dict) and isinstance(entry.get("tenant_id"), str):
-            access.add(TenantAccess(entry["tenant_id"], _strings(entry.get("environments", []), "environments")))
+            environments = _strings(entry.get("environments", []), "environments")
+            access.add(
+                TenantAccess(
+                    _identifier(entry["tenant_id"], "tenant id", allow_wildcard=True),
+                    frozenset(_identifier(env, "environment id") for env in environments),
+                )
+            )
         else:
             raise SecurityError("mandatory_claim_malformed", "Configured tenant claim is malformed")
     acr = claims.get("acr")

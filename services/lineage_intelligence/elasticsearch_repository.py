@@ -5,6 +5,8 @@ from typing import Any
 
 from elasticsearch import Elasticsearch, NotFoundError
 
+from src.security.tenant_context import IDENTIFIER
+
 from .models import LineageEdge
 
 # The indices OpenLineage ingest writes (see src/data_observability/store_extensions.py).
@@ -34,8 +36,8 @@ class ElasticsearchLineageRepository:
 
     @staticmethod
     def _tenant_index(prefix: str, tenant_id: str) -> str:
-        if "*" in tenant_id or "," in tenant_id:
-            raise ValueError("tenant ID cannot address more than one index")
+        if not isinstance(tenant_id, str) or not IDENTIFIER.fullmatch(tenant_id):
+            raise ValueError("tenant ID is not a valid single-index identifier")
         return f"{prefix}{tenant_id}"
 
     @staticmethod
@@ -52,7 +54,8 @@ class ElasticsearchLineageRepository:
 
     def _search_edges(self, tenant_id: str, *, column: bool, **search: Any) -> list[LineageEdge]:
         try:
-            index = COLUMN_EDGES if column else self._tenant_index(DATASET_EDGES_PREFIX, tenant_id)
+            tenant_index = self._tenant_index(DATASET_EDGES_PREFIX, tenant_id)  # validates the tenant ID on both paths
+            index = COLUMN_EDGES if column else tenant_index
             result = self.client.search(index=index, **search)
         except NotFoundError:
             return []  # the index is created by the first ingest that writes an edge

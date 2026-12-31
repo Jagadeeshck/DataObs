@@ -2,7 +2,7 @@
 ledger: [platform.deployment]
 ---
 # Known limitations
-This page restates [`docs/release/known-limitations.md`](https://github.com/Jagadeeshck/DataObs/blob/main/docs/release/known-limitations.md) for the v1.0.0 release. If the two disagree, the repository file is authoritative. Nothing here declares a release decision.
+This page restates [`docs/release/known-limitations.md`](https://github.com/Jagadeeshck/DataObs/blob/main/docs/release/known-limitations.md) for the v1.0.3 release. If the two disagree, the repository file is authoritative. Nothing here declares a release decision.
 
 ## Evidence status
 --8<-- "docs-site/generated/capability-platform.deployment.md"
@@ -37,6 +37,18 @@ Upgrading from v1.0.2 to the next release applies migrations 0042 and `0043_line
 ## Static evidence
 Some security controls rest on evidence of class `hosted_static` (contract tests, configuration review, secret scan, workflow and dependency reports). Such evidence shows that the scanned configuration and code had no findings. It does not show runtime behavior, and an empty scan result is not proof of scanner coverage. See [`evidence-classes.md`](https://github.com/Jagadeeshck/DataObs/blob/main/docs/security/evidence-classes.md).
 
+## v1.0.3 limits
+These are limits of v1.0.3.
+* Quality SQL checks need a configured connection. Real connection resolution is not implemented, so SQL-backed checks report `NOT_CONFIGURED`. `NOT_CONFIGURED` results do not yet reach the Command Center, and the Console does not render the status.
+* The legacy `/lineage/*` routes and the Asset 360 lineage tab remain empty, and the Command Center lineage count is not fed.
+* Elasticsearch heap, watermark, latency and rejected-write metrics, DataObs self-telemetry and PostgreSQL metrics remain `unknown`. Only the Elasticsearch cluster component state is measured, from `_cluster/health`.
+* The jobs and runs lists read at most 1000 documents per tenant, unsorted.
+* A retry after a partial OpenLineage write is deduplicated and may leave projections missing.
+* A persisted impact analysis is returned for an identical request until its retention ends.
+* Assets whose ids end in `/graph`, `/impact` or `/columns/<x>` are not reachable through the bare asset route.
+* Incident suppression and correlation data that v1.0.2 wrote to the non-bootstrapped names `dataobs-incident-suppressions-write` and `dataobs-incident-correlations-write` is orphaned, because v1.0.3 uses the bootstrapped `-v1` aliases. Check with `GET _cat/indices/dataobs-incident-*-write?v` and look for indices named exactly those two names (the bootstrapped `-v1-write` aliases can match the pattern and are not orphans). Take a snapshot first, then remove only those indices.
+* The Elasticsearch rollover privilege that migration 0043 needs on a secured cluster has not been proven on a hosted secured run.
+* The fixable-HIGH base-image CVE list for v1.0.3 comes from the certification scan of the release commit, not from the v1.0.2 list in the repository file.
 ## OpenLineage cross-tenant isolation (fixed in v1.0.2)
 In v1.0.0 and v1.0.1, deployments where several tenants ingest OpenLineage events into one API instance could expose one tenant's lineage assets, columns, runs and edges to another tenant, and could drop or merge events of tenants that share an event id or dataset name (defects D1 to D3). These are fixed in v1.0.2. Single-tenant installs were not exposed.
 - Until a multi-tenant deployment is upgraded to v1.0.2, run one tenant per deployment, or block `/api/v1/openlineage/events` and `/api/data-observability/lineage/events` at the ingress. The v1.0.0 and v1.0.1 release evidence did not exercise OpenLineage ingest as one tenant and reads as another. <!-- claim: .agents finding D1-D3; source src/api/app.py OpenLineage service wiring -->
@@ -44,6 +56,7 @@ In v1.0.0 and v1.0.1, deployments where several tenants ingest OpenLineage event
 - Single-tenant installs keep reading their existing data. A replayed pre-fix event is projected once more.
 - D4 remains a known limitation: asset, column and column-lineage-edge ids do not include the environment, so environments of one tenant that ingest the same dataset name merge. The fix needs a reindex or read-through plan and is deferred.
 - The legacy graph routes `/lineage/nodes`, `/lineage/edges` and `/lineage/impact/{node_id}` read the request-tenant store since v1.0.2, so other tenants get an empty result instead of the deployment tenant's legacy graph. They are not scoped to the environment.
+- Lineage environment isolation (fixed in v1.0.3): in v1.0.0 through v1.0.2 the lineage edge reads filtered by tenant but not by environment, so a request for one environment returned the edges of every environment of that tenant. v1.0.3 filters on the environment as well. The tenant filter is unchanged. D4 is unchanged.
 The repository file is authoritative for the full description.
 ## Released chart metadata
 The v1.0.0 and v1.0.1 charts carry candidate metadata (`1.0.0-rc.1-run...`, `1.0.1-rc.1-run...`), so `helm list` shows those values. From v1.0.2 the chart is packaged with the final `X.Y.Z` version and appVersion.

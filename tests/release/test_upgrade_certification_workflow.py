@@ -25,7 +25,7 @@ def test_dispatch_only_with_exactly_four_inputs() -> None:
         "platform_run_id",
         "source_version",
     }
-    assert TRIGGERS["workflow_dispatch"]["inputs"]["source_version"]["default"] == "1.0.1"
+    assert TRIGGERS["workflow_dispatch"]["inputs"]["source_version"]["default"] == "1.0.2"
     assert all(i["required"] is True for i in TRIGGERS["workflow_dispatch"]["inputs"].values())
     assert DOC["name"] == vuc.WORKFLOW_NAME
     assert DOC["concurrency"] == {

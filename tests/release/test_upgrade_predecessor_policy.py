@@ -23,6 +23,7 @@ FILES = (
     "docs/release/deprecations.yaml",
     "docs/release/upgrade-sources/v1.0.0.json",
     "docs/release/upgrade-sources/v1.0.1.json",
+    "docs/release/upgrade-sources/v1.0.2.json",
 )
 
 

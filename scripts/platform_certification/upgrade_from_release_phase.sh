@@ -10,7 +10,7 @@
 set -uo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/common.sh"
 : "${SUPPLY_CHAIN:?path to the candidate supply-chain.json}"; : "${TARGET_SHA:?}"
-SOURCE_FILE="${SOURCE_FILE:-$PHASE_ROOT/docs/release/upgrade-sources/v1.0.1.json}"
+SOURCE_FILE="${SOURCE_FILE:-$PHASE_ROOT/docs/release/upgrade-sources/v1.0.2.json}"
 SIGNING_REPOSITORY="${SIGNING_REPOSITORY:-${GITHUB_REPOSITORY:-Jagadeeshck/DataObs}}"
 phase_begin upgrade-from-release
 ns="$PLATFORM_NAMESPACE"; ctx="kind-${KIND_CLUSTER}"; rel="$PLATFORM_RELEASE"

@@ -940,6 +940,47 @@
         "title": "EnterpriseBacklogResponse",
         "type": "object"
       },
+      "ErrorInfo": {
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "details": {
+            "additionalProperties": true,
+            "default": {},
+            "title": "Details",
+            "type": "object"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "message"
+        ],
+        "title": "ErrorInfo",
+        "type": "object"
+      },
+      "ErrorResponse": {
+        "properties": {
+          "error": {
+            "$ref": "#/components/schemas/ErrorInfo"
+          },
+          "request_id": {
+            "title": "Request Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "error",
+          "request_id"
+        ],
+        "title": "ErrorResponse",
+        "type": "object"
+      },
       "ExecutionRequestBody": {
         "additionalProperties": false,
         "properties": {
@@ -2454,6 +2495,7 @@
                 "type": "null"
               }
             ],
+            "description": "Check outcome: PASS, FAIL, ERROR, WARN, or NOT_CONFIGURED. NOT_CONFIGURED means the check could not run (for example no connection) and is not a measured result.",
             "title": "Status"
           },
           "table": {
@@ -3922,6 +3964,25 @@
               }
             },
             "description": "Validation Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Storage is temporarily not accepting writes (error.code `storage_write_unavailable`). Retry the same event after the `Retry-After` interval.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying the event.",
+                "schema": {
+                  "example": "30",
+                  "type": "string"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -20181,6 +20242,25 @@
               }
             },
             "description": "Validation Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Storage is temporarily not accepting writes (error.code `storage_write_unavailable`). Retry the same event after the `Retry-After` interval.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying the event.",
+                "schema": {
+                  "example": "30",
+                  "type": "string"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -24252,6 +24332,25 @@
               }
             },
             "description": "Validation Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Storage is temporarily not accepting writes (error.code `storage_write_unavailable`). Retry the same event after the `Retry-After` interval.",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before retrying the event.",
+                "schema": {
+                  "example": "30",
+                  "type": "string"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -29265,6 +29364,7 @@
     },
     "/api/v1/platform/{section}": {
       "get": {
+        "description": "Platform operations sections. Component and Elasticsearch health `state` values are: healthy, degraded, unhealthy, unavailable, unknown. `unknown` means not measured; `unavailable` means the probe could not reach the component.",
         "operationId": "platform_operations_api_v1_platform__section__get",
         "parameters": [
           {

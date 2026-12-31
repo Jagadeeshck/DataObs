@@ -37,6 +37,6 @@ export async function fetchLineage(
     if (q.includeStale) params.set("include_stale", "true");
   }
   return parseLineage(
-    await read<unknown>(`${path}?${params}`, q.tenant, signal),
+    await read<unknown>(`${path}?${params}`, q.tenant, signal, q.environment),
   );
 }

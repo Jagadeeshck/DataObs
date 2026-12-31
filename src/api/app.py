@@ -20,7 +20,7 @@ from fastapi.responses import JSONResponse, StreamingResponse
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from opentelemetry import metrics, trace
 from opentelemetry.trace import SpanKind, Status, StatusCode
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.middleware.cors import CORSMiddleware
 
@@ -123,6 +123,23 @@ class ErrorResponse(BaseModel):
     request_id: str
 
 
+_STORAGE_WRITE_UNAVAILABLE_RESPONSE: Dict[int | str, Dict[str, Any]] = {
+    503: {
+        "model": ErrorResponse,
+        "description": (
+            "Storage is temporarily not accepting writes (error.code `storage_write_unavailable`). "
+            "Retry the same event after the `Retry-After` interval."
+        ),
+        "headers": {
+            "Retry-After": {
+                "description": "Seconds to wait before retrying the event.",
+                "schema": {"type": "string", "example": "30"},
+            }
+        },
+    }
+}
+
+
 class PaginationMeta(BaseModel):
     limit: int
     offset: int
@@ -199,7 +216,13 @@ class QualityResultRequest(DataObsModel):
     id: Optional[str] = None
     check_name: Optional[str] = None
     table: Optional[str] = None
-    status: Optional[str] = None
+    status: Optional[str] = Field(
+        default=None,
+        description=(
+            "Check outcome: PASS, FAIL, ERROR, WARN, or NOT_CONFIGURED. NOT_CONFIGURED means the check could not "
+            "run (for example no connection) and is not a measured result."
+        ),
+    )
     score: Optional[float] = None
     otel_trace_id: Optional[str] = None
     details: Optional[Dict[str, Any]] = None
@@ -1160,7 +1183,16 @@ def create_app(*, settings: AppSettings | None = None, store_bundle: StoreBundle
         )
         return await anyio.to_thread.run_sync(es_health_probe.check, factory)
 
-    @app.get("/api/v1/platform/{section}", dependencies=[Depends(require_auth)], tags=["platform-operations"])
+    @app.get(
+        "/api/v1/platform/{section}",
+        dependencies=[Depends(require_auth)],
+        tags=["platform-operations"],
+        description=(
+            "Platform operations sections. Component and Elasticsearch health `state` values are: healthy, degraded, "
+            "unhealthy, unavailable, unknown. `unknown` means not measured; `unavailable` means the probe could not "
+            "reach the component."
+        ),
+    )
     async def platform_operations(section: str, request: Request) -> Dict[str, Any]:
         if section not in {
             "health",
@@ -1970,19 +2002,34 @@ def create_app(*, settings: AppSettings | None = None, store_bundle: StoreBundle
                 headers={"Retry-After": str(_ES_WRITE_BLOCK_RETRY_AFTER_SECONDS)},
             ) from exc
 
-    @app.post("/api/v1/openlineage/events", status_code=202, dependencies=[Depends(require_auth)])
+    @app.post(
+        "/api/v1/openlineage/events",
+        status_code=202,
+        responses=_STORAGE_WRITE_UNAVAILABLE_RESPONSE,
+        dependencies=[Depends(require_auth)],
+    )
     async def canonical_openlineage_ingest(
         event: DataObservabilityRequest, service: DataObservabilityService = Depends(dataobs_service)
     ) -> Dict[str, Any]:
         return await _ingest_openlineage(event, service)
 
-    @app.post("/api/v1/lineage", status_code=201, dependencies=[Depends(require_auth)])
+    @app.post(
+        "/api/v1/lineage",
+        status_code=201,
+        responses=_STORAGE_WRITE_UNAVAILABLE_RESPONSE,
+        dependencies=[Depends(require_auth)],
+    )
     async def openlineage_ingest(
         event: DataObservabilityRequest, service: DataObservabilityService = Depends(dataobs_service)
     ) -> Dict[str, Any]:
         return await _ingest_openlineage(event, service)
 
-    @app.post("/api/data-observability/lineage/events", status_code=201, dependencies=[Depends(require_auth)])
+    @app.post(
+        "/api/data-observability/lineage/events",
+        status_code=201,
+        responses=_STORAGE_WRITE_UNAVAILABLE_RESPONSE,
+        dependencies=[Depends(require_auth)],
+    )
     async def dataobs_ingest_lineage_event(
         event: DataObservabilityRequest, service: DataObservabilityService = Depends(dataobs_service)
     ) -> Dict[str, Any]:

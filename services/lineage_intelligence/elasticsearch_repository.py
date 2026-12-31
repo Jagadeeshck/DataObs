@@ -5,12 +5,15 @@ from typing import Any
 
 from elasticsearch import Elasticsearch, NotFoundError
 
+from src.security.tenant_context import IDENTIFIER
+
 from .models import LineageEdge
 
 # The indices OpenLineage ingest writes (see src/data_observability/store_extensions.py).
 DATASET_EDGES_PREFIX = "dataobs-lineage-edges-v1-"  # one index per tenant
 COLUMN_EDGES = "dataobs-column-lineage-edges-v1"  # shared by all tenants; the tenant_id filter isolates them
 JOB_RUNS_PREFIX = "dataobs-job-runs-v1-"  # one index per tenant
+OPENLINEAGE_DECLARED = "produces"  # written by src/data_observability/service.py for dataset edges
 RELATIONSHIP_TYPES = frozenset({"direct", "correlated", "inferred", "unknown"})
 
 
@@ -33,8 +36,8 @@ class ElasticsearchLineageRepository:
 
     @staticmethod
     def _tenant_index(prefix: str, tenant_id: str) -> str:
-        if "*" in tenant_id or "," in tenant_id:
-            raise ValueError("tenant ID cannot address more than one index")
+        if not isinstance(tenant_id, str) or not IDENTIFIER.fullmatch(tenant_id):
+            raise ValueError("tenant ID is not a valid single-index identifier")
         return f"{prefix}{tenant_id}"
 
     @staticmethod
@@ -43,13 +46,16 @@ class ElasticsearchLineageRepository:
         values = {key: value for key, value in source.items() if key in allowed}
         values["evidence_refs"] = tuple(values.get("evidence_refs", ()))
         values["level"] = "column" if column else "dataset"
-        if values.get("relationship_type") not in RELATIONSHIP_TYPES:
-            values["relationship_type"] = "unknown"
+        declared = values.get("relationship_type")
+        if declared == OPENLINEAGE_DECLARED or (column and declared is None):
+            declared = "direct"  # OpenLineage ingest is the only writer of these edges; they are declared, not inferred
+        values["relationship_type"] = declared if declared in RELATIONSHIP_TYPES else "unknown"
         return LineageEdge(**values)
 
     def _search_edges(self, tenant_id: str, *, column: bool, **search: Any) -> list[LineageEdge]:
         try:
-            index = COLUMN_EDGES if column else self._tenant_index(DATASET_EDGES_PREFIX, tenant_id)
+            tenant_index = self._tenant_index(DATASET_EDGES_PREFIX, tenant_id)  # validates the tenant ID on both paths
+            index = COLUMN_EDGES if column else tenant_index
             result = self.client.search(index=index, **search)
         except NotFoundError:
             return []  # the index is created by the first ingest that writes an edge

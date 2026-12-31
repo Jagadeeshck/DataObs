@@ -14,6 +14,9 @@ From [`docs/operations/dataobs-upgrade-runbook.md`](https://github.com/Jagadeesh
 5. Verify the terminal migration, readiness, smoke evidence and known issues.
 6. Record exact-SHA evidence and leave maintenance. Retain Job logs and diagnostics before cleanup.
 
+## Forward-only upgrades
+Upgrading from v1.0.2 to the next release adds migrations 0042 and 0043 and is forward-only: rollback is blocked by the migrations (`blocked_by_migration`). After `helm rollback` the v1.0.2 pods report `unknown_orphaned_applied_ids` and `/readyz` returns 503 until the two records are removed from `dataobs-system-migrations-v1`. The certification records the rollback and re-upgrade stages as not applicable. Take a snapshot before upgrading. Manual recovery is in [Known limitations](known-limitations.md#forward-only-upgrade-from-v102-rollback-is-blocked-by-migrations).
+
 ## Readiness check
 
 `GET /api/v1/platform/upgrade-readiness?target=<SemVer>` (permission `platform_operations:read`) and `bin/dataobs upgrade check --target <SemVer>` return `ready` only if every check and retained certification evidence is present. Missing state yields `unknown` or `blocked`. The returned plan is advisory and never executes an upgrade (`docs/operations/upgrade-readiness.md`).

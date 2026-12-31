@@ -8,6 +8,16 @@ The supported-platform evidence describes one profile, `ephemeral-ci`, and nothi
 * Disaster recovery is a bounded restore-to-clean-environment drill. There is no measured RPO or RTO and no RPO/RTO claim.
 * `independently_verified: true` in `supported-platform.json` means a separate workflow job and script (`scripts/release/verify_supported_platform.py`, `verification_scope: separate-job`) re-verified the artifacts. It does not mean verification by a separate organization or person.
 * Supported and signed images: `api`, `console`, `quality-worker`, `pathway-worker` and `kafka-observer`. `monitor-runtime` and `scanner-worker` are opt-in, disabled by default and outside the supported set (see below).
+## Forward-only upgrade v1.0.2 to v1.0.3: rollback is blocked by migrations
+Upgrading v1.0.2 to v1.0.3 applies migrations `0042_kafka_observer_lease_mapping_fields` and `0043_lineage_impact_evaluation_mapping_fields`. They are additive and move the stored terminal migration from `0041_privileged_access_grants` to `0043_lineage_impact_evaluation_mapping_fields`. The path is forward-only and its rollback class is `blocked_by_migration`. It is never `application_only_*`.
+* Why: the v1.0.2 registry does not know the stored ids 0042 and 0043. Its migration status lists them in `unknown_orphaned_applied_ids` and sets `ready: false`, so `/readyz` returns 503. After `helm rollback` the v1.0.2 pods never become ready until the two records are removed.
+* Certification: the upgrade certification records the rollback and re-upgrade stages of this path as `not_applicable`. They are neither passes nor skips. The upgrade, migration-state, checksum-immutability, terminal-equals-target and post-upgrade readiness checks stay strict. No rollback to v1.0.2 is certified.
+* Manual recovery for an operator who must go back to v1.0.2 (not a supported rollback; run it only in a maintenance window):
+  1. Take and validate an Elasticsearch snapshot first. Do not continue without a restorable snapshot.
+  2. Run `helm rollback` to the v1.0.2 revision (or `helm upgrade` to the v1.0.2 chart).
+  3. In the migration state index `dataobs-system-migrations-v1`, delete exactly the documents with ids `0042_kafka_observer_lease_mapping_fields` and `0043_lineage_impact_evaluation_mapping_fields`, for example `DELETE /dataobs-system-migrations-v1/_doc/<id>?refresh=true` for each id. Do not delete any other document and do not edit checksums of the remaining records.
+  4. Confirm `/readyz` returns 200 with migrations ready on the v1.0.2 pods.
+* The 0042 and 0043 mappings and any data written to the new fields remain in the indices and templates. They are additive and are not reversed. A later upgrade to v1.0.3 applies the two migrations again from the removed records.
 ## Static evidence (`hosted_static`)
 Some security controls rest on evidence of class `hosted_static` (contract tests, configuration review, secret scan, workflow security and dependency reports). Per `docs/security/evidence-classes.md` such evidence may support `hosted_tested` and never a higher state. It shows that the scanned configuration and code had no findings. It does not show runtime behavior, and an empty scan result is not proof of scanner coverage.
 ## Not covered

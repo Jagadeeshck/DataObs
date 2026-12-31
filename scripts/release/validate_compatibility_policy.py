@@ -24,7 +24,7 @@ CERTIFIED = "supported_predecessor_certified"
 NO_PREDECESSOR = "no_supported_predecessor"
 ROLLBACK_CLASSES = {
     "application_only_no_migration_change",
-    "application_only_additive_migrations_retained",
+    "blocked_by_migration",
     "unvalidated",
 }
 EVIDENCE_KEYS = {
@@ -114,6 +114,18 @@ def predecessor_errors(upgrade: dict[str, Any], matrix: dict[str, Any], root: Pa
     return errors
 
 
+def forward_only_errors(upgrade: dict[str, Any]) -> list[str]:
+    """A forward-only path (additive migrations) must say rollback is blocked by the migrations."""
+    errors = []
+    for path in upgrade.get("forward_only_paths", []) or []:
+        label = f"forward-only path {path.get('source')} -> {path.get('target')}"
+        if path.get("rollback_class") != "blocked_by_migration":
+            errors.append(f"{label}: rollback_class must be blocked_by_migration, not an application-only class")
+        if not path.get("migrations_added") or not path.get("manual_recovery"):
+            errors.append(f"{label}: migrations_added and manual_recovery are required")
+    return errors
+
+
 def validate(matrix: dict[str, Any], upgrade: dict[str, Any], deps: dict[str, Any], root: Path = ROOT) -> list[str]:
     errors: list[str] = []
     for dimension, entries in matrix.get("dimensions", {}).items():
@@ -126,6 +138,7 @@ def validate(matrix: dict[str, Any], upgrade: dict[str, Any], deps: dict[str, An
         if item.get("removal_version") and item["removal_version"] < item["deprecated_version"]:
             errors.append(f"{item['id']}: invalid version ordering")
     errors += predecessor_errors(upgrade, matrix, root)
+    errors += forward_only_errors(upgrade)
     return errors
 
 

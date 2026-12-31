@@ -21,4 +21,12 @@ paths:
   - {source: '0.2.x', target: '0.2.y', state: requires_validation, requires: [exact_sha_certification, fresh_backup_manifest, restore_validation, migration_validation]}
   - {source: '0.2.x', target: '0.3.x', state: unknown, reason: no_retained_evidence}
   - {source: '0.2.x', target: '1.0.x', state: unsupported, reason: major_transition_not_certified}
+forward_only_paths:
+  - source: 1.0.2
+    target: 1.0.3
+    rollback_class: blocked_by_migration
+    migrations_added: [0042_kafka_observer_lease_mapping_fields, 0043_lineage_impact_evaluation_mapping_fields]
+    reason: additive migrations move the stored terminal from 0041 to 0043; v1.0.2 does not know the stored ids 0042 and 0043, reports unknown_orphaned_applied_ids and /readyz 503 after helm rollback
+    certification: rollback and re-upgrade stages are recorded not_applicable; upgrade, migration state, checksum immutability, terminal equals target and post-upgrade readiness stay strict
+    manual_recovery: docs/release/known-limitations.md#forward-only-upgrade-v102-to-v103-rollback-is-blocked-by-migrations
 future_policy: certify_N_minus_1_to_N_before_support

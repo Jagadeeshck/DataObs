@@ -24,7 +24,7 @@ from scripts.release.local_evidence import LOCAL_MARKERS, MARKER_FILE
 
 ROOT = Path(__file__).resolve().parents[2]
 ROLLBACK_APPLICATION_ONLY = "application_only_no_migration_change"
-ROLLBACK_ADDITIVE_RETAINED = "application_only_additive_migrations_retained"
+ROLLBACK_BLOCKED_BY_MIGRATION = "blocked_by_migration"
 ROLLBACK_UNVALIDATED = "unvalidated"
 LIMITS = [
     "kind-single-node",
@@ -32,6 +32,7 @@ LIMITS = [
     "external-elasticsearch-9.5.7",
     "single-source-version",
     "rollback-of-kubernetes-resources-only",
+    "forward-only-paths-record-no-rollback",
 ]
 
 
@@ -61,9 +62,11 @@ def _passed(doc: dict[str, Any] | None, name: str) -> bool:
 
 
 def _rollback_class(established: bool, migrations_unchanged: bool) -> str:
+    """A forward-only path (additive migrations ran) is blocked by the migrations: the previous release does not know
+    the stored ids and reports not ready, so application-only rollback is never claimed for it."""
     if not established:
         return ROLLBACK_UNVALIDATED
-    return ROLLBACK_APPLICATION_ONLY if migrations_unchanged else ROLLBACK_ADDITIVE_RETAINED
+    return ROLLBACK_APPLICATION_ONLY if migrations_unchanged else ROLLBACK_BLOCKED_BY_MIGRATION
 
 
 def build(
@@ -116,21 +119,28 @@ def build(
         "terminal_migration"
     )
     applied_by_upgrade = details.get("migrations_applied_by_upgrade") if migrations_ok else None
-    object_equal = all(_passed(upgrade, f"seed object unchanged {label}") for label in vuc.LABELS)
+    forward_only = migrations_ok and not migrations_unchanged
+    labels = vuc.LABELS[:1] if forward_only else vuc.LABELS  # a forward-only path has no rollback or re-upgrade label
+    object_equal = all(_passed(upgrade, f"seed object unchanged {label}") for label in labels)
     denied = _passed(upgrade, "seed object denied to another tenant before the upgrade") and all(
-        _passed(upgrade, f"seed object denied to another tenant {label}") for label in vuc.LABELS
+        _passed(upgrade, f"seed object denied to another tenant {label}") for label in labels
     )
-    rollback_ok = (
-        all(
-            _passed(upgrade, n)
-            for n in (
-                "helm rollback to the released revision succeeds",
-                "running image digests equal the pinned source digests after rollback",
-                "seed object unchanged after-rollback",
+    if forward_only:
+        # Recorded, never a pass: every rollback and re-upgrade stage check must be explicitly not_applicable.
+        states = {c.get("name"): c.get("state") for c in upgrade.get("checks", []) if isinstance(c, dict)}
+        rollback_ok = all(states.get(n) == vuc.NOT_APPLICABLE for n in vuc.forward_only_not_applicable_checks())
+    else:
+        rollback_ok = (
+            all(
+                _passed(upgrade, n)
+                for n in (
+                    "helm rollback to the released revision succeeds",
+                    "running image digests equal the pinned source digests after rollback",
+                    "seed object unchanged after-rollback",
+                )
             )
+            and migrations_ok
         )
-        and migrations_ok
-    )
     if not (migrations_ok and object_equal and denied):
         reasons.append("retention, cross-tenant or migration facts are not all established")
     passed = not reasons
@@ -171,7 +181,13 @@ def build(
             "applied_by_upgrade": applied_by_upgrade if isinstance(applied_by_upgrade, list) else [],
         },
         "retention": {"object_hash_equal": object_equal, "cross_tenant_denied_before_and_after": denied},
-        "rollback": {"classification": _rollback_class(rollback_ok and passed, migrations_unchanged)},
+        "rollback": {
+            "classification": _rollback_class(rollback_ok and passed, migrations_unchanged),
+            "stages": {
+                "rollback": vuc.NOT_APPLICABLE if forward_only else "executed",
+                "reupgrade": vuc.NOT_APPLICABLE if forward_only else "executed",
+            },
+        },
         "phases": {
             p: {
                 "status": docs.get(f"phase-{p}.json", {}).get("status"),

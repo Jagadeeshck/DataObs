@@ -1,12 +1,16 @@
 schema_version: "1"
 terminal_migration: 0043_lineage_impact_evaluation_mapping_fields
-compatibility: application-backward-compatible
+compatibility: forward-only
 notes: >-
   The terminal migration additively maps the OpenLineage ingest flat fields (event_id, content_fingerprint,
   producer, schema_url, job_namespace, job_name, input_assets, output_assets, source_event_time, safe_facets,
   unknown_facets) on the strict logs-dataobs.openlineage-* data-stream template so valid events stop failing the
-  strict dynamic mapping contract; it preserves dynamic:strict and never weakens it. It builds additively on the
-  asset-catalog semantic-search projection and the native Elasticsearch ML anomaly-detector job registry, and the
-  schema-intelligence runtime state remains in place for honest missing/stale/unknown reporting. Application
-  rollback may roll the openlineage template back to the prior property set while backing indices retain their
-  additive fields. This contract never authorizes destructive reverse migrations.
+  strict dynamic mapping contract; it preserves dynamic:strict and never weakens it. It builds additively on
+  0042_kafka_observer_lease_mapping_fields, the asset-catalog semantic-search projection and the native
+  Elasticsearch ML anomaly-detector job registry, and the schema-intelligence runtime state remains in place for
+  honest missing/stale/unknown reporting. Upgrading from v1.0.2 (terminal 0041_privileged_access_grants) to this
+  terminal is forward-only: the v1.0.2 registry does not know the stored ids 0042 and 0043, reports them as
+  unknown_orphaned_applied_ids and /readyz returns 503, so rollback is blocked by the migrations (class
+  blocked_by_migration, never application_only). Going back requires the manual recovery in
+  docs/release/known-limitations.md (snapshot first, then remove the 0042 and 0043 records); the additive 0042 and
+  0043 mappings remain. This contract never authorizes destructive reverse migrations.

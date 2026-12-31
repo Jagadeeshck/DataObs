@@ -311,8 +311,45 @@ def _changed_cli(argv: list[str]) -> int:
     return 0 if changed else 1
 
 
+def is_forward_only_path(seeded: dict[str, str], registry_ids: list[str]) -> bool:
+    """True when the target registry has migrations the source release never applied (additive forward migrations)."""
+    return bool(registry_ids) and bool(set(registry_ids) - set(seeded))
+
+
+def _forward_only_cli(argv: list[str]) -> int:
+    """Exit 0 when the seeded source state lacks target migrations (forward-only), 1 otherwise or when unreadable."""
+    parser = argparse.ArgumentParser(prog="upgrade_checks.py forward-only")
+    parser.add_argument("--work-dir", required=True, type=Path)
+    args = parser.parse_args(argv)
+    from packages.elastic_store.manifest import migrations as registry
+
+    try:
+        seeded = json.loads((args.work_dir / SEED_FILE).read_text())["migrations"]
+    except (OSError, ValueError, KeyError):
+        return 1
+    return 0 if is_forward_only_path(seeded, [m.migration_id for m in registry()]) else 1
+
+
+def _not_applicable_cli(argv: list[str]) -> int:
+    """Record every rollback and re-upgrade stage check as an explicit ``not_applicable`` line (never a pass)."""
+    parser = argparse.ArgumentParser(prog="upgrade_checks.py not-applicable")
+    parser.add_argument("--checks", required=True, type=Path)
+    args = parser.parse_args(argv)
+    from scripts.release.verify_upgrade_certification import forward_only_not_applicable_checks
+
+    reason = "forward-only upgrade: additive migrations block rollback to the released version"
+    with args.checks.open("a") as handle:
+        for name in forward_only_not_applicable_checks():
+            handle.write(f"not_applicable\t{name}\t{reason}\n")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     argv = sys.argv[1:] if argv is None else argv
+    if argv[:1] == ["forward-only"]:
+        return _forward_only_cli(argv[1:])
+    if argv[:1] == ["not-applicable"]:
+        return _not_applicable_cli(argv[1:])
     if argv[:1] == ["digests"]:
         return _digest_cli(argv[1:])
     if argv[:1] == ["changed"]:

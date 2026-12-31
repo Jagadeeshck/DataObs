@@ -142,3 +142,32 @@ def test_a_gap_or_reordered_before_set_fails():
 
 def test_empty_registry_fails():
     assert uc.additive_forward_violations({}, {}, [])
+
+
+REGISTRY = ["0040_a", "0041_privileged_access_grants", "0042_b", "0043_c"]
+
+
+def test_forward_only_path_is_detected_from_the_seeded_source_state():
+    assert uc.is_forward_only_path({m: "x" for m in REGISTRY[:2]}, REGISTRY) is True
+    assert uc.is_forward_only_path({m: "x" for m in REGISTRY}, REGISTRY) is False
+    assert uc.is_forward_only_path({}, []) is False
+
+
+def test_forward_only_and_not_applicable_cli(tmp_path):
+    from packages.elastic_store.manifest import migrations
+    from scripts.release import verify_upgrade_certification as vuc
+
+    ids = [m.migration_id for m in migrations()]
+    (tmp_path / uc.SEED_FILE).write_text(json.dumps({"migrations": {m: "x" for m in ids[:41]}}))
+    assert uc.main(["forward-only", "--work-dir", str(tmp_path)]) == 0
+    seed_file = tmp_path / uc.SEED_FILE
+    seed_file.write_text(json.dumps({"migrations": {m: "x" for m in ids}}))
+    assert uc.main(["forward-only", "--work-dir", str(tmp_path)]) == 1
+    (tmp_path / uc.SEED_FILE).unlink()
+    assert uc.main(["forward-only", "--work-dir", str(tmp_path)]) == 1  # unreadable seed is never forward-only
+    checks = tmp_path / "checks.tsv"
+    assert uc.main(["not-applicable", "--checks", str(checks)]) == 0
+    lines = [line.split("\t") for line in checks.read_text().splitlines()]
+    assert {line[0] for line in lines} == {"not_applicable"}
+    assert [line[1] for line in lines] == vuc.forward_only_not_applicable_checks()
+    assert all(line[2] for line in lines)

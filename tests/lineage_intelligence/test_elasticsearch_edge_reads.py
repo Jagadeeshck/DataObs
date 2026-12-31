@@ -138,7 +138,7 @@ def test_graph_and_impact_return_ingested_edges_without_claiming_freshness(es, a
     body = api("/assets/wh:a/graph")  # include_stale defaults to false
     assert pairs(body) == {("wh:a", "wh:b")}
     assert body["data_status"] == "available"
-    assert body["edges"][0]["relationship_type"] == "unknown"
+    assert body["edges"][0]["relationship_type"] == "direct"  # OpenLineage-declared
     assert body["edges"][0]["level"] == "dataset"
     assert any(STALENESS in warning for warning in body["warnings"])
     assert {node["asset_id"] for node in api("/assets/wh:a/impact")["nodes"]} == {"wh:a", "wh:b"}
@@ -243,3 +243,22 @@ def test_elasticsearch_failure_is_not_reported_as_empty(es):
     es.search = fail
     with pytest.raises(ESConnectionError):
         ElasticsearchLineageRepository(es).list_adjacent_edges("tenant-a", "prod", ("wh:a",), "both")  # type: ignore[arg-type]
+
+
+def test_multi_environment_principal_must_select_an_environment_header(es):
+    """The Console lineage client sends X-DataObs-Environment because this principal has several environments."""
+    ingest(es, "tenant-a", "prod", ["a"], ["b"])
+    app = create_app(settings=settings(), store_bundle=StoreBundle(store=InMemoryStore()))
+    app.state.authenticator = TokenAuthenticator()
+    app.state.lineage_repository = ElasticsearchLineageRepository(es)  # type: ignore[arg-type]
+    client = TestClient(app)
+    url = "/api/v1/lineage/assets/wh:a/graph"
+    tenant = "tenant-a"
+    auth = {"Authorization": f"Bearer {tenant}"}
+    missing = client.get(url, headers=auth)
+    assert missing.status_code >= 400 and "environment_selection_required" in missing.text
+    for selected in (
+        client.get(url, headers={**auth, "X-DataObs-Environment": "prod"}),
+        client.get(f"{url}?environment=prod", headers=auth),  # the API also accepts the query selector
+    ):
+        assert selected.status_code == 200 and pairs(selected.json()) == {("wh:a", "wh:b")}

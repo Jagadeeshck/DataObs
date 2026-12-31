@@ -159,3 +159,45 @@ def test_missing_claim_denial_logs_the_claim_name_but_no_token_or_claim_value(ca
     assert "code=mandatory_claim_missing" in caplog.text and "claim=sub" in caplog.text
     for forbidden in (token, token.split(".")[1], "VALUE-MARKER", "Bearer"):
         assert forbidden not in caplog.text
+
+
+BAD_IDS = ["te?nt", "a:b", "a/b", "a b", " a", "a*", "*a", "a,b", "", "../x", "a\n"]
+
+
+@pytest.mark.parametrize("bad", BAD_IDS)
+def test_claim_derived_tenant_id_is_rejected_on_the_implicit_path(bad):
+    for access in ([bad], [{"tenant_id": bad, "environments": ["production"]}]):
+        with pytest.raises(SecurityError) as error:
+            principal_from_claims(claims(access=access), SETTINGS)
+        assert error.value.reason_code == "mandatory_claim_malformed"
+
+
+@pytest.mark.parametrize("bad", [b for b in BAD_IDS if b])
+def test_claim_derived_environment_id_is_rejected_on_the_implicit_path(bad):
+    with pytest.raises(SecurityError) as error:
+        principal_from_claims(claims(access=[{"tenant_id": "tenant-a", "environments": [bad]}]), SETTINGS)
+    assert error.value.reason_code == "mandatory_claim_malformed"
+
+
+@pytest.mark.parametrize("bad", BAD_IDS)
+def test_resolver_rejects_unvalidated_single_claim_ids(bad):
+    from src.security.models import Principal, TenantAccess
+
+    base = principal_from_claims(claims(), SETTINGS)
+    for access in (
+        frozenset({TenantAccess(bad, frozenset({"production"}))}),
+        frozenset({TenantAccess("tenant-a", frozenset({bad}))}),
+    ):
+        principal = Principal(**{**base.__dict__, "tenant_access": access})
+        with pytest.raises(SecurityError):
+            resolve_tenant_context(principal, None, None, "r", None)
+
+
+def test_valid_ids_and_platform_wildcard_tenant_still_work():
+    principal = principal_from_claims(
+        claims(access=[{"tenant_id": "Tenant_1.a-b", "environments": ["prod-1"]}]),
+        SETTINGS,
+    )
+    _, context = resolve_tenant_context(principal, None, None, "r", None)
+    assert (context.tenant_id, context.environment) == ("Tenant_1.a-b", "prod-1")
+    principal_from_claims(claims(access=["*"]), SETTINGS)

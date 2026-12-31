@@ -124,6 +124,10 @@ def _incident_priority_items(incidents: list[dict[str, Any]], limit: int = 50) -
     return items[:limit]
 
 
+_BAD_QUALITY_STATUSES = {"fail", "failing", "breached", "error"}
+_MEASURED_QUALITY_STATUSES = _BAD_QUALITY_STATUSES | {"pass", "passed", "passing", "ok", "healthy", "warn", "warning"}
+
+
 def aggregate_summary(
     tenant_id: str,
     environment: str,
@@ -151,12 +155,20 @@ def aggregate_summary(
     now = _now()
 
     # ── Data pillar: quality + freshness ────────────────────────────────────
-    data_observed = availability.get("quality", bool(quality)) or availability.get("freshness", bool(freshness))
-    quality_total = len(quality)
-    quality_bad = sum(1 for q in quality if str(q.get("status", "")).lower() in {"fail", "failing", "breached"})
+    # Only statuses that carry a measured outcome count as observed. NOT_CONFIGURED, unknown or missing
+    # statuses are unmeasured: they are excluded from the denominator and reported as missing coverage.
+    measured_quality = [q for q in quality if str(q.get("status", "")).lower() in _MEASURED_QUALITY_STATUSES]
+    quality_unmeasured = len(quality) - len(measured_quality)
+    quality_available = availability.get("quality", bool(quality))
+    data_observed = (quality_available and bool(measured_quality)) or availability.get("freshness", bool(freshness))
+    quality_total = len(measured_quality)
+    quality_bad = sum(1 for q in measured_quality if str(q.get("status", "")).lower() in _BAD_QUALITY_STATUSES)
     freshness_bad = sum(1 for f in freshness if str(f.get("status", "")).lower() in {"stale", "breached", "late"})
     data_total = quality_total + len(freshness)
     data_bad = quality_bad + freshness_bad
+    data_coverage = f"{data_total} monitored assets" if data_total else "0 observed"
+    if quality_unmeasured:
+        data_coverage += f" · {quality_unmeasured} checks not measured (not configured or unknown)"
     data_pillar = _pillar(
         "data",
         "Data Observability",
@@ -164,7 +176,7 @@ def aggregate_summary(
         total=data_total,
         unhealthy=data_bad,
         metric=f"{quality_total} checks · {len(freshness)} freshness",
-        coverage=f"{data_total} monitored assets" if data_total else "0 observed",
+        coverage=data_coverage,
         observed_at=now,
     )
 
@@ -226,6 +238,8 @@ def aggregate_summary(
         absent = sorted(expected_sources - answered)
         warnings.append("Partial pillar coverage; sources not answering: " + ", ".join(absent))
 
+    if quality_unmeasured:
+        warnings.append(f"{quality_unmeasured} quality results are not measured (NOT_CONFIGURED or unknown status)")
     observed_count = sum(1 for name in expected_sources if availability.get(name))
     source_coverage = round(observed_count / len(expected_sources) * 100) if availability else None
 

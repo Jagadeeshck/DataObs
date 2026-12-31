@@ -270,11 +270,15 @@ export function LineageExplorer() {
             <input
               type="checkbox"
               checked={draft.includeStale}
+              disabled
               onChange={(e) =>
                 setDraft({ ...draft, includeStale: e.target.checked })
               }
             />
-            <span>Include stale edges</span>
+            <span>
+              Include stale edges (unavailable: edge staleness is not evaluated
+              yet)
+            </span>
           </label>
         )}
         <button type="submit" className="lin-button lin-button--primary">

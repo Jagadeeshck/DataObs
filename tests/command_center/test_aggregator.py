@@ -139,3 +139,32 @@ def test_sources_answering_with_nothing_observed_is_unknown_not_healthy():
         assert p["health"] == "unknown"
         assert p["issues"] is None  # not a measured zero
     assert s["overall_health"] == "unknown"
+
+
+def test_not_configured_only_quality_is_not_healthy():
+    s = aggregate_summary(
+        "acme", "production", quality=[{"status": "NOT_CONFIGURED"}], sources_available={"quality": True}
+    )
+    data = _pillar(s, "data")
+    assert data["health"] == "unknown"
+    assert data["issues"] is None
+    assert "1 checks not measured" in data["coverage"]
+    assert any("not measured" in w for w in s["data_status"]["warnings"])
+
+
+def test_not_configured_is_excluded_from_measured_denominator():
+    s = aggregate_summary(
+        "acme",
+        "production",
+        quality=[{"status": "PASS"}, {"status": "NOT_CONFIGURED"}, {"status": "mystery"}, {"status": "FAIL"}],
+        sources_available={"quality": True},
+    )
+    data = _pillar(s, "data")
+    assert data["metric"].startswith("2 checks")
+    assert data["health"] == "critical"  # 1 of 2 measured failed, not 1 of 4
+    assert "2 checks not measured" in data["coverage"]
+
+
+def test_execution_error_is_not_healthy():
+    s = aggregate_summary("acme", "production", quality=[{"status": "ERROR"}], sources_available={"quality": True})
+    assert _pillar(s, "data")["health"] != "healthy"

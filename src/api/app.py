@@ -8,7 +8,7 @@ import uuid
 from collections import deque
 from dataclasses import dataclass
 from datetime import datetime, timedelta
-from typing import Any, Callable, Dict, List, Literal, Optional
+from typing import Any, Callable, Dict, List, Literal, Optional, Tuple
 
 import anyio
 import anyio.to_thread
@@ -1857,12 +1857,12 @@ def create_app(*, settings: AppSettings | None = None, store_bundle: StoreBundle
     # Kafka DSM projections deliberately expose product state, never message payloads.
     def kafka_inventory_scope(
         request: Request, repository: ElasticsearchConsoleRepository = Depends(get_console_repository)
-    ) -> Callable[..., List[Dict[str, Any]]]:
+    ) -> Callable[..., Tuple[List[Dict[str, Any]], bool]]:
         environment = request.state.environment
         if not environment:
             raise HTTPException(status_code=400, detail={"code": "environment_selection_required"})
         return functools.partial(
-            StreamRepository(repository.es).kafka_inventory_clusters, request.state.tenant_id, environment
+            StreamRepository(repository.es).kafka_inventory_clusters_with_status, request.state.tenant_id, environment
         )
 
     # Plain "def" handlers: the Elasticsearch client is synchronous, so FastAPI runs them off the event loop.
@@ -1870,17 +1870,33 @@ def create_app(*, settings: AppSettings | None = None, store_bundle: StoreBundle
     def kafka_clusters(
         limit: int = Query(100, ge=1, le=1000),
         cursor: int = Query(0, ge=0),
-        clusters: Callable[..., List[Dict[str, Any]]] = Depends(kafka_inventory_scope),
+        clusters: Callable[..., Tuple[List[Dict[str, Any]], bool]] = Depends(kafka_inventory_scope),
     ):
         # Offset paging is bounded by the Elasticsearch result window.
         if cursor >= 10_000:
             raise HTTPException(status_code=400, detail={"code": "cursor_out_of_range"})
-        items = clusters(size=min(limit + 1, 10_000 - cursor), offset=cursor)
-        return {"items": items[:limit], "next_cursor": cursor + limit if len(items) > limit else None}
+        items, projection_missing = clusters(size=min(limit + 1, 10_000 - cursor), offset=cursor)
+        return {
+            "items": items[:limit],
+            "next_cursor": cursor + limit if len(items) > limit else None,
+            # "missing_projection" = the observer has not written the index; "observed" with no items = measured zero.
+            "data_status": "missing_projection" if projection_missing else "observed",
+        }
 
     @app.get("/api/v1/kafka/clusters/{cluster_id}", dependencies=[Depends(require_auth)])
-    def kafka_cluster(cluster_id: str, clusters: Callable[..., List[Dict[str, Any]]] = Depends(kafka_inventory_scope)):
-        items = clusters(cluster_id=cluster_id, size=1)
+    def kafka_cluster(
+        cluster_id: str, clusters: Callable[..., Tuple[List[Dict[str, Any]], bool]] = Depends(kafka_inventory_scope)
+    ):
+        items, projection_missing = clusters(cluster_id=cluster_id, size=1)
+        if projection_missing:
+            raise HTTPException(
+                status_code=404,
+                detail={
+                    "code": "kafka_projection_missing",
+                    "message": "The Kafka observer has not written its cluster projection yet",
+                    "details": {"data_status": "missing_projection"},
+                },
+            )
         if not items:
             raise HTTPException(status_code=404, detail="Kafka cluster not found")
         return items[0]

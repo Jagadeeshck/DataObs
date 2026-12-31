@@ -141,7 +141,7 @@ def main(argv: list[str] | None = None) -> int:
             "branch": head_branch,
             "workflow_run_id": os.environ.get("GITHUB_RUN_ID"),
             "run_attempt": os.environ.get("GITHUB_RUN_ATTEMPT"),
-            "dataobs_version": os.environ.get("DATAOBS_VERSION", "1.0.2"),
+            "dataobs_version": os.environ.get("DATAOBS_VERSION", "1.0.3"),
             "elasticsearch_version": os.environ.get("ELASTICSEARCH_VERSION", "9.5.7"),
             "terminal_migration": "unknown",
             "started_at": started,

@@ -4,7 +4,7 @@
 # moves the shared X.Y.Z tag. Usage: scripts/release/local_chart_registry_proof.sh [candidate-version] [port]
 set -Eeuo pipefail
 cd "$(dirname "$0")/../.."
-candidate="${1:-1.0.2-rc.1}"
+candidate="${1:-1.0.3-rc.1}"
 port="${2:-5055}"
 reg="localhost:${port}/dataobs-staging/charts"
 work="$(mktemp -d)"

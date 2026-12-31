@@ -372,7 +372,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     parser.add_argument("--platform-run", required=True, type=Path, help="GitHub API run JSON of the platform run")
     parser.add_argument("--repository", required=True)
     parser.add_argument(
-        "--source", type=Path, default=Path(__file__).resolve().parents[2] / "docs/release/upgrade-sources/v1.0.1.json"
+        "--source", type=Path, default=Path(__file__).resolve().parents[2] / "docs/release/upgrade-sources/v1.0.2.json"
     )
     parser.add_argument("--workflow-name", required=True)
     parser.add_argument("--run-id", required=True)

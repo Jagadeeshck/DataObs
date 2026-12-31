@@ -3,15 +3,15 @@ name: Team 0 upgrade certification v1
 # docs/release/upgrade-sources/) to the staged, signed candidate produced by the supported-platform run for the same SHA.
 # It reads the private release packages with the repository GITHUB_TOKEN (packages: read); it publishes nothing, signs
 # nothing and holds no secret other than GITHUB_TOKEN. Dispatch once per SHA from a main whose HEAD is the target SHA:
-#   gh workflow run team-0-upgrade-certification-v1.yml --ref main -f target_sha=<SHA> -f candidate_version=1.0.2-rc.1 -f platform_run_id=<platform run id>
+#   gh workflow run team-0-upgrade-certification-v1.yml --ref main -f target_sha=<SHA> -f candidate_version=1.0.3-rc.1 -f platform_run_id=<platform run id>
 #   (-f source_version=1.0.0 re-certifies the v1.0.0 predecessor; the default pins the latest released source)
 # Repeat with `gh run rerun <id>`, never a second dispatch. It emits facts only (status pass|fail), never GO or supported.
 on:
   workflow_dispatch:
     inputs:
       target_sha: {description: Exact audited 40-character SHA, required: true, type: string}
-      candidate_version: {description: 'Candidate SemVer (X.Y.Z-rc.N)', required: true, default: 1.0.2-rc.1, type: string}
-      source_version: {description: 'Released predecessor pinned in docs/release/upgrade-sources/v<version>.json (X.Y.Z)', required: true, default: '1.0.1', type: string}
+      candidate_version: {description: 'Candidate SemVer (X.Y.Z-rc.N)', required: true, default: 1.0.3-rc.1, type: string}
+      source_version: {description: 'Released predecessor pinned in docs/release/upgrade-sources/v<version>.json (X.Y.Z)', required: true, default: '1.0.2', type: string}
       platform_run_id: {description: 'Run id of the successful team-0-first-supported-platform-release-v1.yml dispatch for this SHA', required: true, type: string}
 concurrency:
   group: team-0-upgrade-${{ inputs.candidate_version }}

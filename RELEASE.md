@@ -1,11 +1,10 @@
-# DataObs v1.0.2 — Security patch release
-Patch release of v1.0.1: OpenLineage cross-tenant isolation fix, API responsiveness during ingestion and idempotent index bootstrap. See docs/release/v1.0.2-release-notes.md.
-Patch release of v1.0.0: OS security updates in images. See docs/release/v1.0.1-release-notes.md.
+# DataObs v1.0.3 — Patch release
+Patch release of v1.0.2: lineage environment isolation fix, Command Center health reporting, Kafka observer and impact-analysis fixes, and two additive Elasticsearch migrations (0042, 0043); forward-only upgrade from v1.0.2. See docs/release/v1.0.3-release-notes.md.
 
 
 **Elastic Stack:** 9.5.7  
 **Python client:** elasticsearch[async]==9.5.0  
-**Console:** 1.0.2  
+**Console:** 1.0.3  
 
 ---
 
@@ -32,7 +31,7 @@ Edit `.env.mvp` and set real values:
 ELASTIC_PASSWORD=<choose-a-password-min-6-chars>
 DATAOBS_API_TOKEN=<choose-an-api-token>
 ELASTICSEARCH_VERSION=9.5.7
-DATAOBS_VERSION=1.0.2
+DATAOBS_VERSION=1.0.3
 ```
 
 ### 3. Start the stack
@@ -108,8 +107,8 @@ docker compose --env-file .env.poc.local -f docker-compose.poc.yml up -d
 | APM Server | 9.5.7 |
 | Elastic Agent / Fleet | 9.5.7 |
 | elasticsearch-py client | 9.5.0 |
-| DataObs API | 1.0.2 |
-| DataObs Console | 1.0.2 |
+| DataObs API | 1.0.3 |
+| DataObs Console | 1.0.3 |
 | Python base image | 3.11-slim |
 | Node.js build image | 24.15.0-alpine |
 | nginx runtime | nginxinc/nginx-unprivileged:1.29.4-alpine |

@@ -208,11 +208,13 @@ def test_elasticsearch_jobs_wait_before_application_interaction_without_sleeps()
 def test_console_lockfile_has_only_patched_js_yaml_and_keeps_high_audit_gate():
     package = yaml.safe_load((ROOT / "ui/dataobs-console/package.json").read_text())
     lock = (ROOT / "ui/dataobs-console/pnpm-lock.yaml").read_text()
-    assert package["pnpm"]["overrides"]["@redocly/openapi-core>js-yaml"] == "4.3.2"
+    assert package["pnpm"]["overrides"]["@redocly/openapi-core>js-yaml"] == "4.3.3"
     assert package["pnpm"]["overrides"]["browserslist"] == "4.28.7"
     assert package["pnpm"]["overrides"]["zod"] == ">=4.6.6"
     versions = {tuple(map(int, match)) for match in re.findall(r"js-yaml@(\d+)\.(\d+)\.(\d+)", lock)}
-    assert versions and all(version >= (4, 1, 1) for version in versions)
+    assert versions and all(version >= (4, 3, 3) for version in versions)
+    ws_versions = {tuple(map(int, match)) for match in re.findall(r"\bws@(\d+)\.(\d+)\.(\d+)", lock)}
+    assert ws_versions and all(version >= (8, 23, 2) for version in ws_versions)
     console_workflow = (WORKFLOWS / "reusable-console-validation.yml").read_text()
     assert "pnpm audit --audit-level high" in console_workflow
     assert "continue-on-error" not in console_workflow

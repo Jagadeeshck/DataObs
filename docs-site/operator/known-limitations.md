@@ -56,7 +56,7 @@ In v1.0.0 and v1.0.1, deployments where several tenants ingest OpenLineage event
 - Single-tenant installs keep reading their existing data. A replayed pre-fix event is projected once more.
 - D4 remains a known limitation: asset, column and column-lineage-edge ids do not include the environment, so environments of one tenant that ingest the same dataset name merge. The fix needs a reindex or read-through plan and is deferred.
 - The legacy graph routes `/lineage/nodes`, `/lineage/edges` and `/lineage/impact/{node_id}` read the request-tenant store since v1.0.2, so other tenants get an empty result instead of the deployment tenant's legacy graph. They are not scoped to the environment.
-- Lineage environment isolation (fixed in v1.0.3): in v1.0.0 through v1.0.2 the lineage edge reads filtered by tenant but not by environment, so a request for one environment returned the edges of every environment of that tenant. v1.0.3 filters on the environment as well. The tenant filter is unchanged. D4 is unchanged.
+- Lineage environment isolation (fixed in v1.0.3): in v1.0.0 through v1.0.2 the lineage edge reads did not filter by environment (in v1.0.2 they filtered by tenant; v1.0.0 and v1.0.1 had the tenant defect D1 to D3), so a request for one environment returned the edges of every environment of that tenant. v1.0.3 filters on the environment as well. The v1.0.2 tenant filter is unchanged. D4 is unchanged.
 The repository file is authoritative for the full description.
 ## Released chart metadata
 The v1.0.0 and v1.0.1 charts carry candidate metadata (`1.0.0-rc.1-run...`, `1.0.1-rc.1-run...`), so `helm list` shows those values. From v1.0.2 the chart is packaged with the final `X.Y.Z` version and appVersion.

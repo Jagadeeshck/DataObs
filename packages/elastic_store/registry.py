@@ -568,6 +568,41 @@ def _selected_migrations(through_migration_id: str | None = None) -> list[Any]:
     return selected
 
 
+def _ensure_data_stream_contracts(es: Elasticsearch, migration: Any) -> None:
+    """Idempotently put the ILM policy, component template and index template of each data stream contract."""
+    for pattern, contract in migration.operations.get("data_stream_contracts", {}).items():
+        stem = pattern.replace("-*", "").replace(".", "-")
+        component = f"dataobs-{stem}-mappings"
+        policy = f"dataobs-{stem}-{contract['retention']}"
+        es.ilm.put_lifecycle(
+            name=policy,
+            policy={
+                "phases": {
+                    "hot": {"actions": {}},
+                    "delete": {"min_age": contract["retention"], "actions": {"delete": {}}},
+                }
+            },
+        )
+        es.cluster.put_component_template(
+            name=component, template={"mappings": {"dynamic": "strict", "properties": contract["properties"]}}
+        )
+        es.indices.put_index_template(
+            name=f"dataobs-{stem}-template",
+            index_patterns=[pattern],
+            data_stream={},
+            composed_of=[component],
+            priority=250,
+            template={"settings": {"index.lifecycle.name": policy}},
+        )
+
+
+def _reconcile_template_resources(es: Elasticsearch, migration: Any) -> None:
+    """Recreate only idempotent put-style cluster-state resources of an already-applied migration."""
+    for pattern in migration.operations.get("data_streams", []):
+        _ensure_data_stream_template(es, pattern)
+    _ensure_data_stream_contracts(es, migration)
+
+
 def apply(es: Elasticsearch, *, through_migration_id: str | None = None) -> List[Dict[str, Any]]:
     if not es.indices.exists(index=MIGRATION_STATE_INDEX):
         create_index_idempotent(
@@ -617,6 +652,9 @@ def apply(es: Elasticsearch, *, through_migration_id: str | None = None) -> List
                 "migration was applied"
             )
         if existing:
+            # Templates, component templates and ILM policies are cluster state that a snapshot taken with
+            # include_global_state=False does not carry. Re-put them (idempotent, migration order, last wins).
+            _reconcile_template_resources(es, m)
             out.append(existing)
             applied_ids.add(m.migration_id)
             continue
@@ -628,30 +666,7 @@ def apply(es: Elasticsearch, *, through_migration_id: str | None = None) -> List
             _ensure_transform(es, definition)
         for index, properties in m.operations.get("mapping_updates", {}).items():
             _apply_mapping_update(es, index, properties)
-        for pattern, contract in m.operations.get("data_stream_contracts", {}).items():
-            stem = pattern.replace("-*", "").replace(".", "-")
-            component = f"dataobs-{stem}-mappings"
-            policy = f"dataobs-{stem}-{contract['retention']}"
-            es.ilm.put_lifecycle(
-                name=policy,
-                policy={
-                    "phases": {
-                        "hot": {"actions": {}},
-                        "delete": {"min_age": contract["retention"], "actions": {"delete": {}}},
-                    }
-                },
-            )
-            es.cluster.put_component_template(
-                name=component, template={"mappings": {"dynamic": "strict", "properties": contract["properties"]}}
-            )
-            es.indices.put_index_template(
-                name=f"dataobs-{stem}-template",
-                index_patterns=[pattern],
-                data_stream={},
-                composed_of=[component],
-                priority=250,
-                template={"settings": {"index.lifecycle.name": policy}},
-            )
+        _ensure_data_stream_contracts(es, m)
         for stream in m.operations.get("data_stream_rollovers", []):
             _rollover_data_stream(es, stream)
         doc = {

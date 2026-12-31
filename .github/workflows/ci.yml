@@ -139,10 +139,11 @@ jobs:
           DATAOBS_OL_ES_URL: http://localhost:9200
         run: |
           mkdir -p artifacts/live-elasticsearch
-          python -m pytest tests/integration/test_openlineage_ingest_live.py -q -rs \
+          python -m pytest tests/integration/test_openlineage_ingest_live.py \
+            tests/integration/test_restore_reconcile_live.py -q -rs \
             --junitxml=artifacts/live-elasticsearch/junit.xml
       - name: Fail on skipped or missing live tests
-        run: python scripts/ci/assert_junit_no_skips.py artifacts/live-elasticsearch/junit.xml --min-tests 6
+        run: python scripts/ci/assert_junit_no_skips.py artifacts/live-elasticsearch/junit.xml --min-tests 7
       - name: Upload live test evidence
         if: always()
         uses: actions/upload-artifact@v4

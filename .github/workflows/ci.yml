@@ -106,6 +106,50 @@ jobs:
             replay-sequence-number-evidence.json
             incident-elasticsearch-redacted.log
 
+  live-elasticsearch-tests:
+    name: Live Elasticsearch tests
+    runs-on: ubuntu-latest
+    services:
+      elasticsearch:
+        image: docker.elastic.co/elasticsearch/elasticsearch:9.5.7
+        ports:
+          - 9200:9200
+        env:
+          discovery.type: single-node
+          xpack.security.enabled: "false"
+          ES_JAVA_OPTS: -Xms512m -Xmx512m
+        options: >-
+          --health-cmd "curl -fsS http://localhost:9200/_cluster/health"
+          --health-interval 10s --health-timeout 5s --health-retries 24
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+      - name: Install test dependencies
+        run: |
+          pip install -r requirements.txt
+          pip install pytest
+      - name: Wait for Elasticsearch readiness
+        run: python scripts/ci/wait_for_elasticsearch.py --url http://localhost:9200 --timeout 120
+      - name: Run live Elasticsearch tests
+        env:
+          RUN_INTEGRATION_TESTS: "1"
+          DATAOBS_OL_ES_URL: http://localhost:9200
+        run: |
+          mkdir -p artifacts/live-elasticsearch
+          python -m pytest tests/integration/test_openlineage_ingest_live.py -q -rs \
+            --junitxml=artifacts/live-elasticsearch/junit.xml
+      - name: Fail on skipped or missing live tests
+        run: python scripts/ci/assert_junit_no_skips.py artifacts/live-elasticsearch/junit.xml --min-tests 6
+      - name: Upload live test evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: live-elasticsearch-tests
+          path: artifacts/live-elasticsearch
+          if-no-files-found: warn
   python-quality:
     name: Python quality and unit tests
     runs-on: ubuntu-latest
@@ -831,7 +875,7 @@ jobs:
 
   team0-gate0-evidence:
     name: Mandatory Team 0 Gate 0 evidence
-    needs: [python-quality, certification-contracts, terraform-helm, documentation-truth-gate, incident-migration-occ-gate, image-security]
+    needs: [python-quality, certification-contracts, terraform-helm, documentation-truth-gate, incident-migration-occ-gate, live-elasticsearch-tests, image-security]
     if: always()
     runs-on: ubuntu-latest
     steps:

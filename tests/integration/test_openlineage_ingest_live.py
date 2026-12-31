@@ -28,7 +28,7 @@ load = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(load)
 
 
-def _principal(tenant):
+def _principal(tenant, environments=("prod",)):
     from src.security.models import Principal, TenantAccess
     from src.security.permissions import Permission
 
@@ -37,7 +37,7 @@ def _principal(tenant):
         issuer="https://identity.example.test",
         principal_type="user",
         permissions=frozenset({Permission.COLLECTION_INGEST}),
-        tenant_access=frozenset({TenantAccess(tenant, frozenset({"prod"}))}),
+        tenant_access=frozenset({TenantAccess(tenant, frozenset(environments))}),
     )
 
 
@@ -288,3 +288,161 @@ def test_lineage_explorer_reads_the_ingested_edges_live(monkeypatch):
     es.indices.refresh(index="logs-dataobs.lineage-impact-evaluation-*")  # the write does not wait for refresh
     stored = get(f"/impact-analyses/{created.json()['analysis_id']}")
     assert stored == {**created.json(), "tenant_id": tenant, "environment": "prod"}
+
+
+def _es_client():
+    from elasticsearch import Elasticsearch
+
+    from packages.elastic_store.registry import apply
+
+    password = os.getenv("DATAOBS_OL_ES_PASSWORD")
+    es = Elasticsearch(
+        os.environ["DATAOBS_OL_ES_URL"],
+        basic_auth=(os.getenv("DATAOBS_OL_ES_USER", "elastic"), password) if password else None,
+    )
+    apply(es)
+    return es
+
+
+def _admin_client(monkeypatch, tenant, environments):
+    from dataclasses import replace
+
+    from src.security.roles import permissions_for_roles
+
+    client = _app(monkeypatch, tenant)
+    roles = frozenset({"platform_admin"})
+    client.app.state.authenticator.authenticate.return_value = replace(
+        _principal(tenant, environments), roles=roles, permissions=permissions_for_roles(roles)
+    )
+    return client
+
+
+def _event(source, target, run_id, producer):
+    def dataset(asset_id):
+        namespace, name = asset_id.split(":", 1)
+        return {"namespace": namespace, "name": name, "facets": {}}
+
+    return {
+        "eventId": str(uuid.uuid4()),
+        "eventType": "COMPLETE",
+        "eventTime": "2026-07-08T00:05:00Z",
+        "producer": producer,
+        "run": {"runId": run_id},
+        "job": {"namespace": "dbt", "name": f"job-{uuid.uuid4().hex[:6]}"},
+        "inputs": [dataset(source)],
+        "outputs": [dataset(target)],
+    }
+
+
+def test_slash_asset_ids_are_served_by_every_lineage_read_route_live(monkeypatch):
+    """Asset IDs such as `wh:db/schema/table` must reach the `:path` routes against the real mappings."""
+    es = _es_client()
+    suffix = uuid.uuid4().hex[:8]
+    tenant = f"olive-s-{suffix}"
+    client = _admin_client(monkeypatch, tenant, ("prod",))
+    headers = {"X-DataObs-Tenant": tenant, "X-DataObs-Environment": "prod"}
+    source, target = f"wh{suffix}:db/raw/orders", f"wh{suffix}:db/mart/orders"
+    response = client.post(
+        "/api/v1/openlineage/events",
+        json=_event(source, target, str(uuid.uuid4()), "https://dataobs.example/openlineage/live-slash"),
+        headers=headers,
+    )
+    assert response.status_code == 202, response.text
+    for suffix_path in ("/graph?direction=downstream", "/impact"):
+        body = client.get(f"/api/v1/lineage/assets/{source}{suffix_path}", headers=headers)
+        assert body.status_code == 200, (suffix_path, body.text)
+        assert {(e["source_asset_id"], e["target_asset_id"]) for e in body.json()["edges"]} == {(source, target)}
+        assert body.json()["data_status"] == "available"
+    upstream = client.get(f"/api/v1/lineage/assets/{target}/graph?direction=upstream", headers=headers)
+    assert upstream.status_code == 200, upstream.text
+    assert [(e["source_asset_id"], e["target_asset_id"]) for e in upstream.json()["edges"]] == [(source, target)]
+    created = client.post(
+        "/api/v1/lineage/impact-analyses",
+        json={"root_asset_id": source},
+        headers={**headers, "Idempotency-Key": f"live-slash-{suffix}"},
+    )
+    assert created.status_code == 201, created.text
+    assert [item["asset_id"] for item in created.json()["affected_assets"]] == [target]
+    es.indices.refresh(index="logs-dataobs.lineage-impact-evaluation-*")
+    stored = client.get(f"/api/v1/lineage/impact-analyses/{created.json()['analysis_id']}", headers=headers)
+    assert stored.status_code == 200, stored.text
+    assert stored.json() == {**created.json(), "tenant_id": tenant, "environment": "prod"}
+
+
+def test_lineage_environment_isolation_with_two_environments_live(monkeypatch):
+    """The `environment.keyword` filter on the real dynamic mapping separates two environments of one tenant."""
+    es = _es_client()
+    suffix = uuid.uuid4().hex[:8]
+    tenant = f"olive-e-{suffix}"
+    client = _admin_client(monkeypatch, tenant, ("prod", "staging"))
+
+    def headers(environment):
+        return {"X-DataObs-Tenant": tenant, "X-DataObs-Environment": environment}
+
+    shared = (f"wh{suffix}:iso/in", f"wh{suffix}:iso/out")
+    prod_only = (f"wh{suffix}:iso/prod_in", f"wh{suffix}:iso/prod_out")
+    for environment, pair in (("prod", shared), ("staging", shared), ("prod", prod_only)):
+        response = client.post(
+            "/api/v1/openlineage/events",
+            json=_event(*pair, str(uuid.uuid4()), "https://dataobs.example/openlineage/live-env"),
+            headers=headers(environment),
+        )
+        assert response.status_code == 202, response.text
+    es.indices.refresh(index="_all")
+
+    def edges(environment, asset):
+        response = client.get(
+            f"/api/v1/lineage/assets/{asset}/graph?direction=downstream", headers=headers(environment)
+        )
+        assert response.status_code == 200, response.text
+        return response.json()
+
+    assert len(edges("prod", shared[0])["edges"]) == 1
+    assert len(edges("staging", shared[0])["edges"]) == 1
+    assert len(edges("prod", prod_only[0])["edges"]) == 1
+    leaked = edges("staging", prod_only[0])
+    assert leaked["edges"] == [] and leaked["data_status"] == "missing"
+    impact = client.post(
+        "/api/v1/lineage/impact-analyses",
+        json={"root_asset_id": prod_only[0]},
+        headers={**headers("staging"), "Idempotency-Key": f"live-env-{suffix}"},
+    )
+    assert impact.status_code == 201, impact.text
+    assert impact.json()["affected_assets"] == []
+    # A principal without access to the environment is refused rather than served an empty graph.
+    denied = client.get(f"/api/v1/lineage/assets/{shared[0]}/graph", headers=headers("dev"))
+    assert denied.status_code == 403, denied.text
+
+
+def test_kafka_cluster_read_path_is_scoped_by_tenant_and_environment_live(monkeypatch):
+    """The observer's own writes are read back through the real `-read` alias and strict keyword mapping."""
+    from services.kafka_observer.repository import ElasticsearchObserverRepository
+
+    es = _es_client()
+    suffix = uuid.uuid4().hex[:8]
+    tenant, other = f"olive-k-{suffix}", f"olive-k2-{suffix}"
+    for owner, environment, cluster in (
+        (tenant, "prod", f"prod-a-{suffix}"),
+        (tenant, "prod", f"prod-b-{suffix}"),
+        (tenant, "staging", f"staging-{suffix}"),
+        (other, "prod", f"other-{suffix}"),
+    ):
+        ElasticsearchObserverRepository(es, owner, environment, "kafka-live").save_collection(
+            "kafka", {"cluster_id": cluster, "brokers": [{"id": 1}], "topics": []}, {}
+        )
+    es.indices.refresh(index="dataobs-kafka-clusters-v1-*")
+    client = _admin_client(monkeypatch, tenant, ("prod", "staging"))
+
+    def get(path, environment="prod"):
+        return client.get(
+            f"/api/v1/kafka/clusters{path}",
+            headers={"X-DataObs-Tenant": tenant, "X-DataObs-Environment": environment},
+        )
+
+    listed = get("")
+    assert listed.status_code == 200, listed.text
+    assert [item["id"] for item in listed.json()["items"]] == [f"prod-a-{suffix}", f"prod-b-{suffix}"]
+    assert get(f"/prod-a-{suffix}").json()["broker_count"] == 1
+    assert [item["id"] for item in get("", "staging").json()["items"]] == [f"staging-{suffix}"]
+    assert get(f"/staging-{suffix}").status_code == 404
+    assert get(f"/other-{suffix}").status_code == 404

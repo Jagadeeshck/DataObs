@@ -9,7 +9,36 @@ ES_IMAGE_PINNED="${ES_IMAGE:-docker.elastic.co/elasticsearch/elasticsearch:9.5.7
 tls="$PLATFORM_WORK_DIR/tls"
 es2_ip="$(kind_address 252)"
 kc_ip="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["address"])' "$PLATFORM_WORK_DIR/keycloak.json")"
+# Redacts every generated or supplied secret value from stdin (the run only masks them in the runner log, not in uploaded files).
+restore_redact() {
+  python3 -c '
+import os, sys
+secrets = [v for v in (os.environ.get(k, "") for k in ("ES2_PASSWORD", "REGISTRY_PASSWORD")) if len(v) >= 4]
+secrets += [v for v in os.environ.get("RESTORE_REDACT_VALUES", "").split("\n") if len(v) >= 4]
+text = sys.stdin.read()
+for value in secrets:
+    text = text.replace(value, "[REDACTED]")
+sys.stdout.write(text)
+'
+}
+# Capture the restore namespace before restore_cleanup deletes it, only when a check failed. Best effort: never changes a result.
+restore_diagnostics() {
+  local out="$PHASE_DIAG/restore-drill-namespace.txt" pod
+  grep -q '^fail' "$PHASE_CHECKS" 2>/dev/null || return 0
+  {
+    echo "=== pods, jobs, deployments ==="; "${KCTL[@]}" -n "$RESTORE_NS" get pods,jobs,deploy -o wide
+    echo "=== events ==="; "${KCTL[@]}" -n "$RESTORE_NS" get events --sort-by=.lastTimestamp
+    echo "=== describe api pod ==="; "${KCTL[@]}" -n "$RESTORE_NS" describe pod -l app.kubernetes.io/component=api
+    for pod in $("${KCTL[@]}" -n "$RESTORE_NS" get pods -o name); do
+      echo "=== logs $pod ==="; "${KCTL[@]}" -n "$RESTORE_NS" logs "$pod" --all-containers --tail=200
+    done
+    echo "=== readyz body (a 503 is expected while not ready) ==="
+    "${KCTL[@]}" -n "$RESTORE_NS" get --raw "/api/v1/namespaces/${RESTORE_NS}/services/http:${PLATFORM_RELEASE}-dataobs-api:8080/proxy/readyz"
+    echo
+  } 2>&1 | restore_redact >"$out" || true
+}
 restore_cleanup() {
+  restore_diagnostics || true
   helm --kube-context "$ctx" -n "$RESTORE_NS" uninstall "$PLATFORM_RELEASE" >/dev/null 2>&1 || true
   "${KCTL[@]}" delete namespace "$RESTORE_NS" --wait=false >/dev/null 2>&1 || true
   docker rm -f "$ES2_CONTAINER" >/dev/null 2>&1 || true
@@ -38,7 +67,7 @@ start_new_es() {
 }
 # Generate and mask the password in this shell: run_check captures its command's output, so a mask emitted inside it
 # would never reach the runner and could land in the failure detail written to the phase checks.
-ES2_PASSWORD="$(random_secret)"; mask "$ES2_PASSWORD"
+ES2_PASSWORD="$(random_secret)"; mask "$ES2_PASSWORD"; export ES2_PASSWORD
 (umask 077 && printf '%s' "$ES2_PASSWORD" >"$PLATFORM_WORK_DIR/es-restore-password")
 run_check "a new Elasticsearch 9.5.7 with TLS and authentication starts" start_new_es
 
@@ -72,9 +101,9 @@ reinstall() {
     -f "$PHASE_ROOT/helm/dataobs/values-production.yaml" -f "$PLATFORM_WORK_DIR/overlay-restore.yaml" --set-string "telemetry.releaseSha=${TARGET_SHA}" --wait --timeout 12m
 }
 # Generate and mask every secret here, outside run_check: its output is captured into the uploaded check detail.
-api_args=()
+api_args=(); RESTORE_REDACT_VALUES=""
 for secret in cursor-secret signing-secret encryption-key; do
-  value="$(random_secret)"; mask "$value"; api_args+=(--from-literal="${secret}=${value}")
+  value="$(random_secret)"; mask "$value"; RESTORE_REDACT_VALUES+="${value}"$'\n'; export RESTORE_REDACT_VALUES; api_args+=(--from-literal="${secret}=${value}")
 done
 [[ -z "${REGISTRY_PASSWORD:-}" ]] || mask "$REGISTRY_PASSWORD"
 run_check "DataObs reinstalls from the staged digests against the restored Elasticsearch" reinstall

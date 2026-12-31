@@ -2,6 +2,7 @@
 # Phase "upgrade-from-release": install the RELEASED predecessor (chart and images by their pinned digests), seed data,
 # upgrade in place to the candidate (repo chart at TARGET_SHA, staged digests), verify retention, migrations, health,
 # cross-tenant denial, then roll back to the predecessor, verify again and re-upgrade so the stack ends on the candidate.
+# When the candidate adds migrations (forward-only path) the rollback and re-upgrade stages are recorded as not_applicable.
 # HOSTED ONLY: needs read access to the private release packages (REGISTRY_USERNAME/REGISTRY_PASSWORD) and cosign; it is
 # run by .github/workflows/team-0-upgrade-certification-v1.yml. Requires bootstrap_kind.sh, start_elasticsearch.sh and
 # start_keycloak.sh to have run. Inputs: SUPPLY_CHAIN (candidate supply-chain.json), TARGET_SHA, SOURCE_FILE.
@@ -138,6 +139,16 @@ run_check "running image digests equal the candidate staged digests" digests_equ
 run_check "api readyz via service proxy after the upgrade" "${KCTL[@]}" -n "$ns" get --raw "/api/v1/namespaces/${ns}/services/http:${rel}-dataobs-api:8080/proxy/readyz"
 with_api verify --label after-upgrade
 
+# --- forward-only path: the candidate registry has migrations the released version never applied. The released version does
+# not know those stored ids and reports /readyz not ready, so a rollback cannot pass and is blocked by the migrations.
+# The rollback and re-upgrade stages are recorded as explicitly not_applicable (never pass, never silently skipped); the
+# upgrade, migration-state, checksum-immutability, terminal and readiness checks above stay strict.
+forward_only=0
+python3 "$checks_py" forward-only --work-dir "$PLATFORM_WORK_DIR" && forward_only=1
+if [[ "$forward_only" -eq 1 ]]; then
+  python3 "$checks_py" not-applicable --checks "$PHASE_CHECKS"
+  rev_rollback=""; rev_final=""
+else
 # --- rollback to the released revision (Kubernetes resources only; Elasticsearch migrations are not reversed) ----
 run_check "helm rollback to the released revision succeeds" helm rollback "$rel" "$rev_source" --kube-context "$ctx" -n "$ns" --wait --timeout 12m
 rev_rollback="$(revision)"
@@ -153,7 +164,7 @@ run_check "helm revision advanced by one after the re-upgrade" test "$rev_final"
 deployments_available "after the re-upgrade"
 run_check "running image digests equal the candidate staged digests after the re-upgrade" digests_equal "$SUPPLY_CHAIN"
 with_api verify --label after-reupgrade
-
+fi
 python3 - "$PHASE_DETAILS" "$SOURCE_FILE" "$SUPPLY_CHAIN" "$source_chain" "$PLATFORM_WORK_DIR" "$TARGET_SHA" "$rev_source" "$rev_after" "$rev_rollback" "$rev_final" "$pulled_digest" <<'PY'
 import json, sys
 details, source_file, candidate_file, source_chain, work, sha, r0, r1, r2, r3, pulled = sys.argv[1:12]
@@ -169,13 +180,16 @@ json.dump({
     "source_version": source["version"], "target_version": str(__import__("yaml").safe_load(open("helm/dataobs/Chart.yaml"))["version"]), "target_sha": sha,
     "source_digests": digests(source_chain), "candidate_digests": digests(candidate_file),
     "chart_digest_source": pulled,
-    "revision_before": int(r0), "revision_after": int(r1), "revision_after_rollback": int(r2), "revision_after_reupgrade": int(r3),
+    "revision_before": int(r0), "revision_after": int(r1),
+    "revision_after_rollback": int(r2) if r2 else None, "revision_after_reupgrade": int(r3) if r3 else None,
     "terminal_migration_before": seed.get("terminal_migration"),
     "migrations_applied_by_upgrade": after("after-upgrade").get("migrations_applied_by_upgrade"),
     "terminal_migration_after": after("after-upgrade").get("terminal_migration_after"),
-    "terminal_migration_after_rollback": after("after-rollback").get("terminal_migration_after"),
-    "terminal_migration_after_reupgrade": after("after-reupgrade").get("terminal_migration_after"),
-    "scope": "in-place helm upgrade of the released version to the candidate on Kind with external Elasticsearch and Keycloak, rollback of Kubernetes resources only (Elasticsearch migrations are not reversed), re-upgrade; hosted ephemeral CI, not a production-scale or multi-version claim",
+    "terminal_migration_after_rollback": after("after-rollback").get("terminal_migration_after") if r2 else None,
+    "terminal_migration_after_reupgrade": after("after-reupgrade").get("terminal_migration_after") if r3 else None,
+    "scope": "in-place helm upgrade of the released version to the candidate on Kind with external Elasticsearch and Keycloak; "
+             + ("forward-only path (additive migrations): rollback and re-upgrade recorded as not_applicable, rollback blocked by the migrations" if not r2 else "rollback of Kubernetes resources only (Elasticsearch migrations are not reversed), re-upgrade")
+             + "; hosted ephemeral CI, not a production-scale or multi-version claim",
 }, open(details, "w"))
 PY
 phase_end

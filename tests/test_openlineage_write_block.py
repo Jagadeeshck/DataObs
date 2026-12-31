@@ -69,3 +69,15 @@ def test_unrelated_elasticsearch_error_still_500():
 
 def test_unexpected_error_still_500():
     assert _post(BrokenStore()).status_code == 500
+
+
+_INGEST_ROUTES = ("/api/v1/openlineage/events", "/api/v1/lineage", "/api/data-observability/lineage/events")
+
+
+@pytest.mark.parametrize("route", _INGEST_ROUTES)
+def test_openapi_declares_503_envelope_and_retry_after(route):
+    spec = create_app(settings=settings(), store_bundle=StoreBundle(store=InMemoryStore())).openapi()
+    response = spec["paths"][route]["post"]["responses"]["503"]
+    assert response["content"]["application/json"]["schema"]["$ref"].endswith("/ErrorResponse")
+    assert "storage_write_unavailable" in response["description"]
+    assert response["headers"]["Retry-After"]["schema"]["type"] == "string"

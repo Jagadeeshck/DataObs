@@ -20,7 +20,9 @@ from typing import Any
 SCHEMA_VERSION = "1.0"
 PHASE_RE = re.compile(r"^[a-z][a-z0-9-]*$")
 SHA_RE = re.compile(r"^[0-9a-f]{40}$")
-CHECK_STATES = {"pass", "fail", "skip"}
+# "not_applicable" is a recorded, explicit state for a stage the path cannot execute (a forward-only upgrade has no
+# rollback). It is neither executed nor a pass nor a skip; the upgrade verifier decides where it is allowed.
+CHECK_STATES = {"pass", "fail", "skip", "not_applicable"}
 # GitHub workflow commands (::add-mask::VALUE, ::error::...) must never reach an uploaded artifact: add-mask lines carry
 # the secret itself, and a captured copy is not interpreted by the runner anyway.
 WORKFLOW_COMMAND_RE = re.compile(r"::[A-Za-z][A-Za-z0-9-]*(?: [^:\s]*)?::\S*")

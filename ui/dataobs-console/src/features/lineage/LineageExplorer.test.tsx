@@ -77,6 +77,11 @@ describe("LineageExplorer", () => {
     expect(fetchLineage).not.toHaveBeenCalled();
   });
 
+  it("disables the include-stale toggle until edge staleness is evaluated", () => {
+    renderAt("/lineage");
+    const box = screen.getByRole("checkbox", { name: /Include stale edges/ });
+    expect((box as HTMLInputElement).disabled).toBe(true);
+  });
   it("renders edges, confidence and evidence in the accessible table", async () => {
     fetchLineage.mockResolvedValue(graph());
     renderAt("/lineage?root=b&depth=2");

@@ -523,25 +523,66 @@ def test_cli_roundtrip_and_identity(bundle: Bundle, tmp_path: Path) -> None:
     assert upgrade_source.load(SOURCE_PATH)
 
 
-ORDERED = ["0040_x", "0041_privileged_access_grants", "0042_observer_lease_mapping", TERMINAL]
+TERMINAL_0041 = "0041_privileged_access_grants"
+ORDERED = ["0040_security_event_audit_fields", TERMINAL_0041, "0042_kafka_observer_lease_mapping_fields", TERMINAL]
 
 
-def _additive(bundle: Bundle, before: str = ORDERED[1]) -> None:
+def _additive(bundle: Bundle, before: str = TERMINAL_0041) -> None:
+    """The v1.0.2 -> v1.0.3 forward-only path: stored terminal 0041 before, 0043 after the upgrade, and the rollback and
+    re-upgrade stages recorded as not_applicable with no revision or terminal for them."""
     bundle.identity["ordered_migration_ids"] = ORDERED
-    bundle.details["terminal_migration_before"] = before
-    bundle.details["migrations_applied_by_upgrade"] = ORDERED[ORDERED.index(before) + 1 :]
+    bundle.details.update(
+        terminal_migration_before=before,
+        terminal_migration_after=TERMINAL,
+        terminal_migration_after_rollback=None,
+        terminal_migration_after_reupgrade=None,
+        revision_after_rollback=None,
+        revision_after_reupgrade=None,
+        migrations_applied_by_upgrade=ORDERED[ORDERED.index(before) + 1 :],
+    )
+    bundle.upgrade_states = {n: "not_applicable" for n in vuc.forward_only_not_applicable_checks()}
 
 
 def test_additive_upgrade_0041_to_0043_verifies_and_is_classified(bundle: Bundle) -> None:
     _additive(bundle)
+    # Not vacuous: the stored terminal really moves from 0041 to 0043 and no stage reuses the target as "before".
+    assert bundle.details["terminal_migration_before"] == "0041_privileged_access_grants"
+    assert bundle.details["terminal_migration_after"] == "0043_lineage_impact_evaluation_mapping_fields"
+    assert bundle.details["terminal_migration_before"] != bundle.details["terminal_migration_after"]
     verification = bundle.verify()
     assert verification["failures"] == [] and verification["status"] == "pass"
     document = bundle.certify(verification)
     assert document["status"] == "pass"
     assert document["migrations"]["unchanged"] is False
+    assert document["migrations"]["terminal_before"] == "0041_privileged_access_grants"
+    assert document["migrations"]["terminal_after"] == "0043_lineage_impact_evaluation_mapping_fields"
     assert document["migrations"]["additive_forward_only"] is True
     assert document["migrations"]["applied_by_upgrade"] == ORDERED[2:]
-    assert document["rollback"]["classification"] == "application_only_additive_migrations_retained"
+    assert document["rollback"] == {
+        "classification": "blocked_by_migration",
+        "stages": {"rollback": "not_applicable", "reupgrade": "not_applicable"},
+    }
+
+
+def test_forward_only_stages_are_recorded_in_the_phase_and_never_counted_as_passes(bundle: Bundle) -> None:
+    _additive(bundle)
+    bundle.write()
+    phase = json.loads((bundle.root / "install" / f"phase-{vuc.UPGRADE_PHASE}.json").read_text())
+    recorded = [c["name"] for c in phase["checks"] if c["state"] == "not_applicable"]
+    assert sorted(recorded) == sorted(vuc.forward_only_not_applicable_checks())
+    assert "helm rollback to the released revision succeeds" in recorded
+    assert "helm re-upgrade to the candidate rolls out" in recorded
+    assert phase["skipped"] == 0 and phase["status"] == "pass"
+    assert phase["executed_tests"] == len(phase["checks"]) - len(recorded)
+    # the strict upgrade-stage checks stay required passes
+    strict = {
+        "helm upgrade from the released version to the candidate rolls out",
+        "additive forward migrations only after-upgrade",
+        "health endpoints ready after-upgrade",
+        "seed object unchanged after-upgrade",
+    }
+    assert strict.isdisjoint(recorded)
+    assert all(c["state"] == "pass" for c in phase["checks"] if c["name"] in strict)
 
 
 def test_same_terminal_upgrade_with_registry_order_keeps_the_old_class(bundle: Bundle) -> None:
@@ -550,13 +591,75 @@ def test_same_terminal_upgrade_with_registry_order_keeps_the_old_class(bundle: B
     document = bundle.certify(bundle.verify())
     assert document["migrations"]["unchanged"] is True and document["migrations"]["additive_forward_only"] is False
     assert document["rollback"]["classification"] == "application_only_no_migration_change"
+    assert document["rollback"]["stages"] == {"rollback": "executed", "reupgrade": "executed"}
+
+
+def test_same_terminal_upgrade_cannot_record_stages_as_not_applicable(bundle: Bundle) -> None:
+    bundle.upgrade_states = {"helm rollback to the released revision succeeds": "not_applicable"}
+    result = bundle.verify()
+    _expect_fail(result, "'helm rollback to the released revision succeeds' is not_applicable, expected pass")
+    _expect_fail(result, "not_applicable outside a forward-only path")
+
+
+def test_forward_only_upgrade_cannot_pass_the_rollback_stage(bundle: Bundle) -> None:
+    _additive(bundle)
+    bundle.upgrade_states.pop("helm rollback to the released revision succeeds")
+    _expect_fail(bundle.verify(), "'helm rollback to the released revision succeeds' is pass, expected not_applicable")
+
+
+def test_forward_only_not_applicable_stage_cannot_be_missing_or_skipped(bundle: Bundle) -> None:
+    _additive(bundle)
+    bundle.upgrade_states["helm re-upgrade to the candidate rolls out"] = "skip"
+    result = bundle.verify()
+    _expect_fail(result, "'helm re-upgrade to the candidate rolls out' is skip, expected not_applicable")
+    assert any("not an executed pass" in f for f in result["failures"])
+
+
+def test_forward_only_upgrade_requires_the_target_terminal_after_the_upgrade(bundle: Bundle) -> None:
+    _additive(bundle)
+    bundle.details["terminal_migration_after"] = ORDERED[2]
+    _expect_fail(bundle.verify(), "terminal migration changed")
+
+
+@pytest.mark.parametrize("stage", ["terminal_migration_after_rollback", "terminal_migration_after_reupgrade"])
+def test_forward_only_upgrade_records_no_rollback_terminal(bundle: Bundle, stage: str) -> None:
+    _additive(bundle)
+    bundle.details[stage] = TERMINAL
+    _expect_fail(bundle.verify(), "forward-only upgrade must record no rollback or re-upgrade")
+
+
+@pytest.mark.parametrize("stage", ["revision_after_rollback", "revision_after_reupgrade"])
+def test_forward_only_upgrade_records_no_rollback_revision(bundle: Bundle, stage: str) -> None:
+    _additive(bundle)
+    bundle.details[stage] = 3
+    _expect_fail(bundle.verify(), "forward-only upgrade must record no rollback or re-upgrade")
+
+
+def test_forward_only_upgrade_needs_consecutive_upgrade_revisions(bundle: Bundle) -> None:
+    _additive(bundle)
+    bundle.details["revision_after"] = 5
+    _expect_fail(bundle.verify(), "helm revisions are not consecutive")
 
 
 @pytest.mark.parametrize(
-    "stage", ["terminal_migration_after", "terminal_migration_after_rollback", "terminal_migration_after_reupgrade"]
+    "check",
+    [
+        "helm upgrade from the released version to the candidate rolls out",
+        "additive forward migrations only after-upgrade",
+        "health endpoints ready after-upgrade",
+        "seed object unchanged after-upgrade",
+        "api readyz via service proxy after the upgrade",
+    ],
 )
-def test_additive_upgrade_requires_the_target_terminal_after_every_stage(bundle: Bundle, stage: str) -> None:
+def test_forward_only_upgrade_never_relaxes_the_upgrade_stage_checks(bundle: Bundle, check: str) -> None:
     _additive(bundle)
+    bundle.upgrade_states[check] = "not_applicable"
+    _expect_fail(bundle.verify(), f"{check!r} is not_applicable, expected pass")
+
+
+@pytest.mark.parametrize("stage", ["terminal_migration_after_rollback", "terminal_migration_after_reupgrade"])
+def test_same_terminal_upgrade_requires_the_target_terminal_after_every_stage(bundle: Bundle, stage: str) -> None:
+    bundle.identity["ordered_migration_ids"] = ORDERED
     bundle.details[stage] = ORDERED[2]
     _expect_fail(bundle.verify(), "terminal migration changed")
 
@@ -584,3 +687,24 @@ def test_additive_phase_check_name_is_required(bundle: Bundle) -> None:
     _additive(bundle)
     bundle.upgrade_checks = [c for c in bundle.upgrade_checks if c != "additive forward migrations only after-upgrade"]
     _expect_fail(bundle.verify(), "additive forward migrations only after-upgrade")
+
+
+def test_phase_script_records_forward_only_stages_as_not_applicable_and_keeps_rollback_for_other_paths() -> None:
+    script = (ROOT / "scripts/platform_certification/upgrade_from_release_phase.sh").read_text()
+    marker = 'if [[ "$forward_only" -eq 1 ]]; then'
+    before_branch, _, rest = script.partition(marker)
+    assert 'forward-only --work-dir "$PLATFORM_WORK_DIR"' in before_branch
+    forward, _, other = rest.partition(chr(10) + "else" + chr(10))
+    assert "not-applicable" in forward and "helm rollback" not in forward
+    assert "helm rollback" in other and "helm re-upgrade" in other
+    # the strict upgrade-stage checks run before the branch, for every path
+    for strict in ("api readyz via service proxy after the upgrade", "with_api verify --label after-upgrade"):
+        assert strict in before_branch
+
+
+def test_not_applicable_is_a_distinct_phase_state_that_never_counts_as_executed() -> None:
+    doc = _phase("p", ["a", "b"], {}, states={"b": "not_applicable"})
+    assert doc["status"] == "pass" and doc["executed_tests"] == 1 and doc["skipped"] == 0
+    assert phases.validate_phase(doc) == []
+    only = _phase("p", ["a"], {}, states={"a": "not_applicable"})
+    assert only["status"] == "fail" and only["executed_tests"] == 0

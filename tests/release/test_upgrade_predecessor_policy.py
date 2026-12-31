@@ -533,14 +533,15 @@ def test_validator_rejects_an_earlier_predecessor_without_its_own_path(repo: Pat
     assert any("earlier predecessor 1.0.0" in e for e in _errors(repo))
 
 
-def _additive(e: dict[str, Any]) -> None:
+def _additive(e: dict[str, Any]) -> dict[str, Any]:
     e["migrations"] = {
         "unchanged": False,
         "additive_forward_only": True,
         "terminal_before": "0041_a",
         "terminal_at_sha": "0043_c",
     }
-    e["rollback"]["classification"] = "application_only_additive_migrations_retained"
+    e["rollback"]["classification"] = "blocked_by_migration"
+    return e
 
 
 @pytest.mark.parametrize(
@@ -548,12 +549,21 @@ def _additive(e: dict[str, Any]) -> None:
     [
         (
             lambda e: (_additive(e), e["rollback"].update(classification="application_only_no_migration_change")),
-            "migrations ran",
+            "must be classified blocked_by_migration",
         ),
+        (
+            lambda e: (
+                _additive(e),
+                e["rollback"].update(classification="application_only_additive_migrations_retained"),
+            ),
+            "must be classified blocked_by_migration",
+        ),
+        (lambda e: (_additive(e), e["rollback"].update(classification="unvalidated")), "must be classified"),
         (
             lambda e: e["rollback"].update(classification="application_only_additive_migrations_retained"),
             "no migration ran",
         ),
+        (lambda e: e["rollback"].update(classification="blocked_by_migration"), "no migration ran"),
         (
             lambda e: e["migrations"].update(unchanged=True, terminal_before="0041_a", terminal_at_sha="0043_c"),
             "terminal moved",
@@ -575,4 +585,52 @@ def test_additive_evidence_is_accepted_and_the_class_validates(repo: Path) -> No
     _additive(evidence)
     epath, vpath = _write(repo, evidence)
     _record(repo, epath, vpath)
-    assert "application_only_additive_migrations_retained" in policy.ROLLBACK_CLASSES
+    assert "blocked_by_migration" in policy.ROLLBACK_CLASSES
+    assert "application_only_additive_migrations_retained" not in policy.ROLLBACK_CLASSES
+
+
+def test_forward_only_paths_must_be_blocked_by_migration() -> None:
+    declared = yaml.safe_load((ROOT / "docs/release/upgrade-policy.yaml").read_text())
+    assert policy.forward_only_errors(declared) == []
+    path = declared["forward_only_paths"][0]
+    assert (path["source"], path["target"], path["rollback_class"]) == ("1.0.2", "1.0.3", "blocked_by_migration")
+    assert path["migrations_added"] == [
+        "0042_kafka_observer_lease_mapping_fields",
+        "0043_lineage_impact_evaluation_mapping_fields",
+    ]
+    for wrong in ("application_only_no_migration_change", "application_only_additive_migrations_retained", None):
+        mutated = {"forward_only_paths": [{**path, "rollback_class": wrong}]}
+        assert any("must be blocked_by_migration" in e for e in policy.forward_only_errors(mutated))
+    assert any(
+        "manual_recovery" in e
+        for e in policy.forward_only_errors({"forward_only_paths": [{**path, "manual_recovery": ""}]})
+    )
+
+
+def test_migration_compatibility_contract_is_forward_only_and_names_the_real_terminal() -> None:
+    contract = yaml.safe_load((ROOT / "config/platform/migration-compatibility.yaml").read_text())
+    assert contract["compatibility"] == "forward-only"
+    assert "application-backward-compatible" not in json.dumps(contract)
+    for needle in (
+        "0041_privileged_access_grants",
+        "0042",
+        "0043",
+        "unknown_orphaned_applied_ids",
+        "blocked_by_migration",
+    ):
+        assert needle in contract["notes"], needle
+
+
+@pytest.mark.parametrize("doc", ["docs/release/known-limitations.md", "docs-site/operator/known-limitations.md"])
+def test_forward_only_manual_recovery_is_documented(doc: str) -> None:
+    text = (ROOT / doc).read_text()
+    for needle in (
+        "blocked_by_migration",
+        "snapshot first",
+        "dataobs-system-migrations-v1",
+        "0042",
+        "0043_lineage_impact_evaluation_mapping_fields",
+        "unknown_orphaned_applied_ids",
+        "mappings and any data written to the new fields remain",
+    ):
+        assert needle in text, (doc, needle)

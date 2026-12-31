@@ -100,11 +100,13 @@ def check_evidence(
     if unchanged is True:
         if migrations.get("terminal_before") != migrations.get("terminal_at_sha"):
             reasons.append("migrations claimed unchanged but the terminal moved")
-        if classification == "application_only_additive_migrations_retained":
+        if classification in ("application_only_additive_migrations_retained", "blocked_by_migration"):
             reasons.append("additive migrations class recorded although no migration ran")
     elif unchanged is False and migrations.get("additive_forward_only") is True:
-        if classification == "application_only_no_migration_change":
-            reasons.append("no-migration-change class recorded although migrations ran")
+        if classification != "blocked_by_migration":
+            reasons.append(
+                "forward-only upgrade must be classified blocked_by_migration, not an application-only class"
+            )
     else:
         reasons.append("migrations are not established as unchanged or additive forward only")
     retention = evidence.get("retention", {})

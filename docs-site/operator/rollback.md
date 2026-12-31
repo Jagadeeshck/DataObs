@@ -13,6 +13,9 @@ For v1.0.0 the first-release classification is `rollback_not_applicable_first_re
 
 The supported-platform evidence records a `helm rollback` to the pre-upgrade revision of the same chart version. It covers Kubernetes resources only. It is not a rollback from a newer release to v1.0.0.
 
+## Forward-only upgrades
+When an upgrade adds migrations the path is `blocked_by_migration`. Upgrading from v1.0.2 to the next release is one: v1.0.2 does not become ready after `helm rollback` because 0042 and 0043 are stored but unknown to it. See [Known limitations](known-limitations.md#forward-only-upgrade-from-v102-rollback-is-blocked-by-migrations) for the snapshot-first manual recovery.
+
 ## If a migration fails
 
 Retain the migration Job logs. Do not edit a released migration. See [`docs/operations/elasticsearch-migrations.md`](https://github.com/Jagadeeshck/DataObs/blob/main/docs/operations/elasticsearch-migrations.md). See [Troubleshooting](troubleshooting.md) for the migration-failure runbook.

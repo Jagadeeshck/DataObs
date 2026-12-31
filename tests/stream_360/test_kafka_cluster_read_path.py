@@ -133,12 +133,22 @@ def test_clusters_are_isolated_by_tenant(es):
     assert _get(client, f"{ROUTE}/other-tenant").status_code == 404
 
 
-def test_missing_index_is_empty():
+def test_missing_index_is_reported_as_missing_projection_not_empty():
     client = _client(_fake_es())
     response = _get(client)
     assert response.status_code == 200
-    assert response.json() == {"items": [], "next_cursor": None}
-    assert _get(client, f"{ROUTE}/dev-1").status_code == 404
+    assert response.json() == {"items": [], "next_cursor": None, "data_status": "missing_projection"}
+    detail = _get(client, f"{ROUTE}/dev-1")
+    assert detail.status_code == 404
+    assert detail.json()["error"]["code"] == "kafka_projection_missing"
+    assert detail.json()["error"]["details"] == {"data_status": "missing_projection"}
+
+
+def test_existing_index_without_matches_is_observed_empty(es):
+    client = _client(es)
+    body = _get(client, tenant="tenant-b", environment="production").json()
+    assert body == {"items": [], "next_cursor": None, "data_status": "observed"}
+    assert _get(client, f"{ROUTE}/unknown", tenant="tenant-b").json()["error"]["message"] == "Kafka cluster not found"
 
 
 @pytest.mark.parametrize(

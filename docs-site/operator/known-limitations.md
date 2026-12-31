@@ -23,6 +23,17 @@ This page restates [`docs/release/known-limitations.md`](https://github.com/Jaga
 - The platform decision does not cover every capability. Capability states are in [Capability status](../status/status-by-area.md).
 - Provider-specific and cloud or database connector support is not claimed.
 
+## Forward-only upgrade from v1.0.2: rollback is blocked by migrations
+Upgrading from v1.0.2 to the next release applies migrations 0042 and `0043_lineage_impact_evaluation_mapping_fields`. They are additive and move the stored terminal migration from 0041 to `0043_lineage_impact_evaluation_mapping_fields`. The path is forward-only and its rollback class is `blocked_by_migration`. It is never `application_only_*`.
+* Why: the v1.0.2 registry does not know the stored ids 0042 and 0043. Its migration status lists them in `unknown_orphaned_applied_ids` and sets `ready: false`, so `/readyz` returns 503. After `helm rollback` the v1.0.2 pods never become ready until the two records are removed.
+* Evidence: the upgrade evidence records the rollback and re-upgrade stages of this path as `not_applicable`. They are neither passes nor skips. The upgrade, migration-state, checksum-immutability, terminal-equals-target and post-upgrade readiness checks stay strict. No rollback to v1.0.2 is claimed.
+* Manual recovery for an operator who must go back to v1.0.2 (not a supported rollback; run it only in a maintenance window):
+  1. Take and validate an Elasticsearch snapshot first. Do not continue without a restorable snapshot.
+  2. Run `helm rollback` to the v1.0.2 revision (or `helm upgrade` to the v1.0.2 chart).
+  3. In the migration state index `dataobs-system-migrations-v1`, delete exactly the two documents whose ids start with `0042_` and `0043_` (`0043_lineage_impact_evaluation_mapping_fields` and the 0042 record next to it; list the index first and confirm the ids), for example `DELETE /dataobs-system-migrations-v1/_doc/<id>?refresh=true` for each id. Do not delete any other document and do not edit checksums of the remaining records.
+  4. Confirm `/readyz` returns 200 with migrations ready on the v1.0.2 pods.
+* The 0042 and 0043 mappings and any data written to the new fields remain in the indices and templates. They are additive and are not reversed. A later upgrade applies the two migrations again from the removed records.
+
 ## Static evidence
 Some security controls rest on evidence of class `hosted_static` (contract tests, configuration review, secret scan, workflow and dependency reports). Such evidence shows that the scanned configuration and code had no findings. It does not show runtime behavior, and an empty scan result is not proof of scanner coverage. See [`evidence-classes.md`](https://github.com/Jagadeeshck/DataObs/blob/main/docs/security/evidence-classes.md).
 

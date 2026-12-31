@@ -58,6 +58,47 @@ DETAIL_KEYS = (
 )
 
 
+NOT_APPLICABLE = "not_applicable"
+ROLLBACK_LABEL, REUPGRADE_LABEL = "after-rollback", "after-reupgrade"
+ROLLBACK_STAGE_DETAILS = (
+    "revision_after_rollback",
+    "revision_after_reupgrade",
+    "terminal_migration_after_rollback",
+    "terminal_migration_after_reupgrade",
+)
+FORWARD_ONLY_STAGE_MESSAGE = "forward-only upgrade must record no rollback or re-upgrade revision or terminal migration"
+_ROLLBACK_STAGE_CHECKS = (
+    "helm rollback to the released revision succeeds",
+    "helm revision advanced by one after rollback",
+    "running image digests equal the pinned source digests after rollback",
+    "helm re-upgrade to the candidate rolls out",
+    "helm revision advanced by one after the re-upgrade",
+    "running image digests equal the candidate staged digests after the re-upgrade",
+)
+
+
+def forward_only_not_applicable_checks() -> list[str]:
+    """Checks of the rollback and re-upgrade stages. A forward-only path (additive migrations move the stored
+    terminal) records each of them as ``not_applicable``; every other path requires ``pass``."""
+    names = list(_ROLLBACK_STAGE_CHECKS)
+    names += [f"deployment {c} available {s}" for c in COMPONENTS for s in ("after rollback", "after the re-upgrade")]
+    for label in (ROLLBACK_LABEL, REUPGRADE_LABEL):
+        names += [
+            f"tokens obtained {label}",
+            f"seed object unchanged {label}",
+            f"seed object denied to another tenant {label}",
+            f"additive forward migrations only {label}",
+            f"index document counts not lower {label}",
+            f"health endpoints ready {label}",
+        ]
+    return names
+
+
+def is_forward_only(details: dict[str, Any], identity: dict[str, Any]) -> bool:
+    """True when the upgrade applied additive migrations: the stored terminal before differs from the target terminal."""
+    return details.get("terminal_migration_before") != identity.get("terminal_migration")
+
+
 def required_checks() -> list[str]:
     """Check names that must be recorded as ``pass`` by upgrade_from_release_phase.sh and upgrade_checks.py."""
     names = [
@@ -114,9 +155,15 @@ def migration_stage_failures(details: dict[str, Any], identity: dict[str, Any]) 
     terminal = identity.get("terminal_migration")
     ordered = identity.get("ordered_migration_ids")
     failures: list[str] = []
-    if not terminal or any(details.get(k) != terminal for k in AFTER_STAGES):
-        failures.append(STAGE_MESSAGE)
     before = details.get("terminal_migration_before")
+    if before != terminal and terminal:
+        # Forward-only: the target terminal is required after the upgrade; rollback and re-upgrade never ran.
+        if details.get("terminal_migration_after") != terminal:
+            failures.append(STAGE_MESSAGE)
+        if any(details.get(k) is not None for k in ROLLBACK_STAGE_DETAILS):
+            failures.append(FORWARD_ONLY_STAGE_MESSAGE)
+    elif not terminal or any(details.get(k) != terminal for k in AFTER_STAGES):
+        failures.append(STAGE_MESSAGE)
     if ordered is not None:
         if (
             not isinstance(ordered, list)
@@ -264,10 +311,18 @@ def verify(
         duplicates = len(upgrade.get("checks", [])) != len(states)
         if duplicates:
             failures.append(f"phase {UPGRADE_PHASE}: duplicate check names")
-        for name in required_checks():
-            if states.get(name) != "pass":
-                failures.append(f"phase {UPGRADE_PHASE}: required check {name!r} is {states.get(name, 'missing')}")
         details = upgrade.get("details") if isinstance(upgrade.get("details"), dict) else {}
+        forward = is_forward_only(details, identity if isinstance(identity, dict) else {})
+        not_applicable = set(forward_only_not_applicable_checks()) if forward else set()
+        for name in required_checks():
+            expected = NOT_APPLICABLE if name in not_applicable else "pass"
+            if states.get(name) != expected:
+                failures.append(
+                    f"phase {UPGRADE_PHASE}: required check {name!r} is {states.get(name, 'missing')}, expected {expected}"
+                )
+        for name, state in states.items():
+            if state == NOT_APPLICABLE and name not in not_applicable:
+                failures.append(f"phase {UPGRADE_PHASE}: check {name!r} is not_applicable outside a forward-only path")
         missing = [k for k in DETAIL_KEYS if k not in details]
         if missing:
             failures.append(f"phase {UPGRADE_PHASE}: details missing {', '.join(missing)}")
@@ -288,11 +343,11 @@ def verify(
         if details.get("target_sha") != target_sha:
             failures.append("phase details are bound to a different sha")
         failures += migration_stage_failures(details, identity if isinstance(identity, dict) else {})
-        revisions = [
-            details.get(k)
-            for k in ("revision_before", "revision_after", "revision_after_rollback", "revision_after_reupgrade")
-        ]
-        if not all(isinstance(r, int) for r in revisions) or revisions != [revisions[0] + i for i in range(4)]:
+        forward = is_forward_only(details, identity if isinstance(identity, dict) else {})
+        keys = ["revision_before", "revision_after"]
+        keys += [] if forward else ["revision_after_rollback", "revision_after_reupgrade"]
+        revisions = [details.get(k) for k in keys]
+        if not all(isinstance(r, int) for r in revisions) or revisions != [revisions[0] + i for i in range(len(keys))]:
             failures.append("helm revisions are not consecutive")
 
     return {

@@ -77,6 +77,8 @@ The v1.0.0 chart's migration hook Job sets no `imagePullSecrets`. With a private
 kubectl -n <namespace> patch serviceaccount default --type merge -p '{"imagePullSecrets":[{"name":"<pull-secret>"}]}'
 ```
 v1.0.1 sets `imagePullSecrets` on the migration Job and the OpenTelemetry collector. The hosted v1.0.0 to v1.0.1 upgrade certification applies this workaround when it installs v1.0.0.
+## Migration Job does not run on `helm upgrade` (v1.0.0 to v1.0.2 charts; fixed in v1.0.3)
+The chart's migration Job was annotated as a `pre-install` hook only because of an unquoted comma in a YAML flow mapping. On a `helm upgrade` with these charts no migration Job is created. An upgrade that brings new Elasticsearch migrations leaves them unapplied and the new API stays unready until the migrations are run manually. v1.0.3 quotes the annotation so the Job runs on install and upgrade.
 ## Released chart metadata carries the candidate version (v1.0.0 and v1.0.1 only; fixed from v1.0.2)
 The published chart is the staged, signed package promoted by digest, so its `Chart.yaml` keeps the metadata it was
 packaged with during certification. The v1.0.0 chart (`ghcr.io/jagadeeshck/charts/dataobs:1.0.0`, digest

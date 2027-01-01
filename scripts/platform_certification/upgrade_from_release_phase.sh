@@ -110,13 +110,33 @@ run_check "overlay renders from the candidate staged digests" python3 "$PHASE_RO
 run_check "source release differs from the candidate in at least one image" python3 "$checks_py" changed --source "$source_chain" --candidate "$SUPPLY_CHAIN"
 changed="$(python3 "$checks_py" changed --source "$source_chain" --candidate "$SUPPLY_CHAIN" 2>/dev/null | tr '\n' ' ')"
 
+# The migration hook Job is named <fullname>-migration-<helm revision> (helm/dataobs/templates/migration-job.yaml, fullname
+# = <release>-dataobs). A check bound only to the component label is satisfied by an older revision's completed Job, which
+# hid a hook that never ran on upgrade (v1.0.3). So: the Job of exactly this revision must exist, run the api image digest of
+# the supply chain for that stage, and be complete.
+migration_job_name() { printf '%s-dataobs-migration-%s' "$rel" "$1"; }
+migration_job_image_is() { # job-name supply-chain-file
+  local image; image="$("${KCTL[@]}" -n "$ns" get "job/$1" -o jsonpath='{.spec.template.spec.containers[0].image}')" || return 1
+  python3 - "$image" "$2" <<'PY'
+import json, sys
+image, chain = sys.argv[1], json.load(open(sys.argv[2]))
+digest = {c["component"]: c["digest"] for c in chain["components"]}["api"]
+sys.exit(0 if digest and image.endswith("@" + digest) else 1)
+PY
+}
+migration_job_succeeded() { # revision supply-chain-file
+  local job; job="$(migration_job_name "$1")"
+  "${KCTL[@]}" -n "$ns" get "job/${job}" >/dev/null || { echo "migration job ${job} does not exist" >&2; return 1; }
+  migration_job_image_is "$job" "$2" || { echo "migration job ${job} does not run the expected api image digest" >&2; return 1; }
+  "${KCTL[@]}" -n "$ns" wait --for=condition=complete "job/${job}" --timeout=120s
+}
 run_check "released chart installs and reaches ready" helm upgrade --install "$rel" "$pull_dir/dataobs" \
   --kube-context "$ctx" -n "$ns" -f "$pull_dir/dataobs/values-production.yaml" -f "$PLATFORM_WORK_DIR/overlay-source.yaml" --wait --timeout 12m
-run_check "source migration job complete" "${KCTL[@]}" -n "$ns" wait --for=condition=complete job -l app.kubernetes.io/component=migration --timeout=120s
+rev_source="$(revision)"
+run_check "source migration job complete" migration_job_succeeded "$rev_source" "$source_chain"
 deployments_available "on the released version"
 run_check "source api readyz via service proxy" "${KCTL[@]}" -n "$ns" get --raw "/api/v1/namespaces/${ns}/services/http:${rel}-dataobs-api:8080/proxy/readyz"
 run_check "running image digests equal the pinned source digests" digests_equal "$source_chain"
-rev_source="$(revision)"
 
 with_api seed
 # shellcheck disable=SC2086
@@ -131,7 +151,7 @@ upgrade_to_candidate() { # revision-label
 run_check "helm upgrade from the released version to the candidate rolls out" upgrade_to_candidate
 rev_after="$(revision)"
 run_check "helm revision advanced by one after the upgrade" test "$rev_after" -eq "$((rev_source + 1))"
-run_check "migration job for the new revision succeeded" "${KCTL[@]}" -n "$ns" wait --for=condition=complete job -l app.kubernetes.io/component=migration --timeout=120s
+run_check "migration job for the new revision succeeded" migration_job_succeeded "$rev_after" "$SUPPLY_CHAIN"
 deployments_available "after the upgrade"
 # shellcheck disable=SC2086
 run_check "pods of changed images replaced" all_gone $old_pods
@@ -161,6 +181,7 @@ with_api verify --label after-rollback
 run_check "helm re-upgrade to the candidate rolls out" upgrade_to_candidate
 rev_final="$(revision)"
 run_check "helm revision advanced by one after the re-upgrade" test "$rev_final" -eq "$((rev_rollback + 1))"
+run_check "migration job for the re-upgrade revision succeeded" migration_job_succeeded "$rev_final" "$SUPPLY_CHAIN"
 deployments_available "after the re-upgrade"
 run_check "running image digests equal the candidate staged digests after the re-upgrade" digests_equal "$SUPPLY_CHAIN"
 with_api verify --label after-reupgrade

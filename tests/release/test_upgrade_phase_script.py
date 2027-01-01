@@ -96,3 +96,39 @@ def test_upgrade_keycloak_registers_the_same_console_origin_as_the_live_checks()
         ]
         assert steps, name
         assert all(s.get("env", {}).get("CONSOLE_ORIGIN") == origin for s in steps), name
+
+
+def _checks() -> dict[str, str]:
+    return {m.group(1): m.group(2) for m in re.finditer(r'^run_check "([^"]+)" (.*)$', TEXT, re.M)}
+
+
+def test_migration_job_checks_are_bound_to_the_revision_job_not_the_label() -> None:
+    """A label-only wait is satisfied by an older revision's Job (v1.0.3: the hook never ran on upgrade, yet it passed)."""
+    checks = _checks()
+    assert checks["source migration job complete"] == 'migration_job_succeeded "$rev_source" "$source_chain"'
+    assert (
+        checks["migration job for the new revision succeeded"] == 'migration_job_succeeded "$rev_after" "$SUPPLY_CHAIN"'
+    )
+    assert (
+        checks["migration job for the re-upgrade revision succeeded"]
+        == 'migration_job_succeeded "$rev_final" "$SUPPLY_CHAIN"'
+    )
+    for number, line in enumerate(TEXT.splitlines(), 1):
+        if not line.lstrip().startswith("#"):
+            assert "component=migration" not in line, f"line {number}: label-only migration job selection"
+
+
+def test_migration_job_helper_requires_existence_api_digest_and_completion() -> None:
+    body = TEXT[TEXT.index("migration_job_name()") : TEXT.index('run_check "released chart installs')]
+    assert "-dataobs-migration-" in body and '"$rel"' in body
+    assert 'get "job/${job}"' in body and "|| {" in body  # absent Job fails
+    assert "migration_job_image_is" in body and 'image.endswith("@" + digest)' in body and '["api"]' in body
+    assert '--for=condition=complete "job/${job}"' in body
+
+
+def test_migration_job_name_matches_the_chart_template() -> None:
+    chart = (ROOT / "helm/dataobs/templates/migration-job.yaml").read_text()
+    helpers = (ROOT / "helm/dataobs/templates/_helpers.tpl").read_text()
+    assert 'name: {{ include "dataobs.fullname" . }}-migration-{{ .Release.Revision }}' in chart
+    assert 'printf "%s-%s" .Release.Name (include "dataobs.name" .)' in helpers
+    assert "-dataobs-migration-" in TEXT

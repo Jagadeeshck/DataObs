@@ -116,24 +116,28 @@ def _snapshot(repo: Path) -> dict[str, str]:
 
 # --- today's files -------------------------------------------------------------------------------------------------
 def test_repository_files_validate_and_record_exactly_the_certified_predecessors() -> None:
-    """The newest predecessor is v1.0.1 (run 50743680735 on the v1.0.2 release commit); v1.0.0 stays as the earlier
-    certified step (run 50140607914 on the v1.0.1 release commit). Nothing is recorded without hosted evidence."""
+    """The newest predecessor is v1.0.2 (run 53200439741 on the v1.0.3 release commit, forward-only); v1.0.1 and v1.0.0
+    stay as the earlier certified steps (runs 50743680735 and 50140607914). No claim without hosted evidence."""
     assert policy.main() is False
     upgrade = yaml.safe_load((ROOT / "docs/release/upgrade-policy.yaml").read_text())
     current = upgrade["current_evidence"]
-    assert current["supported_predecessor"] == "1.0.1" and current["status"] == "supported_predecessor_certified"
-    assert current["evidence"]["run_id"] == "50743680735" and current["evidence"]["status"] == "pass"
-    assert current["evidence"]["sha"] == "5cf59e95c5b788d1627c79791ada6da46af35258"
-    assert current["evidence"]["source_version"] == "1.0.1" and current["evidence"]["target_version"] == "1.0.2"
+    assert current["supported_predecessor"] == "1.0.2" and current["status"] == "supported_predecessor_certified"
+    assert current["rollback_policy"] == "blocked_by_migration"
+    assert current["evidence"]["run_id"] == "53200439741" and current["evidence"]["status"] == "pass"
+    assert current["evidence"]["sha"] == "f0eb052402f716fc80ca37d3ec89460099bfa119"
+    assert current["evidence"]["source_version"] == "1.0.2" and current["evidence"]["target_version"] == "1.0.3"
     supported = [(p["source"], p["target"]) for p in upgrade["paths"] if p.get("state") == "supported"]
-    assert supported == [("1.0.1", "1.0.2"), ("1.0.0", "1.0.1")]
+    assert supported == [("1.0.2", "1.0.3"), ("1.0.1", "1.0.2"), ("1.0.0", "1.0.1")]
     previous = yaml.safe_load((ROOT / "docs/release/compatibility-matrix.yaml").read_text())["dimensions"]
-    assert [e["version"] for e in previous["previous_dataobs"]] == ["1.0.1", "1.0.0"]
+    assert [e["version"] for e in previous["previous_dataobs"]] == ["1.0.2", "1.0.1", "1.0.0"]
     matrix = yaml.safe_load((ROOT / "docs/release/supported-platform-matrix.yaml").read_text())
     by_version = {str(p["dataobs_version"]): p for p in matrix["supported"]}
+    assert by_version["1.0.3"]["upgrade_source"] == "1.0.2"
+    assert by_version["1.0.3"]["rollback_policy"] == "blocked_by_migration"
     assert by_version["1.0.2"]["upgrade_source"] == "1.0.1" and by_version["1.0.1"]["upgrade_source"] == "1.0.0"
-    assert by_version["1.0.2"]["evidence_sha"] == current["evidence"]["sha"]
-    assert by_version["1.0.2"]["release"]["release_workflow_run_id"] == 50763401797
+    assert by_version["1.0.2"]["rollback_policy"] == "application_only_no_migration_change"
+    assert by_version["1.0.3"]["evidence_sha"] == current["evidence"]["sha"]
+    assert by_version["1.0.3"]["release"]["release_workflow_run_id"] == 53310783762
 
 
 def test_baseline_fixture_is_the_pre_record_state() -> None:

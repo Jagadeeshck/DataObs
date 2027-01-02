@@ -1,7 +1,7 @@
 # Upgrade
 
 !!! warning "Evidence"
-    The supported upgrade paths are **v1.0.0 -> v1.0.1** (hosted upgrade certification `team-0-upgrade-certification-v1.yml` run 50140607914 on the v1.0.1 release commit `57252e5d`) and **v1.0.1 -> v1.0.2** (run 50743680735 on the v1.0.2 release commit `5cf59e95`). Each run installed the released predecessor by its pinned digests, ran `helm upgrade`, rolled back and re-upgraded, with data, auth and tenant isolation checked. No other path is supported and there is no direct v1.0.0 -> v1.0.2 certification; upgrade one release at a time. Rollback covers Kubernetes resources only; Elasticsearch migrations are never reversed. To install v1.0.0 from a private registry, apply the pull-secret workaround in Known limitations first. See `docs/release/upgrade-policy.yaml`. <!-- claim: docs/release/upgrade-policy.yaml current_evidence (run 50743680735) -->
+    The supported upgrade paths are **v1.0.0 -> v1.0.1** (hosted upgrade certification `team-0-upgrade-certification-v1.yml` run 50140607914 on the v1.0.1 release commit `57252e5d`) **v1.0.1 -> v1.0.2** (run 50743680735 on the v1.0.2 release commit `5cf59e95`) and **v1.0.2 -> v1.0.3** (run 53200439741 on the v1.0.3 release commit `f0eb0524`). Each run installed the released predecessor by its pinned digests and ran `helm upgrade`, with data, auth and tenant isolation checked. The first two runs also rolled back and re-upgraded. v1.0.2 -> v1.0.3 is forward-only: rollback to v1.0.2 is blocked by migrations 0042 and 0043 (see below). No other path is supported and a path that skips a release has no direct certification; upgrade one release at a time. Rollback covers Kubernetes resources only; Elasticsearch migrations are never reversed. To install v1.0.0 from a private registry, apply the pull-secret workaround in Known limitations first. See `docs/release/upgrade-policy.yaml`. <!-- claim: docs/release/upgrade-policy.yaml current_evidence (run 53200439741) -->
 
 ## Procedure
 
@@ -15,7 +15,7 @@ From [`docs/operations/dataobs-upgrade-runbook.md`](https://github.com/Jagadeesh
 6. Record exact-SHA evidence and leave maintenance. Retain Job logs and diagnostics before cleanup.
 
 ## Forward-only upgrades
-Upgrading from v1.0.2 to the next release adds migrations 0042 and 0043 and is forward-only: rollback is blocked by the migrations (`blocked_by_migration`). After `helm rollback` the v1.0.2 pods report `unknown_orphaned_applied_ids` and `/readyz` returns 503 until the two records are removed from `dataobs-system-migrations-v1`. The certification records the rollback and re-upgrade stages as not applicable. Take a snapshot before upgrading. Manual recovery is in [Known limitations](known-limitations.md#forward-only-upgrade-from-v102-rollback-is-blocked-by-migrations).
+Upgrading from v1.0.2 to v1.0.3 adds migrations 0042 and 0043 and is forward-only: rollback is blocked by the migrations (`blocked_by_migration`). After `helm rollback` the v1.0.2 pods report `unknown_orphaned_applied_ids` and `/readyz` returns 503 until the two records are removed from `dataobs-system-migrations-v1`. The certification (run 53200439741) records the rollback and re-upgrade stages as not applicable. Take a snapshot before upgrading. Manual recovery is in [Known limitations](known-limitations.md#forward-only-upgrade-from-v102-rollback-is-blocked-by-migrations).
 
 ## Readiness check
 

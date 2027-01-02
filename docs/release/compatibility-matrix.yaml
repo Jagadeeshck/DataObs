@@ -1,9 +1,9 @@
 schema_version: '1.0'
 dataobs_version: 1.0.3
-# v1.0.3 is a candidate until its release record exists. The schema has no state meaning
-# "certified by the hosted run of the release commit". The v1.0.0 and v1.0.1 hosted decisions and their certified
-# profiles stay in supported-platform-matrix.yaml. No profile is recorded for v1.0.3 before its own hosted evidence.
-release_state: candidate
+# The schema has no state meaning "certified by the hosted run of the release commit".
+# The GitHub release v1.0.3 recorded the hosted decision for commit f0eb052402f716fc80ca37d3ec89460099bfa119;
+# the certified profiles for v1.0.0 to v1.0.3 and their evidence are in supported-platform-matrix.yaml.
+release_state: released
 evidence: docs/release/supported-platform-matrix.yaml
 # Versions below are the ones exercised by the ephemeral-ci platform workflow
 # (.github/workflows/team-0-first-supported-platform-release-v1.yml). Dimension states stay
@@ -32,6 +32,7 @@ dimensions:
   environment_schema:
     - {version: '1.0', state: compatible_but_unvalidated}
   previous_dataobs:
+    - {version: 1.0.2, state: supported, evidence: team-0-upgrade-certification-v1-evidence}
     - {version: 1.0.1, state: supported, evidence: team-0-upgrade-certification-v1-evidence}
     - {version: 1.0.0, state: supported, evidence: team-0-upgrade-certification-v1-evidence}
 future_versions_default: unknown

@@ -10,7 +10,7 @@ This page restates [`docs/release/known-limitations.md`](https://github.com/Jaga
 ## Scope of the release evidence
 - One profile: `ephemeral-ci`. A single-node Kind cluster on a hosted runner, an external Elasticsearch with TLS and authentication, and a Keycloak identity provider. It is not a production or customer environment.
 - Single node, small capacity, non-HA. No multi-node, multi-zone, HA or cloud-provider behavior is claimed.
-- The supported upgrade paths are v1.0.0 -> v1.0.1 (hosted upgrade certification run 50140607914) and v1.0.1 -> v1.0.2 (run 50743680735). There is no direct v1.0.0 -> v1.0.2 certification and no N-1 guarantee beyond these single steps. For the v1.0.0 platform evidence, rollback is classified `rollback_not_applicable_first_release`. The upgrade phase also records a rolling restart and a `helm rollback` of Kubernetes resources, not Elasticsearch migrations.
+- The supported upgrade paths are v1.0.0 -> v1.0.1 (hosted upgrade certification run 50140607914), v1.0.1 -> v1.0.2 (run 50743680735) and v1.0.2 -> v1.0.3 (run 53200439741, forward-only, see below). A path that skips a release, such as v1.0.0 -> v1.0.2 or v1.0.1 -> v1.0.3, has no direct certification, and there is no N-1 guarantee beyond these single steps. For the v1.0.0 platform evidence, rollback is classified `rollback_not_applicable_first_release`. The upgrade phase also records a rolling restart and a `helm rollback` of Kubernetes resources, not Elasticsearch migrations.
 - Disaster recovery is a bounded restore-to-clean-environment drill with no RPO or RTO claim.
 - `independently_verified: true` means a separate workflow job re-verified the artifacts. It does not mean an outside organization verified them.
 - Supported images: `api`, `console`, `quality-worker`, `pathway-worker`, `kafka-observer`.
@@ -19,20 +19,20 @@ This page restates [`docs/release/known-limitations.md`](https://github.com/Jaga
 - Development, `standard-ha` and `production-ha` topologies are unvalidated.
 - Capacity profiles other than small have no retained measurements.
 - Cloud, multi-zone, cross-cluster and cross-region topologies are unsupported.
-- Upgrades other than v1.0.0 -> v1.0.1 and v1.0.1 -> v1.0.2 are not certified. <!-- claim: docs/release/upgrade-policy.yaml current_evidence (run 50743680735) -->
+- Upgrades other than v1.0.0 -> v1.0.1, v1.0.1 -> v1.0.2 and v1.0.2 -> v1.0.3 are not certified. Rollback from v1.0.3 to v1.0.2 is not certified. <!-- claim: docs/release/upgrade-policy.yaml current_evidence (run 53200439741) -->
 - The platform decision does not cover every capability. Capability states are in [Capability status](../status/status-by-area.md).
 - Provider-specific and cloud or database connector support is not claimed.
 
 ## Forward-only upgrade from v1.0.2: rollback is blocked by migrations
-Upgrading from v1.0.2 to the next release applies migrations 0042 and `0043_lineage_impact_evaluation_mapping_fields`. They are additive and move the stored terminal migration from 0041 to `0043_lineage_impact_evaluation_mapping_fields`. The path is forward-only and its rollback class is `blocked_by_migration`. It is never `application_only_*`.
+Upgrading from v1.0.2 to v1.0.3 applies migrations 0042 and `0043_lineage_impact_evaluation_mapping_fields`. They are additive and move the stored terminal migration from 0041 to `0043_lineage_impact_evaluation_mapping_fields`. The path is forward-only and its rollback class is `blocked_by_migration`. It is never `application_only_*`.
 * Why: the v1.0.2 registry does not know the stored ids 0042 and 0043. Its migration status lists them in `unknown_orphaned_applied_ids` and sets `ready: false`, so `/readyz` returns 503. After `helm rollback` the v1.0.2 pods never become ready until the two records are removed.
-* Evidence: the upgrade evidence records the rollback and re-upgrade stages of this path as `not_applicable`. They are neither passes nor skips. The upgrade, migration-state, checksum-immutability, terminal-equals-target and post-upgrade readiness checks stay strict. No rollback to v1.0.2 is claimed.
+* Evidence: the upgrade evidence (run 53200439741 on the v1.0.3 release commit `f0eb0524`) records the rollback and re-upgrade stages of this path as `not_applicable`. They are neither passes nor skips. The upgrade, migration-state, checksum-immutability, terminal-equals-target and post-upgrade readiness checks stay strict. No rollback to v1.0.2 is claimed.
 * Manual recovery for an operator who must go back to v1.0.2 (not a supported rollback; run it only in a maintenance window):
   1. Take and validate an Elasticsearch snapshot first. Do not continue without a restorable snapshot.
   2. Run `helm rollback` to the v1.0.2 revision (or `helm upgrade` to the v1.0.2 chart).
   3. In the migration state index `dataobs-system-migrations-v1`, delete exactly the two documents whose ids start with `0042_` and `0043_` (`0043_lineage_impact_evaluation_mapping_fields` and the 0042 record next to it; list the index first and confirm the ids), for example `DELETE /dataobs-system-migrations-v1/_doc/<id>?refresh=true` for each id. Do not delete any other document and do not edit checksums of the remaining records.
   4. Confirm `/readyz` returns 200 with migrations ready on the v1.0.2 pods.
-* The 0042 and 0043 mappings and any data written to the new fields remain in the indices and templates. They are additive and are not reversed. A later upgrade applies the two migrations again from the removed records.
+* The 0042 and 0043 mappings and any data written to the new fields remain in the indices and templates. They are additive and are not reversed. A later upgrade to v1.0.3 applies the two migrations again from the removed records.
 
 ## Static evidence
 Some security controls rest on evidence of class `hosted_static` (contract tests, configuration review, secret scan, workflow and dependency reports). Such evidence shows that the scanned configuration and code had no findings. It does not show runtime behavior, and an empty scan result is not proof of scanner coverage. See [`evidence-classes.md`](https://github.com/Jagadeeshck/DataObs/blob/main/docs/security/evidence-classes.md).

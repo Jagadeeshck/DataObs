@@ -7,6 +7,41 @@ schema_version: "1.0"
 unvalidated: []
 supported:
   - profile: ephemeral-ci
+    dataobs_version: "1.0.3"
+    kubernetes_version: "1.30 (single-node Kind with Calico)"
+    helm_version: "4.3.x (azure/setup-helm@v4, not version-pinned; v4.3.3 observed)"
+    elasticsearch_version: "9.5.7"
+    python_version: "3.13"
+    node_version: "22"
+    keycloak_version: "26.0.7"
+    browser_console_test_environment: "Playwright (Chromium) in the platform workflow"
+    oidc_profile: "Authorization Code + PKCE S256; Keycloak test realm only"
+    installation_topology: "Kind; external TLS/authenticated Elasticsearch and Keycloak"
+    infrastructure_class: ephemeral-ci
+    ha_profile: non-ha
+    capacity_profile: small
+    tenant_isolation_profile: "adversarial multi-tenant phase in the platform workflow"
+    supported_images: [api, console, quality-worker, pathway-worker, kafka-observer]
+    opt_in_images_not_supported: [monitor-runtime, scanner-worker]
+    upgrade_source: "1.0.2"
+    rollback_policy: blocked_by_migration
+    backup_restore_profile: "bounded restore-to-clean-environment drill; no RPO/RTO claim"
+    dr_evidence_level: bounded_restore_drill
+    certification_workflow: team-0-first-supported-platform-release-v1.yml
+    evidence_artifact: team-0-first-supported-platform-release-v1-evidence
+    evidence_sha: f0eb052402f716fc80ca37d3ec89460099bfa119
+    evidence_workflow_run_id: 53184946466
+    evidence_workflow_run_attempt: 1
+    certification_timestamp: "2027-01-01T19:28:15Z"
+    certification_status: hosted_certified_release_commit
+    release:
+      tag: v1.0.3
+      decision: GO
+      github_release: https://github.com/Jagadeeshck/DataObs/releases/tag/v1.0.3
+      release_workflow_run_id: 53310783762
+      release_authorization_run_id: 53307307256
+    limits: docs/release/known-limitations.md
+  - profile: ephemeral-ci
     dataobs_version: "1.0.2"
     kubernetes_version: "1.30 (single-node Kind with Calico)"
     helm_version: "4.3.x (azure/setup-helm@v4, not version-pinned; v4.3.3 observed)"
